@@ -66,6 +66,13 @@ for line in retest_txt.splitlines():
         except Exception:
             pass
 
+dev = read_json(AUD / 'device-results.json', {})
+dev_rows = dev.get('rows', [])
+dev_err = len([r for r in dev_rows if r.get('err')])
+dev_ovf = [r.get('overflow') for r in dev_rows if not r.get('err')]
+dev_axe = dev.get('axe', {})
+dev_ua = (dev.get('ua') or '')[:70]
+
 probe = read_json(CHK / 'visual/probe.json', [])
 probe_txt = '; '.join(f"{p['theme']} {p['width']}bg {p['bodyBg']} text {p['bodyColor']} meta {p['themeColorMeta']}" for p in probe)
 
@@ -106,6 +113,9 @@ r('M6 control coverage — Configure Profile chips and inputs (individually re-t
   '6 / 6 exercised, 0 unexercised' if 'RESULT: 6 / 6' in adv_txt else 'not measured',
   'ok' if 'RESULT: 6 / 6' in adv_txt else 'warn')
 r('M5 honesty — fabricated values in displayed data', f"{0 if nofab_pass else 'found'}; {nofab_sites or '?'} Math.random sites classified", 'ok' if nofab_pass else 'bad')
+r('Real Android device — Chrome on a booted emulator (6 views x 2 themes)',
+  f"{len(dev_rows)} cells / {dev_err} errors / overflow {max(dev_ovf) if dev_ovf else 'n/a'} / axe contrast {dev_axe.get('contrast', 'n/a')} / rules {len(dev_axe.get('ids', []))}",
+  'ok' if dev_rows and dev_err == 0 and (max(dev_ovf) if dev_ovf else 0) == 0 else ('warn' if not dev_rows else 'bad'))
 r('M6 accessibility — axe colour-contrast nodes', axe_contrast, 'ok' if axe_contrast == 0 else 'bad')
 r('M6 control coverage — exercised / pass / fail / skipped',
   f"{ctl['total']} / {ctl['pass']} / {ctl['fail']} / {ctl['skip']}",
@@ -143,7 +153,8 @@ backend = [
 backend_html = ''.join(f"<tr><td class='mono'>{b[0]}</td><td>{html.escape(b[1])}</td><td>{html.escape(b[2])}</td></tr>" for b in backend)
 
 untested = [
-    'Real iOS Safari and a physical Android phone — not available on this host. Everything mobile was measured with Chromium device emulation only.',
+    'Real iOS Safari — no Mac or iOS device on this host. Unverified.',
+    'A physical Android handset — the Android column is now measured on a booted Android 14 emulator running Chrome (393 CSS px, DPR 2.75), not on physical hardware; touch latency and OEM font substitution remain unmeasured.',
     '200% browser zoom walk-through on every view (viewport meta now allows zoom; layout under zoom is unmeasured).',
     'Screen-reader runs (VoiceOver/NVDA). Only axe rule checks and label audits were performed.',
     'Offline / 3G throttling behaviour and service-worker caching paths.',

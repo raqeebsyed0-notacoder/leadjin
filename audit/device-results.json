@@ -1,0 +1,158 @@
+{
+ "at": "2026-11-30T18:47:41.413Z",
+ "host": "http://10.0.2.2:3463",
+ "ua": "Mozilla/5.0 (Linux; Android 14; sdk_gphone64_x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/113.0.0.0 Mobile Safari/537.36",
+ "axe": {
+  "violations": 1,
+  "contrast": 0,
+  "ids": [
+   "button-name"
+  ]
+ },
+ "rows": [
+  {
+   "view": "autopilot",
+   "theme": "light",
+   "file": "audit/device/autopilot_light_device.png",
+   "sha": "d13a723b178be05460815dce6e7195e6a8ac34bbbf67b5f41bb4111bef469bb1",
+   "w": 393,
+   "h": 722,
+   "dpr": 2.75,
+   "bg": "rgb(251, 251, 253)",
+   "color": "rgb(20, 22, 26)",
+   "overflow": 0
+  },
+  {
+   "view": "advanced",
+   "theme": "light",
+   "file": "audit/device/advanced_light_device.png",
+   "sha": "4ac9614c0214f03b3db0e0254a3090036f24b1ae76da1374d75f7b85c723f775",
+   "w": 393,
+   "h": 722,
+   "dpr": 2.75,
+   "bg": "rgb(251, 251, 253)",
+   "color": "rgb(20, 22, 26)",
+   "overflow": 0
+  },
+  {
+   "view": "harvest",
+   "theme": "light",
+   "file": "audit/device/harvest_light_device.png",
+   "sha": "7776c1f99d77bcf9cea1223d280d9194da7541465a195bdd77a3b1f74d309540",
+   "w": 393,
+   "h": 722,
+   "dpr": 2.75,
+   "bg": "rgb(251, 251, 253)",
+   "color": "rgb(20, 22, 26)",
+   "overflow": 0
+  },
+  {
+   "view": "pipeline",
+   "theme": "light",
+   "file": "audit/device/pipeline_light_device.png",
+   "sha": "072608f1bd12b435300f2ebc6d09183713804b298f65628269f1bbc5248c1588",
+   "w": 393,
+   "h": 722,
+   "dpr": 2.75,
+   "bg": "rgb(251, 251, 253)",
+   "color": "rgb(20, 22, 26)",
+   "overflow": 0
+  },
+  {
+   "view": "analytics",
+   "theme": "light",
+   "file": "audit/device/analytics_light_device.png",
+   "sha": "0f76b6faea9aa4819b099a0fc362d5fbcbf452ef88fff941ed68e63082e5abfa",
+   "w": 393,
+   "h": 722,
+   "dpr": 2.75,
+   "bg": "rgb(251, 251, 253)",
+   "color": "rgb(20, 22, 26)",
+   "overflow": 0
+  },
+  {
+   "view": "settings",
+   "theme": "light",
+   "file": "audit/device/settings_light_device.png",
+   "sha": "85c821210fadc4f8c959e5230be7fc517c5ba6fd52223ec12429747d4d7d5127",
+   "w": 393,
+   "h": 722,
+   "dpr": 2.75,
+   "bg": "rgb(251, 251, 253)",
+   "color": "rgb(20, 22, 26)",
+   "overflow": 0
+  },
+  {
+   "view": "autopilot",
+   "theme": "dark",
+   "file": "audit/device/autopilot_dark_device.png",
+   "sha": "850ca139c8f6861708809e6f340694460011aad341e72da9e13bddee447fc897",
+   "w": 393,
+   "h": 722,
+   "dpr": 2.75,
+   "bg": "rgb(18, 20, 26)",
+   "color": "rgb(236, 239, 244)",
+   "overflow": 0
+  },
+  {
+   "view": "advanced",
+   "theme": "dark",
+   "file": "audit/device/advanced_dark_device.png",
+   "sha": "af5c94537666d340bc12ee686dc50f0b9f319cb288cd89791aab5f9e9f2cdad4",
+   "w": 393,
+   "h": 722,
+   "dpr": 2.75,
+   "bg": "rgb(18, 20, 26)",
+   "color": "rgb(236, 239, 244)",
+   "overflow": 0
+  },
+  {
+   "view": "harvest",
+   "theme": "dark",
+   "file": "audit/device/harvest_dark_device.png",
+   "sha": "c0e1966beb0e731ac1a08afc1015e6682393e9017532b71fd8631bf5c45134b0",
+   "w": 393,
+   "h": 722,
+   "dpr": 2.75,
+   "bg": "rgb(18, 20, 26)",
+   "color": "rgb(236, 239, 244)",
+   "overflow": 0
+  },
+  {
+   "view": "pipeline",
+   "theme": "dark",
+   "file": "audit/device/pipeline_dark_device.png",
+   "sha": "0b25483fffe0c660ae3149e6807e85ab63493ad05380dedd0f21d0b24ccf0bb7",
+   "w": 393,
+   "h": 722,
+   "dpr": 2.75,
+   "bg": "rgb(18, 20, 26)",
+   "color": "rgb(236, 239, 244)",
+   "overflow": 0
+  },
+  {
+   "view": "analytics",
+   "theme": "dark",
+   "file": "audit/device/analytics_dark_device.png",
+   "sha": "f78bd0c520b971082337286676d45c97fb091f6c3add8881bef02176c199861c",
+   "w": 393,
+   "h": 722,
+   "dpr": 2.75,
+   "bg": "rgb(18, 20, 26)",
+   "color": "rgb(236, 239, 244)",
+   "overflow": 0
+  },
+  {
+   "view": "settings",
+   "theme": "dark",
+   "file": "audit/device/settings_dark_device.png",
+   "sha": "45d069b74e5a6c6a1c04f48fbbe0e533a1a53222b8d22ee9eaf45955b6e3bbc3",
+   "w": 393,
+   "h": 722,
+   "dpr": 2.75,
+   "bg": "rgb(18, 20, 26)",
+   "color": "rgb(236, 239, 244)",
+   "overflow": 0
+  }
+ ]
+}
