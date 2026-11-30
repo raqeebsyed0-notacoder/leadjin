@@ -2,12 +2,22 @@
  * companyDataset.ts — CC0-only, auth-gated retrieval contract over the
  * LeadJin 6,701-company intelligence set.
  *
- * Default behaviour returns ONLY the 6,520 CC0-clean records. The 133
- * research-only records (directory sources with no reuse grant) and the
- * 48 DBpedia CC-BY-SA attribution-bound records are excluded by default;
- * they are only reachable through `includeRestricted:true` and then carry
- * their licence label so they are never presented as cleared intelligence
- * and never exposed as training material.
+ * DEFAULT RETRIEVAL IS CC0-ONLY. Default behaviour returns ONLY the 6,520
+ * `cc0` records (public-domain basis). The 133 `research-only` records
+ * (directory sources with no reuse grant) and the 48 `dbpedia-cc-by-sa`
+ * records (CC-BY-SA attribution-bound) are excluded by default; they are
+ * only reachable through `includeRestricted:true` and then carry their licence
+ * label so they are never presented as cleared for unrestricted reuse and never
+ * exposed as training material.
+ *
+ * Exactly one definition per term (counts are measured live from the files):
+ *   cc0                 = 6,520  public-domain basis, default-retrievable
+ *   dbpedia-cc-by-sa     = 48     attribution-bound, excluded by default
+ *   research-only       = 133    no reuse grant, excluded
+ *   reuse_cleared       = 6,568  cc0 + dbpedia-cc-by-sa (the DBpedia part is
+ *                                 CC-BY-SA attribution-bound, not an
+ *                                 unrestricted grant)
+ *   default_retrievable = 6,520  the CC0-only default filter
  *
  * Lazy, cached loader: a module-level singleton that loads on first use and
  * blocks nothing at import or boot time. When the dataset directory or any
@@ -45,10 +55,16 @@ export interface CompanyHit {
 export interface DatasetStats {
   /** Total canonical company records loaded. */
   canonical_records: number;
-  /** Records returned by default (CC0-clean + DBpedia attribution-bound). */
-  cleared: number;
-  /** Records excluded by default (research-only). */
+  /** CC0 / public-domain basis records (6,520). Default-retrievable. */
+  cc0: number;
+  /** DBpedia CC-BY-SA attribution-bound records (48). Excluded by default. */
+  attribution_bound: number;
+  /** Research-only records with no reuse grant (133). Excluded. */
   restricted: number;
+  /** cc0 + dbpedia-cc-by-sa (6,568). The DBpedia part is attribution-bound, not an unrestricted grant. */
+  reuse_cleared: number;
+  /** Records returned by the default CC0-only filter (6,520). */
+  default_retrievable: number;
   /** Rows in the Jin retrieval export. */
   retrieval_rows: number;
   /** Rows in the Laya decision export. */
@@ -236,10 +252,21 @@ function _loadDataset(dir: string): LoadedDataset {
       }
     };
 
+    const cc0 = records.filter((r) => r.licence === 'cc0').length;
+    const attributionBound = records.filter(
+      (r) => r.licence === 'dbpedia-cc-by-sa'
+    ).length;
+    const restricted = records.filter(
+      (r) => r.licence === 'research-only'
+    ).length;
+
     const stats: DatasetStats = {
       canonical_records: records.length,
-      cleared: records.filter((r) => r.licence !== 'research-only').length,
-      restricted: records.filter((r) => r.licence === 'research-only').length,
+      cc0,
+      attribution_bound: attributionBound,
+      restricted,
+      reuse_cleared: cc0 + attributionBound,
+      default_retrievable: cc0,
       retrieval_rows: jinRetrieval.length,
       decisions: layaDecisions.length,
       training: {
@@ -255,8 +282,11 @@ function _loadDataset(dir: string): LoadedDataset {
       records: [],
       stats: {
         canonical_records: 0,
-        cleared: 0,
+        cc0: 0,
+        attribution_bound: 0,
         restricted: 0,
+        reuse_cleared: 0,
+        default_retrievable: 0,
         retrieval_rows: 0,
         decisions: 0,
         training: { train: 0, dev: 0, test: 0 },
@@ -340,8 +370,11 @@ export function datasetStats(): DatasetStatsResult {
 function emptyStats(): DatasetStats {
   return {
     canonical_records: 0,
-    cleared: 0,
+    cc0: 0,
+    attribution_bound: 0,
     restricted: 0,
+    reuse_cleared: 0,
+    default_retrievable: 0,
     retrieval_rows: 0,
     decisions: 0,
     training: { train: 0, dev: 0, test: 0 },

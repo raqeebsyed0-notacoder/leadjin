@@ -24,7 +24,8 @@ const reachNotice = 'أنت تتلقى هذه الرسالة بموافقتك. �
 const foundBasis = {
   contact_id: 'lead-1',
   basis: 'found' as const,
-  evidence_ref: 'linkedin-optin-2026-11-29',
+  evidence_ref: 'https://example.org/research/linkedin-2026-11-29',
+  discovered_at: '2026-11-29T08:00:00Z',
   sender_identity: 'LEADJIN | CR 1234567890 | Riyadh',
   arabic_notice: reachNotice,
 };
@@ -32,7 +33,8 @@ const foundBasis = {
 const givenBasis = {
   contact_id: 'lead-2',
   basis: 'given' as const,
-  evidence_ref: 'whatsapp-optin-2026-11-28',
+  evidence_ref: 'https://example.org/optin/whatsapp-2026-11-28',
+  consent_at: '2026-11-28T12:30:00Z',
   sender_identity: 'LEADJIN | CR 0987654321 | Riyadh',
   arabic_notice: reachNotice,
 };

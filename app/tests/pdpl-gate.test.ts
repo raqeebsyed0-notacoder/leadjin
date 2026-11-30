@@ -20,7 +20,8 @@ let db: Database.Database;
 const fullBasis = {
   contact_id: 'lead-1',
   basis: 'given' as const,
-  evidence_ref: 'whatsapp-optin-2026-11-27',
+  evidence_ref: 'https://example.org/optin/whatsapp-2026-11-27',
+  consent_at: '2026-11-27T09:15:00Z',
   sender_identity: 'LEADJIN | CR 1234567890 | Riyadh',
   arabic_notice: 'أنت تتلقى هذه الرسالة بموافقتك. يمكنك إلغاء الاشتراك في أي وقت.',
 };
@@ -116,7 +117,7 @@ describe('assertSendAllowed — the send-path auth boundary', () => {
   });
 
   it('refuses a found basis: no send until the person says yes', () => {
-    expect(recordBasis(db, { ...fullBasis, basis: 'found' })).toEqual({ ok: true, contact_id: 'lead-1' });
+    expect(recordBasis(db, { ...fullBasis, basis: 'found', discovered_at: '2026-11-29T08:00:00Z' })).toEqual({ ok: true, contact_id: 'lead-1' });
     expect(assertSendAllowed(db, 'lead-1', 'email')).toEqual({
       allowed: false,
       reason: 'channel_not_permitted',

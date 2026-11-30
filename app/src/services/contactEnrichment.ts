@@ -22,6 +22,9 @@
  */
 
 import { getGenAI } from './genaiClient.js';
+import { randomUUID } from 'node:crypto';
+import type Database from 'better-sqlite3';
+import { checkPersonWriteAllowed, activeJurisdiction } from './purposeGate.js';
 import {
   verifyEmailLadder,
   EmailVerdictStatus,
@@ -488,4 +491,85 @@ export async function enrichContact(input: {
     phone_source: phoneSource,
     notes: noteParts.join(' | '),
   };
+}
+
+// ---------------------------------------------------------------------------
+// G2 — purpose-gated persistence boundary
+//
+// Company-level fields (company, website, city, sector, CR) are NOT gated:
+// discovery and company research keep working. Person fields (name, title,
+// email, phone, linkedin) are written ONLY when an ACTIVE `enrichment` purpose
+// exists for the active jurisdiction. When blocked the person row is skipped,
+// a named line is appended to `errors`, and nothing is thrown or invented.
+// ---------------------------------------------------------------------------
+
+export interface EnrichmentPersistInput {
+  /** Person field — gated. */
+  name: string;
+  /** Company-level fields — never gated. */
+  company: string;
+  website?: string;
+  city?: string;
+  sector?: string;
+  cr?: string;
+}
+
+export interface EnrichmentPersistResult {
+  company_written: boolean;
+  person_written: boolean;
+  errors: string[];
+}
+
+export function ensureEnrichmentPersistSchema(db: Database.Database): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS contact_enrichment_persist (
+      id         TEXT PRIMARY KEY,
+      kind       TEXT NOT NULL,
+      company    TEXT, website TEXT, city TEXT, sector TEXT, cr TEXT,
+      name       TEXT, title TEXT, email TEXT, phone TEXT, linkedin TEXT,
+      created_at TEXT NOT NULL
+    );
+  `);
+}
+
+export function persistEnrichment(
+  db: Database.Database,
+  input: EnrichmentPersistInput,
+  enriched: ContactResult,
+  jurisdiction: string = activeJurisdiction(),
+): EnrichmentPersistResult {
+  ensureEnrichmentPersistSchema(db);
+  const errors: string[] = [];
+  const now = new Date().toISOString();
+  const company = typeof input?.company === 'string' ? input.company : '';
+  const insert = db.prepare(
+    `INSERT INTO contact_enrichment_persist
+       (id, kind, company, website, city, sector, cr, name, title, email, phone, linkedin, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+
+  // Company-level row — never gated.
+  insert.run(
+    randomUUID(), 'company', company,
+    input?.website ?? '', input?.city ?? '', input?.sector ?? '', input?.cr ?? '',
+    null, null, null, null, null, now,
+  );
+
+  const gate = checkPersonWriteAllowed(db, jurisdiction);
+  if (!gate.allowed) {
+    if (gate.errorLine) errors.push(gate.errorLine);
+    return { company_written: true, person_written: false, errors };
+  }
+
+  insert.run(
+    randomUUID(), 'person', company,
+    input?.website ?? '', input?.city ?? '', input?.sector ?? '', input?.cr ?? '',
+    typeof input?.name === 'string' ? input.name : '',
+    null,
+    enriched?.email ?? null,
+    enriched?.phone ?? null,
+    null,
+    now,
+  );
+  return { company_written: true, person_written: true, errors };
 }

@@ -6,6 +6,9 @@
  * RTL: the dock inherits dir from the host document and uses logical
  * properties only. It never sets dir and never uses left/right CSS, so
  * it renders correctly in both directions.
+ *
+ * G9: every icon control carries an accessible name, the message list is a
+ * polite live log, and keyboard focus uses the app-* token palette.
  */
 import React, { useState } from 'react';
 import { Bot, Send } from 'lucide-react';
@@ -51,9 +54,9 @@ export const AskJinDock: React.FC<AskJinDockProps> = ({
           type="button"
           onClick={onToggle}
           aria-label={t('askjin.title')}
-          className="fixed bottom-4 end-4 z-50 flex items-center gap-2 rounded-full bg-app-accent px-4 py-3 text-xs font-bold text-app-on-accent shadow-lg transition-transform hover:scale-105"
+          className="fixed bottom-4 end-4 z-50 flex items-center gap-2 rounded-full bg-app-accent px-4 py-3 text-xs font-bold text-app-on-accent shadow-lg transition-transform hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-accent"
         >
-          <Bot size={16} />
+          <Bot size={16} aria-hidden="true" />
           <span>{t('askjin.title')}</span>
         </button>
       )}
@@ -65,19 +68,25 @@ export const AskJinDock: React.FC<AskJinDockProps> = ({
       <div className="glass flex flex-col gap-2 rounded-3xl p-4 max-w-md">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 font-bold">
-            <Bot size={16} />
+            <Bot size={16} aria-hidden="true" />
             <span className="text-sm">{t('askjin.title')}</span>
           </div>
           <button
             type="button"
             onClick={onToggle}
-            className="flex items-center gap-1 text-xs opacity-60 transition-opacity hover:opacity-100"
+            aria-label={t('askjin.toggle')}
+            className="flex items-center gap-1 text-xs opacity-60 transition-opacity hover:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-accent"
           >
             {t('askjin.toggle')}
           </button>
         </div>
 
-        <div className="flex max-h-56 flex-1 flex-col gap-2 overflow-y-auto rounded-2xl p-2">
+        <div
+          role="log"
+          aria-live="polite"
+          aria-label={t('askjin.title')}
+          className="flex max-h-56 flex-1 flex-col gap-2 overflow-y-auto rounded-2xl p-2"
+        >
           {messages.length === 0 ? (
             <p className="text-xs opacity-40 text-center">{t('askjin.noMessages')}</p>
           ) : (
@@ -105,21 +114,23 @@ export const AskJinDock: React.FC<AskJinDockProps> = ({
           )}
         </div>
 
-        <form onSubmit={handleSubmit} className="flex flex-wrap gap-2">
+        <form onSubmit={handleSubmit} className="flex flex-wrap gap-2" aria-busy={busy}>
           <input
             aria-label={t('askjin.inputLabel')}
             value={value}
             onChange={(event) => setValue(event.target.value)}
             placeholder={t('askjin.placeholder')}
             disabled={busy}
-            className="flex-1 min-w-0 glass rounded-2xl px-4 py-3 text-xs outline-none focus:border-app-accent transition-colors disabled:opacity-40"
+            aria-busy={busy}
+            className="flex-1 min-w-0 glass rounded-2xl px-4 py-3 text-xs outline-none focus:border-app-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent transition-colors disabled:opacity-40"
           />
           <button
             type="submit"
             disabled={busy || value.trim().length === 0}
-            className="flex items-center gap-1.5 rounded-2xl bg-app-accent px-4 py-3 text-xs font-bold text-app-on-accent transition-opacity disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <Send size={14} />
+            aria-label={t('askjin.send')}
+            className="flex items-center gap-1.5 rounded-2xl bg-app-accent px-4 py-3 text-xs font-bold text-app-on-accent transition-opacity focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-accent disabled:cursor-not-allowed disabled:opacity-40"
+            >
+            <Send size={14} aria-hidden="true" />
             <span className="hidden sm:inline">{t('askjin.send')}</span>
           </button>
         </form>

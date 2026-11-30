@@ -32,9 +32,12 @@
 
 import { execFile } from "child_process";
 import { promisify } from "util";
+import { randomUUID } from "node:crypto";
+import type Database from "better-sqlite3";
 import { verifyEmail, type EmailVerificationResult } from "./emailVerifier.js";
 import { mineSocialProfiles } from "./socialIntelligence.js";
 import { agentReachLeg } from "./agentReachLeg.js";
+import { checkPersonWriteAllowed, activeJurisdiction } from "./purposeGate.js";
 
 const execFileAsync = promisify(execFile);
 const TINYFISH_BIN = "/home/euphoria/.local/bin/tinyfish";
@@ -645,4 +648,82 @@ export async function harvestContactsForCompany(
   }
 
   return { contacts: Array.from(seen.values()), errors };
+}
+
+// ---------------------------------------------------------------------------
+// G2 — purpose-gated persistence boundary
+//
+// Company-level fields (company, website, city, sector, CR) are NOT gated:
+// discovery and company research keep working. Person fields (name, title,
+// email, phone, linkedin) are written ONLY when an ACTIVE `enrichment` purpose
+// exists for the active jurisdiction. When blocked we skip the person rows,
+// append a named line to the existing `errors` array, and never throw or
+// invent a person.
+// ---------------------------------------------------------------------------
+
+export interface HarvestPersistInput {
+  company: string;
+  website?: string;
+  city?: string;
+  sector?: string;
+  cr?: string;
+}
+
+export interface HarvestPersistResult {
+  company_written: boolean;
+  person_rows_written: number;
+  errors: string[];
+}
+
+export function ensureHarvestPersistSchema(db: Database.Database): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS contact_harvest_persist (
+      id         TEXT PRIMARY KEY,
+      kind       TEXT NOT NULL,
+      company    TEXT, website TEXT, city TEXT, sector TEXT, cr TEXT,
+      name       TEXT, title TEXT, email TEXT, phone TEXT, linkedin TEXT,
+      created_at TEXT NOT NULL
+    );
+  `);
+}
+
+export function persistHarvestedContacts(
+  db: Database.Database,
+  input: HarvestPersistInput,
+  harvested: HarvestResult,
+  jurisdiction: string = activeJurisdiction(),
+): HarvestPersistResult {
+  ensureHarvestPersistSchema(db);
+  const errors: string[] = [...(harvested?.errors ?? [])];
+  const now = new Date().toISOString();
+  const company = typeof input?.company === "string" ? input.company : "";
+  const insert = db.prepare(
+    `INSERT INTO contact_harvest_persist
+       (id, kind, company, website, city, sector, cr, name, title, email, phone, linkedin, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+
+  // Company-level row — never gated.
+  insert.run(
+    randomUUID(), "company", company,
+    input?.website ?? "", input?.city ?? "", input?.sector ?? "", input?.cr ?? "",
+    null, null, null, null, null, now,
+  );
+
+  const gate = checkPersonWriteAllowed(db, jurisdiction);
+  if (!gate.allowed) {
+    if (gate.errorLine) errors.push(gate.errorLine);
+    return { company_written: true, person_rows_written: 0, errors };
+  }
+
+  let personRowsWritten = 0;
+  for (const c of harvested?.contacts ?? []) {
+    insert.run(
+      randomUUID(), "person", company,
+      input?.website ?? "", input?.city ?? "", input?.sector ?? "", input?.cr ?? "",
+      c.name ?? "", c.title ?? "", c.email ?? "", c.phone ?? "", c.linkedin ?? "", now,
+    );
+    personRowsWritten += 1;
+  }
+  return { company_written: true, person_rows_written: personRowsWritten, errors };
 }

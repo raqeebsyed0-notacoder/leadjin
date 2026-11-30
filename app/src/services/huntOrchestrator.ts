@@ -8,8 +8,9 @@
  *  - All external dependencies are injectable so unit tests can stub WATHQ
  *    while running the real enrich/signal/DB path.
  *  - WATHQ discovery (sector→CR numbers) is a BEST-EFFORT Gemini-grounded step;
- *    when WATHQ_CONSUMER_KEY is absent, the whole chain degrades gracefully and
- *    returns a clear "WATHQ key not set" error (never crashes).
+ *    when WATHQ_ENABLED is not 'true' or WATHQ_CONSUMER_KEY is absent, the
+ *    whole chain degrades gracefully and returns a clear "WATHQ key not set"
+ *    error (never crashes).
  *  - `verified_real` on the assembled lead is sourced exclusively from WATHQ
  *    provenance — never hard-set to true.
  *  - D11: national IDs are never stored (wathqService already strips them).
@@ -1024,10 +1025,16 @@ export async function huntOrchestrate(
       }
 
       // ── WATHQ lookup (optional enrichment only — never blocks) ─────────────
+      // The gate requires WATHQ_ENABLED='true' and WATHQ_CONSUMER_KEY before
+      // any Wathq call; otherwise the typed "not set/disabled" degradation
+      // returns a stubbed lead with the clear named error.
       let wathqResult: WathqLead;
       try {
         wathqResult = await fetchWathqLead(candidate.name);
-        wathqPath = process.env.WATHQ_CONSUMER_KEY ? 'live' : 'stubbed';
+        wathqPath =
+          process.env.WATHQ_ENABLED === 'true' && process.env.WATHQ_CONSUMER_KEY
+            ? 'live'
+            : 'stubbed';
       } catch (e: any) {
         if (e?.message?.includes('WATHQ_CONSUMER_KEY not set')) {
           wathqPath = 'stubbed';

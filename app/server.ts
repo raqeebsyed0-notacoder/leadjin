@@ -37,6 +37,42 @@ import { assertSendable, ensureSuppressionSchema, suppress } from './src/service
 import { assertSendAllowed, checkSendAllowed, releaseReach, ensureConsentSchema, recordBasis, withdrawConsent, sendSiteInventory } from './src/services/pdplGate.js';
 import { ensureAutopilotRunsSchema, ensureDecisionInboxSchema, startRun, finishRun, listRuns, getRun, pendingDecisions, resolveDecision } from './src/services/runHistory.js';
 import { recordDelegatedRun, tickScheduler, validateGoal } from './src/services/autopilotLoop.js';
+
+import {
+  ensureProcessingPurposesSchema,
+  activeJurisdiction,
+  registerPurpose,
+  type RegisterPurposeResult,
+  type RegisterPurposeReason,
+  } from './src/services/purposeGate.js';
+import {
+  recordOutcome,
+  listOutcomes,
+  outcomeStats,
+  latestOutcome,
+  type RecordOutcomeResult,
+  } from './src/services/leadOutcomes.js';
+import {
+  getWeights,
+  setWeights,
+  scoreLead,
+  scoreLeadForLead,
+  explainPriority,
+  type SetWeightsResult,
+  } from './src/services/leadPrioritization.js';
+import type { LeadSignals, WeightSettings } from './src/services/leadPrioritization.js';
+import {
+  createRequest,
+  listRequests,
+  accessReport,
+  fulfilRequest,
+  PRIVACY_REQUEST_TYPES,
+  PRIVACY_REQUEST_STATUSES,
+  type CreateRequestResult,
+  type RequestResult,
+  type AccessReport,
+  type RequestListFilters,
+} from './src/services/privacyRequests.js';
 import { describeBrainSlot } from './src/services/brainSlot.js';
 import { ensureSchema as ensureMemorySchema } from './src/services/memoryTiers.js';
 import { beginRunReport, recordStage, finishRunReport, summarise } from './src/services/observability.js';
@@ -7495,6 +7531,192 @@ app.get('/api/autopilot/decisions', (req, res) => {
   const goalId = String(req.query.goal_id ?? '');
   res.json(pendingDecisions(db, goalId || undefined, String(user.id)));
 });
+
+// G1/G2/G3/G8 wiring — new read/write routes. Every route requires auth and
+// scopes rows to the authenticated user (user.id = tenant).
+
+// Type guards for the module decision helpers. `if (!result.ok)` does not narrow
+// the discriminated union under this project's tsconfig, so the guards give the
+// handler sites an explicit, verifiable narrowing instead.
+function isRegisterPurposeError(
+  result: RegisterPurposeResult,
+): result is { ok: false; reason: RegisterPurposeReason } {
+  return result.ok === false;
+}
+
+function isRecordOutcomeError(
+  result: RecordOutcomeResult,
+): result is { ok: false; reason: 'missing_lead_id' | 'missing_user_id' | 'invalid_outcome' | 'missing_recorded_at' | 'missing_recorded_by' } {
+  return result.ok === false;
+}
+
+function isSetWeightsError(
+  result: SetWeightsResult,
+): result is { ok: false; reason: 'unknown_weight_factor' | 'weight_out_of_range' | 'weights_sum_must_be_positive' } {
+  return result.ok === false;
+}
+
+function isRequestResultError(
+  result: RequestResult,
+): result is { ok: false; reason: 'unknown_request' | 'request_already_fulfilled' | 'request_refused' | 'request_already_refused' } {
+  return result.ok === false;
+}
+
+function isAccessReportError(
+  result: AccessReport,
+): result is { ok: false; reason: 'unknown_lead' } {
+  return result.ok === false;
+}
+
+function isCreateRequestError(
+  result: CreateRequestResult,
+): result is { ok: false; reason: 'missing_lead_id' | 'missing_user_id' | 'invalid_type' | 'unknown_lead' | 'empty_evidence_ref' } {
+  return result.ok === false;
+}
+
+function toEnum<T extends string>(
+  value: string | undefined,
+  allowed: readonly T[],
+): T | undefined {
+  if (value === undefined) return undefined;
+  const hit = allowed.find((v) => v === value);
+  if (hit === undefined) return undefined;
+  return hit;
+}
+
+// ---- G2: purpose lookup / registration (purposeGate) ----
+app.get('/api/privacy/purposes', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  ensureProcessingPurposesSchema(db);
+  const jurisdiction = activeJurisdiction({ ...process.env }) ?? 'SA';
+  const rows = db.prepare(
+    `SELECT purpose, jurisdiction, lawful_basis, data_categories, retention_days,
+            evidence_ref, active, created_at
+     FROM processing_purposes
+     WHERE jurisdiction = ? AND active = 1
+     ORDER BY purpose ASC`,
+  ).all(jurisdiction);
+  res.json({ purposes: rows, scope: { jurisdiction } });
+});
+
+app.post('/api/privacy/purposes', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  const result = registerPurpose(db, req.body ?? {});
+  if (isRegisterPurposeError(result)) return res.status(400).json({ error: result.reason });
+  res.status(201).json({ ok: true, id: result.id });
+});
+
+// ---- G3: outcome persistence (leadOutcomes) ----
+app.post('/api/leads/:id/outcome', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  const result = recordOutcome(db, {
+    ...req.body ?? {},
+    lead_id: req.params.id,
+    user_id: user.id,
+  });
+  if (isRecordOutcomeError(result)) return res.status(400).json({ error: result.reason });
+  res.json({ ok: true, id: result.id });
+});
+
+app.get('/api/leads/:id/outcomes', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  const rows = listOutcomes(db, req.params.id, String(user.id));
+  res.json({ outcomes: rows });
+});
+
+app.get('/api/outcomes/stats', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  res.json(outcomeStats(db, String(user.id)));
+});
+
+// ---- G3: prioritization settings + explainable scoring (leadPrioritization) ----
+app.get('/api/leads/prioritization/settings', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  res.json(getWeights(db, String(user.id)));
+});
+
+app.post('/api/leads/prioritization/settings', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  const result = setWeights(db, String(user.id), req.body ?? {});
+  if (isSetWeightsError(result)) return res.status(400).json({ error: result.reason });
+  res.json(result);
+});
+
+app.get('/api/leads/:id/priority', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  const lead = db.prepare(
+    'SELECT lead_id, company, sector FROM leads WHERE lead_id = ? AND user_id = ?',
+  ).get(req.params.id, user.id) as any;
+  if (!lead) return res.status(404).json({ error: 'lead_not_found' });
+  const weights = getWeights(db, String(user.id)).weights;
+  const signals: LeadSignals = {};
+  const outcome = latestOutcome(db, req.params.id);
+  if (outcome) signals.latestOutcome = outcome;
+  if (String(req.query.explain) === '1') {
+    const { score, factors } = scoreLead(lead, signals, weights);
+    return res.json({ score, factors, source: 'computed' });
+  }
+  res.json(scoreLeadForLead(db, String(user.id), lead, signals, weights));
+});
+
+// ---- G8: privacy requests (privacyRequests) ----
+app.post('/api/privacy/requests', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  const raw = req.body ?? {};
+  const type = toEnum(raw.type as string, PRIVACY_REQUEST_TYPES);
+  if (type === undefined) return res.status(400).json({ error: 'invalid_type' });
+  const result = createRequest(db, {
+    lead_id: String(raw.lead_id ?? ''),
+    user_id: user.id,
+    type,
+  });
+  if (isCreateRequestError(result)) return res.status(400).json({ error: result.reason });
+  res.json({ ok: true, id: result.id });
+});
+
+app.get('/api/privacy/requests', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  const filters: RequestListFilters = {
+    user_id: String(user.id),
+    lead_id: req.query.lead_id != null ? String(req.query.lead_id) : undefined,
+    type: toEnum(req.query.type as string, PRIVACY_REQUEST_TYPES),
+    status: toEnum(req.query.status as string, PRIVACY_REQUEST_STATUSES),
+    limit: req.query.limit != null ? Number(req.query.limit) : undefined,
+    offset: req.query.offset != null ? Number(req.query.offset) : undefined,
+  };
+  res.json(listRequests(db, filters));
+});
+
+app.post('/api/privacy/requests/:id/fulfil', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  const result = fulfilRequest(db, req.params.id);
+  if (isRequestResultError(result)) return res.status(400).json({ error: result.reason });
+  res.json(result);
+});
+
+app.get('/api/privacy/access/:leadId', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  const lead = db.prepare(
+    'SELECT lead_id FROM leads WHERE lead_id = ? AND user_id = ?',
+  ).get(req.params.leadId, user.id) as any;
+  if (!lead) return res.status(404).json({ error: 'lead_not_found' });
+  const report = accessReport(db, req.params.leadId);
+  if (isAccessReportError(report)) return res.status(404).json({ error: report.reason });
+  res.json(report);
+});
+
 app.post('/api/autopilot/decisions/resolve', (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;

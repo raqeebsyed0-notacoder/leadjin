@@ -40,6 +40,41 @@ export interface WathqLead {
   decision_makers: WathqDecisionMaker[];
   contact: unknown;
   provenance: WathqProvenance;
+  /** Named error when the Wathq gate is off or the key is missing. */
+  error?: string;
+}
+
+/**
+ * Named error the Wathq gate returns when the integration is disabled without
+ * the activation flag (WATHQ_ENABLED='true').
+ *
+ * The integration is disabled by default: a real Wathq lookup happens only when
+ * WATHQ_ENABLED='true' AND WATHQ_CONSUMER_KEY is set. Otherwise the existing
+ * typed "not set/disabled" degradation runs — a stubbed lead with
+ * provenance.verified_real = false and a clear named `error` — never a network
+ * call and never a silent success.
+ */
+export const WATHQ_DISABLED = 'WATHQ_DISABLED';
+
+/**
+ * Wathq gate state, read from process.env on every call so env overrides take
+ * effect without restarting the process.
+ */
+export function wathqGate(): { enabled: boolean; keySet: boolean } {
+  return {
+    enabled: process.env.WATHQ_ENABLED === 'true',
+    keySet: Boolean(process.env.WATHQ_CONSUMER_KEY),
+  };
+}
+
+/**
+ * Returns true when the Wathq integration must NOT make a real call: the
+ * activation flag is not 'true' or the consumer key is absent. In that case
+ * the existing typed "not set/disabled" degradation runs.
+ */
+export function wathqIsDisabled(): boolean {
+  const { enabled, keySet } = wathqGate();
+  return !enabled || !keySet;
 }
 
 export interface WathqError {
@@ -149,36 +184,28 @@ function _peopleFrom(
  * so that env overrides (e.g. pointing WATHQ_BASE at production) take effect
  * without restarting the process.
  *
- * When the consumer key is absent, the function returns a stubbed lead with
- * `verified_real: false` and a provenance URL explaining the situation,
- * rather than throwing.  Callers can check `lead.provenance.verified_real`
- * to determine whether the data came from a real WATHQ lookup.
- *
- * @throws {WathqError} on HTTP errors when the key is present but the API
- * rejects the request (e.g. invalid credentials, rate‑limit, server error).
+ * Wathq gate — the integration is disabled by default. A real lookup happens
+ * ONLY when `WATHQ_ENABLED='true'` AND `WATHQ_CONSUMER_KEY` is set. Otherwise
+ * the existing typed "not set/disabled" degradation runs: a stubbed lead with
+ * `provenance.verified_real = false` and a clear named `error` (`WATHQ_DISABLED`
+ * when the flag is off, `WATHQ_CONSUMER_KEY not set` when the key is missing).
+ * No network call and no throw — never a silent success.
  */
 export async function fetchWathqLead(
   cr: string,
   lang: 'ar' | 'en' = 'ar',
 ): Promise<WathqLead> {
-  const key = process.env.WATHQ_CONSUMER_KEY;
+  const { enabled, keySet } = wathqGate();
 
-  let base: string;
-  if (!key) {
-    // Key missing — return a stubbed lead so callers don't have to guard
-    // against null/throw.  verified_real is false because no real lookup
-    // was performed, and the provenance URL makes the reason explicit.
-    base = 'https://api.wathq.sa/sandbox/commercial-registration';
+  // Disabled by default — the "not set/disabled" degradation. Never touches
+  // the network, never throws: a stubbed lead whose `error` names the gate
+  // state, and `provenance.verified_real` stays false.
+  if (!enabled || !keySet) {
+    const base = 'https://api.wathq.sa/sandbox/commercial-registration';
     return {
       company: {
-        name: null,
-        cr_number: null,
-        cr_national: null,
-        capital: null,
-        status: null,
-        hq_city: null,
-        entity_type: null,
-        ecommerce: null,
+        name: null, cr_number: null, cr_national: null, capital: null,
+        status: null, hq_city: null, entity_type: null, ecommerce: null,
       },
       decision_makers: [],
       contact: null,
@@ -188,9 +215,12 @@ export async function fetchWathqLead(
         retrieved_at: new Date().toISOString(),
         verified_real: false,
       },
+      error: enabled ? 'WATHQ_CONSUMER_KEY not set' : WATHQ_DISABLED,
     };
   }
 
+  const key = process.env.WATHQ_CONSUMER_KEY;
+  let base: string;
   base = key
     ?.includes('wathq.sa')
       ? process.env.WATHQ_BASE ?? 'https://api.wathq.sa/sandbox/commercial-registration'

@@ -1,6 +1,6 @@
 import request from 'supertest';
-import { writeFileSync } from 'fs';
-import { resolve } from 'path';
+import { mkdirSync, writeFileSync } from 'fs';
+import { dirname, resolve } from 'path';
 
 const API_URL = process.env.API_URL || 'http://localhost:3001';
 const ISOLATED = Boolean(process.env.API_URL);
@@ -14,6 +14,9 @@ export default async function setup() {
     const SERVER_PATH = resolve(__dirname, '../server.ts');
     const PORT = new URL(API_URL).port;
     const dbPath = resolve(__dirname, '../data/test-gate1.db');
+    // The fixture directory may be absent on a fresh checkout; the server exits
+    // fatally when its DATABASE_PATH directory does not exist.
+    mkdirSync(dirname(dbPath), { recursive: true });
     const proc = spawn('npx', ['tsx', SERVER_PATH], {
       env: { ...process.env, DATABASE_PATH: dbPath, PORT, NODE_ENV: 'production' },
       stdio: 'ignore',

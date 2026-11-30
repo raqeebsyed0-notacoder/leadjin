@@ -6,11 +6,10 @@
 import React, { useState, useEffect, Suspense, lazy, useRef, useCallback } from 'react';
 import AdminDashboard from './AdminDashboard';
 import { landingTranslations } from './landing/landingTranslations';
-import { JinEmployeeDashboard } from './components/JinEmployeeDashboard';
 import { JinWorkingPane } from './components/JinWorkingPane';
 import { CampaignBoard } from './components/CampaignBoard';
 // Autopilot v1 (wiring lane): default home view + persistent Ask Jin dock.
-import { AutopilotHome } from './components/autopilot/AutopilotHome';
+import { AutopilotHome, type DecisionItem, type ReportSummary } from './components/autopilot/AutopilotHome';
 import { AskJinDock, type AskJinMessage } from './components/autopilot/AskJinDock';
 // Locale singleton read by AutopilotHome / AskJinDock (task lj-ar/layout-fix2).
 import { i18n } from './services/i18n';
@@ -1159,9 +1158,14 @@ function AppContent() {
   const [authInitialMode, setAuthInitialMode] = useState<AuthMode>('login');
   const [authResetToken, setAuthResetToken] = useState('');
   const [showSettings, setShowSettings] = useState(false);
-  const [currentView, setCurrentView] = useState<'autopilot' | 'harvest' | 'crm' | 'analytics' | 'settings'>('autopilot');
+  const [currentView, setCurrentView] = useState<'autopilot' | 'harvest' | 'advanced' | 'crm' | 'analytics' | 'settings'>('autopilot');
   const [askJinOpen, setAskJinOpen] = useState(false);
   const [askJinMessages, setAskJinMessages] = useState<AskJinMessage[]>([]);
+  // G9: one Jin dock, live autopilot data, no invented numbers.
+  const [askJinBusy, setAskJinBusy] = useState(false);
+  const [autopilotDecisions, setAutopilotDecisions] = useState<DecisionItem[]>([]);
+  const [autopilotReport, setAutopilotReport] = useState<ReportSummary | null>(null);
+  const [outcomeStats, setOutcomeStats] = useState<{ byOutcome: Record<string, number>; meeting_rate: number | null; win_rate: number | null } | null>(null);
   const [crmLeads, setCrmLeads] = useState<any[]>([]);
   const [analyticsData, setAnalyticsData] = useState<any>(null);
   const [analyticsDateRange, setAnalyticsDateRange] = useState<'7' | '30' | '90' | 'all'>('30');
@@ -1258,7 +1262,6 @@ function AppContent() {
   });
   const [settingsTab, setSettingsTab] = useState<'general' | 'integrations' | 'outreach' | 'system'>('general');
   const [dbStats, setDbStats] = useState<any>(null);
-  const [showJinPanel, setShowJinPanel] = useState(false);
 
   // Integrations panel state
   const [enrichmentProviders, setEnrichmentProviders] = useState<{ name: string; status: string }[]>([]);
@@ -1952,6 +1955,97 @@ function AppContent() {
       },
     });
 
+  // G9 — live data: one authenticated Jin chat handler plus real autopilot reads.
+  // A failed or empty read degrades to an empty state; nothing here invents numbers.
+  const autopilotHeaders: Record<string, string> = authToken
+    ? { Authorization: ['Bearer', authToken].join(' ') }
+    : {};
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!authToken) {
+      setAutopilotDecisions([]);
+      setAutopilotReport(null);
+      setOutcomeStats(null);
+      return () => { cancelled = true; };
+    }
+    const readJson = (url: string) =>
+      fetch(url, { headers: autopilotHeaders })
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null);
+
+    void readJson('/api/autopilot/decisions').then((rows) => {
+      if (cancelled || !Array.isArray(rows)) return;
+      setAutopilotDecisions(rows
+        .map((row: any) => ({
+          id: String(row?.id ?? ''),
+          label: String(row?.decision ?? ''),
+          reason: row?.created_at ? `Pending since ${String(row.created_at)}` : '',
+        }))
+        .filter((decision: DecisionItem) => decision.id.length > 0 && decision.label.length > 0));
+    });
+
+    void readJson('/api/autopilot/runs?goal_id=default&limit=50').then((rows) => {
+      if (cancelled || !Array.isArray(rows)) return;
+      const today = new Date().toISOString().slice(0, 10);
+      const runs = rows.filter((row: any) => String(row?.started_at ?? '').startsWith(today));
+      if (runs.length === 0) {
+        setAutopilotReport(null);
+        return;
+      }
+      const engines = Array.from(new Set(
+        runs.flatMap((row: any) =>
+          String(row?.engines_used ?? '').split(',').map((engine: string) => engine.trim()).filter(Boolean)
+        )
+      ));
+      setAutopilotReport({
+        produced: runs.reduce((sum: number, row: any) => sum + (Number(row?.produced) || 0), 0),
+        errors: runs.filter((row: any) => row?.status === 'failed' || String(row?.errors ?? '').length > 0).length,
+        engines_used: engines,
+      });
+    });
+
+    void readJson('/api/outcomes/stats').then((stats) => {
+      if (cancelled || !stats || typeof stats !== 'object' || !stats.byOutcome) {
+        if (!cancelled) setOutcomeStats(null);
+        return;
+      }
+      setOutcomeStats(stats as { byOutcome: Record<string, number>; meeting_rate: number | null; win_rate: number | null });
+    });
+
+    return () => { cancelled = true; };
+    // authFetch-equivalent headers depend only on the token.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authToken]);
+
+  const handleAskJinSend = useCallback(async (text: string) => {
+    const stamp = new Date().toISOString();
+    setAskJinMessages((prev) => [...prev, { id: `${stamp}-u`, role: 'user', text, at: stamp }]);
+    setAskJinBusy(true);
+    try {
+      const res = await fetch('/api/jin/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...autopilotHeaders },
+        body: JSON.stringify({ message: text }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json().catch(() => ({}));
+      const reply = typeof data?.reply === 'string' && data.reply.trim().length > 0
+        ? data.reply
+        : (language === 'ar' ? 'لم يُصدر جين رداً.' : 'Jin returned no reply.');
+      setAskJinMessages((prev) => [...prev, { id: `${stamp}-j`, role: 'jin', text: reply, at: new Date().toISOString() }]);
+    } catch {
+      setAskJinMessages((prev) => [...prev, {
+        id: `${stamp}-e`,
+        role: 'jin',
+        text: language === 'ar' ? 'جين غير متاح حالياً.' : 'Jin is unavailable right now.',
+        at: new Date().toISOString(),
+      }]);
+    } finally {
+      setAskJinBusy(false);
+    }
+  }, [authToken, language]);
+
   // CSV Upload handlers
   const handleCsvFileSelect = useCallback((file: File) => {
     if (!file) return;
@@ -2502,21 +2596,10 @@ function AppContent() {
         )}
       </AnimatePresence>
 
-      {/* Jin AI Employee Status */}
+      {/* G9: AskJinDock is the single Jin launcher/chat. The duplicate
+          JinEmployeeDashboard mount was removed; JinWorkingPane stays docked. */}
       {authToken && (
-        <>
-          <div className="jin-chat-host">
-            <JinEmployeeDashboard
-              isOpen={showJinPanel}
-              onToggle={() => setShowJinPanel(!showJinPanel)}
-              authToken={authToken}
-            />
-          </div>
-          {/* JinWorkingPane is docked into the flow at the end of <main>
-              (see .jin-dock-host in components/autopilot/jin-layout.css)
-              so it never covers the cards. */}
-          <CampaignBoard authToken={authToken} />
-        </>
+        <CampaignBoard authToken={authToken} />
       )}
 
       {/* Trial Banner */}
@@ -2574,44 +2657,76 @@ function AppContent() {
               <nav className="flex-1 px-4 py-6 space-y-2 overflow-y-auto custom-scrollbar">
                 <p className="px-4 text-[10px] font-bold uppercase tracking-[0.3em] opacity-20 mb-4 hidden lg:block">{language === 'ar' ? 'القائمة الرئيسية' : 'Main Menu'}</p>
                 <button
-                  onClick={() => setCurrentView('harvest')}
-                  className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all ${currentView === 'harvest' || currentView === 'crm' || currentView === 'analytics' || currentView === 'settings' ? 'bg-app-accent text-app-bg shadow-lg shadow-app-accent/20' : 'opacity-40 hover:opacity-100 hover:bg-app-accent/5'}`}
-                >
-                  <Cpu size={20} className="shrink-0" />
-                  <span className="md:hidden lg:block text-xs font-bold uppercase tracking-widest text-left">{language === 'ar' ? 'متقدم' : 'Advanced'}</span>
-                </button>
-                <button 
+                  type="button"
                   onClick={() => {
-                    setCurrentView('harvest');
+                    setCurrentView('autopilot');
                     setSelectedLead(null);
                     setShowSidebar(false);
                   }}
-                  className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all ${currentView === 'harvest' ? 'bg-app-accent text-app-bg shadow-lg shadow-app-accent/20' : 'opacity-40 hover:opacity-100 hover:bg-app-accent/5'}`}
+                  aria-label={language === 'ar' ? 'الوحدة الذكية' : 'Autopilot'}
+                  aria-current={currentView === 'autopilot' ? 'page' : undefined}
+                  className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent ${currentView === 'autopilot' ? 'bg-app-accent text-app-bg shadow-lg shadow-app-accent/20' : 'opacity-40 hover:opacity-100 hover:bg-app-accent/5'}`}
                 >
-                  <Search size={20} className="shrink-0" />
-                  <span className="md:hidden lg:block text-xs font-bold uppercase tracking-widest text-left">{t.harvest}</span>
+                  <Zap size={20} className="shrink-0" aria-hidden="true" />
+                  <span className="md:hidden lg:block text-xs font-bold uppercase tracking-widest text-start">{language === 'ar' ? 'الوحدة الذكية' : 'Autopilot'}</span>
                 </button>
-                <button 
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCurrentView('advanced');
+                    setShowConfig(true);
+                    setSelectedLead(null);
+                    setShowSidebar(false);
+                  }}
+                  aria-label={language === 'ar' ? 'متقدم' : 'Advanced'}
+                  aria-current={currentView === 'advanced' ? 'page' : undefined}
+                  className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent ${currentView === 'advanced' ? 'bg-app-accent text-app-bg shadow-lg shadow-app-accent/20' : 'opacity-40 hover:opacity-100 hover:bg-app-accent/5'}`}
+                >
+                  <Cpu size={20} className="shrink-0" aria-hidden="true" />
+                  <span className="md:hidden lg:block text-xs font-bold uppercase tracking-widest text-start">{language === 'ar' ? 'متقدم' : 'Advanced'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCurrentView('harvest');
+                    setShowConfig(false);
+                    setSelectedLead(null);
+                    setShowSidebar(false);
+                  }}
+                  aria-label={t.harvest}
+                  aria-current={currentView === 'harvest' ? 'page' : undefined}
+                  className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent ${currentView === 'harvest' ? 'bg-app-accent text-app-bg shadow-lg shadow-app-accent/20' : 'opacity-40 hover:opacity-100 hover:bg-app-accent/5'}`}
+                >
+                  <Search size={20} className="shrink-0" aria-hidden="true" />
+                  <span className="md:hidden lg:block text-xs font-bold uppercase tracking-widest text-start">{t.harvest}</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => {
                     setCurrentView('crm');
                     setSelectedLead(null);
                     setShowSidebar(false);
                   }}
-                  className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all ${currentView === 'crm' ? 'bg-app-accent text-app-bg shadow-lg shadow-app-accent/20' : 'opacity-40 hover:opacity-100 hover:bg-app-accent/5'}`}
+                  aria-label={t.pipeline}
+                  aria-current={currentView === 'crm' ? 'page' : undefined}
+                  className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent ${currentView === 'crm' ? 'bg-app-accent text-app-bg shadow-lg shadow-app-accent/20' : 'opacity-40 hover:opacity-100 hover:bg-app-accent/5'}`}
                 >
-                  <Database size={20} className="shrink-0" />
-                  <span className="md:hidden lg:block text-xs font-bold uppercase tracking-widest text-left">{t.pipeline}</span>
+                  <Database size={20} className="shrink-0" aria-hidden="true" />
+                  <span className="md:hidden lg:block text-xs font-bold uppercase tracking-widest text-start">{t.pipeline}</span>
                 </button>
-                <button 
+                <button
+                  type="button"
                   onClick={() => {
                     setCurrentView('analytics');
                     setSelectedLead(null);
                     setShowSidebar(false);
                   }}
-                  className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all ${currentView === 'analytics' ? 'bg-app-accent text-app-bg shadow-lg shadow-app-accent/20' : 'opacity-40 hover:opacity-100 hover:bg-app-accent/5'}`}
+                  aria-label={t.analytics}
+                  aria-current={currentView === 'analytics' ? 'page' : undefined}
+                  className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent ${currentView === 'analytics' ? 'bg-app-accent text-app-bg shadow-lg shadow-app-accent/20' : 'opacity-40 hover:opacity-100 hover:bg-app-accent/5'}`}
                 >
-                  <BarChart3 size={20} className="shrink-0" />
-                  <span className="md:hidden lg:block text-xs font-bold uppercase tracking-widest text-left">{t.analytics}</span>
+                  <BarChart3 size={20} className="shrink-0" aria-hidden="true" />
+                  <span className="md:hidden lg:block text-xs font-bold uppercase tracking-widest text-start">{t.analytics}</span>
                 </button>
 
                 <div className="pt-10 space-y-2">
@@ -2634,16 +2749,19 @@ function AppContent() {
               </nav>
 
               <div className="p-4 space-y-2 border-t border-app-border/10">
-                <button 
+                <button
+                  type="button"
                   onClick={() => {
                     setCurrentView('settings');
                     setSelectedLead(null);
                     setShowSidebar(false);
                   }}
-                  className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all ${currentView === 'settings' ? 'bg-app-accent text-app-bg shadow-lg shadow-app-accent/20' : 'opacity-40 hover:opacity-100 hover:bg-app-accent/5'}`}
+                  aria-label={t.settingsTitle}
+                  aria-current={currentView === 'settings' ? 'page' : undefined}
+                  className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent ${currentView === 'settings' ? 'bg-app-accent text-app-bg shadow-lg shadow-app-accent/20' : 'opacity-40 hover:opacity-100 hover:bg-app-accent/5'}`}
                 >
-                  <Settings size={20} className="shrink-0" />
-                  <span className="md:hidden lg:block text-xs font-bold uppercase tracking-widest text-left">{t.settingsTitle}</span>
+                  <Settings size={20} className="shrink-0" aria-hidden="true" />
+                  <span className="md:hidden lg:block text-xs font-bold uppercase tracking-widest text-start">{t.settingsTitle}</span>
                 </button>
                 <button 
                   onClick={() => setDarkMode(!darkMode)}
@@ -2724,10 +2842,11 @@ function AppContent() {
         <main className="flex-1 overflow-y-auto overflow-x-hidden relative custom-scrollbar">
           <div className="max-w-[1600px] mx-auto w-full">
             {currentView === 'autopilot' && (
+              <>
               <AutopilotHome
                 goal={{ id: 'default', name: 'Lead generation', target_industry: targetIndustry, geography, cadence: 'daily', daily_cap: limit, status: 'active' }}
-                todayReport={{ produced: leads.length, errors: 0, engines_used: [] }}
-                decisions={[]}
+                todayReport={autopilotReport}
+                decisions={autopilotDecisions}
                 jinStatus={{ connected: Boolean(authToken), provider: '', model: '', status: Boolean(authToken) ? 'connected' : 'disconnected' }}
                 onResolveDecision={(id, choice) => {
                   fetch('/api/autopilot/decisions/resolve', {
@@ -2735,15 +2854,40 @@ function AppContent() {
                     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken || ''}` },
                     body: JSON.stringify({ id, choice }),
                   })
-                    .then(() => setNotification({ message: `Decision ${choice}d`, type: 'success' }))
+                    .then(() => {
+                      setAutopilotDecisions((prev) => prev.filter((decision) => decision.id !== id));
+                      setNotification({ message: `Decision ${choice}d`, type: 'success' });
+                    })
                     .catch(() => setNotification({ message: 'Decision update failed', type: 'error' }));
                 }}
-                onOpenAdvanced={() => setCurrentView('harvest')}
+                onOpenAdvanced={() => { setCurrentView('advanced'); setShowConfig(true); }}
               />
+              <section className="mx-auto max-w-6xl px-4 pb-8 sm:px-6" aria-label={language === 'ar' ? 'إحصاءات النتائج' : 'Outcome stats'}>
+                <h2 className="text-sm font-bold uppercase tracking-widest opacity-60">{language === 'ar' ? 'إحصاءات النتائج' : 'Outcome stats'}</h2>
+                {outcomeStats ? (
+                  <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div className="glass rounded-2xl p-4">
+                      <p className="text-2xl font-light">{Object.values(outcomeStats.byOutcome).reduce((sum, count) => sum + count, 0)}</p>
+                      <p className="mt-0.5 text-xs opacity-40">{language === 'ar' ? 'نتائج مسجلة' : 'Recorded outcomes'}</p>
+                    </div>
+                    <div className="glass rounded-2xl p-4">
+                      <p className="text-2xl font-light">{outcomeStats.win_rate === null ? '—' : `${Math.round(outcomeStats.win_rate * 100)}%`}</p>
+                      <p className="mt-0.5 text-xs opacity-40">{language === 'ar' ? 'معدل النجاح' : 'Win rate'}</p>
+                    </div>
+                    <div className="glass rounded-2xl p-4">
+                      <p className="text-2xl font-light">{outcomeStats.meeting_rate === null ? '—' : `${Math.round(outcomeStats.meeting_rate * 100)}%`}</p>
+                      <p className="mt-0.5 text-xs opacity-40">{language === 'ar' ? 'معدل الاجتماعات' : 'Meeting rate'}</p>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="mt-3 text-xs opacity-50">{language === 'ar' ? 'لا توجد بيانات نتائج بعد.' : 'No outcome data yet.'}</p>
+                )}
+              </section>
+              </>
             )}
-            {currentView === 'harvest' && (
+            {(currentView === 'harvest' || currentView === 'advanced') && (
               <div className="flex-1 flex flex-col">
-                {showConfig ? (
+                {showConfig || currentView === 'advanced' ? (
                   <div className="flex-1 p-6 md:p-20 flex flex-col items-center">
                   <motion.div 
                     initial={{ opacity: 0, y: 20 }}
@@ -5342,13 +5486,13 @@ function AppContent() {
         }}
       />
 
-      {/* Autopilot v1: persistent Ask Jin dock */}
+      {/* G9: the single Jin launcher/chat — wired to POST /api/jin/chat */}
       <AskJinDock
         open={askJinOpen}
         messages={askJinMessages}
-        busy={false}
+        busy={askJinBusy}
         onToggle={() => setAskJinOpen(!askJinOpen)}
-        onSend={(text) => setAskJinMessages(messages => [...messages, { id: String(Date.now()), role: 'user', text, at: new Date().toISOString() }])}
+        onSend={handleAskJinSend}
       />
 
       {/* Notification Toast */}
