@@ -99,7 +99,7 @@ import {
   GripVertical,
   Trophy,
   MoreVertical,
-  DollarSign,
+  Banknote,
   Share2,
   Copy,
   Edit2,
@@ -147,6 +147,7 @@ import {
   Cell
 } from 'recharts';
 import type { LeadjinLead } from './services/geminiService';
+import { formatSAR } from './utils/format';
 
 const SortableLeadCard = ({ lead, language }: any) => {
   const {
@@ -272,10 +273,12 @@ const SortableLeadCard = ({ lead, language }: any) => {
             {lead.linkedin && <Linkedin size={12} className="opacity-40 hover:opacity-100 transition-opacity" />}
             {lead.phone && <Phone size={12} className="opacity-40 hover:opacity-100 transition-opacity" />}
           </div>
-          <div className="flex items-center gap-1 text-[9px] opacity-40 italic">
-            <Zap size={10} className="text-app-accent" />
-            Next: Follow up
-          </div>
+          {lead.status && lead.status !== 'NEW' && (
+            <div className="flex items-center gap-1 text-xs opacity-60 italic">
+              <Zap size={10} className="text-app-accent" />
+              {lead.lastAction || 'No activity logged'}
+            </div>
+          )}
         </div>
       </motion.div>
     </div>
@@ -1169,6 +1172,8 @@ function AppContent() {
   const [crmLeads, setCrmLeads] = useState<any[]>([]);
   const [analyticsData, setAnalyticsData] = useState<any>(null);
   const [analyticsDateRange, setAnalyticsDateRange] = useState<'7' | '30' | '90' | 'all'>('30');
+  // D-09: the runtime reports the provider/model that actually serves AI calls.
+  const [jinStatusLive, setJinStatusLive] = useState<{ provider: string; model: string; serving: boolean } | null>(null);
   const [analyticsError, setAnalyticsError] = useState<string | null>(null);
   
   const [leads, setLeads] = useState<LeadjinLead[]>(() => {
@@ -1515,16 +1520,29 @@ function AppContent() {
     }
   }, [leads]);
 
+  // D-09: read the provider/model the runtime is actually serving from, instead of hardcoding ''. 
+  useEffect(() => {
+    fetch('/api/health/provider')
+      .then(r => r.json())
+      .then(d => setJinStatusLive({
+        provider: String(d.provider || ''),
+        model: String(d.model || ''),
+        serving: d.credentialSatisfied !== false
+      }))
+      .catch(() => setJinStatusLive(null));
+  }, []);
+
   const fetchCRMLeads = async () => {
     try {
       const res = await authFetch('/api/leads');
       const data = await res.json();
-      // Add some mock data for the new fields if they don't exist
+      // No fabrication (D-04, D-05): absent fields stay absent and the UI renders an em dash.
+      // Previously this injected Math.random() money/days and a fake 'Initial outreach sent'.
       const enrichedData = data.map((l: any) => ({
         ...l,
-        value: l.value || Math.floor(Math.random() * 5000) + 1000,
-        lastAction: l.lastAction || 'Initial outreach sent',
-        daysInStage: l.daysInStage || Math.floor(Math.random() * 10) + 1
+        value: typeof l.value === 'number' ? l.value : null,
+        lastAction: typeof l.lastAction === 'string' ? l.lastAction : '',
+        daysInStage: typeof l.daysInStage === 'number' ? l.daysInStage : null
       }));
       setCrmLeads(enrichedData);
     } catch (err) {
@@ -1725,7 +1743,7 @@ function AppContent() {
       });
       const data = await res.json();
       if (data.status === 'created') {
-        setNotification({ message: `Quotation #${data.invoice_id} created — Total: SAR ${data.total.toLocaleString()}`, type: 'success' });
+        setNotification({ message: `Quotation #${data.invoice_id} created — Total: ${formatSAR(data.total, language)}`, type: 'success' });
         const qRes = await authFetch(`/api/quotations/${selectedLead.lead_id}`);
         setQuotations(await qRes.json());
       }
@@ -2880,7 +2898,12 @@ function AppContent() {
                 goal={{ id: 'default', name: 'Lead generation', target_industry: targetIndustry, geography, cadence: 'daily', daily_cap: limit, status: 'active' }}
                 todayReport={autopilotReport}
                 decisions={autopilotDecisions}
-                jinStatus={{ connected: Boolean(authToken), provider: '', model: '', status: Boolean(authToken) ? 'connected' : 'disconnected' }}
+                jinStatus={{
+                  connected: Boolean(jinStatusLive?.model),
+                  provider: jinStatusLive?.provider || '',
+                  model: jinStatusLive?.model || '',
+                  status: jinStatusLive?.model ? (jinStatusLive.serving ? 'connected' : 'degraded') : 'unavailable'
+                }}
                 onResolveDecision={(id, choice) => {
                   fetch('/api/autopilot/decisions/resolve', {
                     method: 'POST',
@@ -3521,8 +3544,8 @@ function AppContent() {
 
                 <div className="flex items-center gap-8 overflow-x-auto no-scrollbar pb-2">
                   {[
-                    { label: 'Total Value', value: `SAR ${crmLeads.reduce((acc, l) => acc + (l.value || 0), 0).toLocaleString()}`, icon: DollarSign },
-                    { label: 'Avg. Score', value: `${Math.round(crmLeads.reduce((acc, l) => acc + (l.lead_score || 0), 0) / (crmLeads.length || 1))}%`, icon: TrendingUp },
+                    { label: 'Total Value', value: formatSAR(crmLeads.reduce((acc, l) => acc + (l.value || 0), 0), language), icon: Banknote },
+                    { label: `Avg. Score${crmLeads.length ? ` (n=${crmLeads.length})` : ''}`, value: crmLeads.length ? `${Math.round(crmLeads.reduce((acc, l) => acc + (l.lead_score || 0), 0) / crmLeads.length)}%` : '—', icon: TrendingUp },
                     { label: 'Active Leads', value: crmLeads.length, icon: Users }
                   ].map((stat, i) => (
                     <div key={i} className="flex items-center gap-3 shrink-0">
@@ -3621,6 +3644,11 @@ function AppContent() {
               <div>
                 <h2 className="text-xl md:text-2xl font-light">{t.analyticsTitle}</h2>
                 <p className="text-[10px] font-mono uppercase tracking-widest opacity-40">{t.analyticsSub}</p>
+                <p className="mt-1 text-xs opacity-70" data-testid="analytics-range">
+                  {analyticsDateRange === 'all'
+                    ? 'Range: all time'
+                    : `Range: last ${analyticsDateRange} days`}
+                </p>
               </div>
               <div className="flex items-center gap-3">
                 <div className="flex glass rounded-full p-1">
@@ -5108,13 +5136,13 @@ function AppContent() {
                                 {quotationItems.map((item, idx) => (
                                   <tr key={idx}>
                                     <td className="p-6">{item.label}</td>
-                                    <td className="p-6 text-right font-mono">SAR ${Number(item.amount).toLocaleString()}</td>
+                                    <td className="p-6 text-right font-mono">{formatSAR(Number(item.amount), language)}</td>
                                   </tr>
                                 ))}
                                 <tr className="bg-app-accent/5">
                                   <td className="p-6 font-bold">Total Investment</td>
                                   <td className="p-6 text-right font-bold text-app-accent font-mono">
-                                    SAR ${quotationItems.reduce((s, i) => s + (Number(i.amount) || 0), 0).toLocaleString()}
+                                    {formatSAR(quotationItems.reduce((s, i) => s + (Number(i.amount) || 0), 0), language)}
                                   </td>
                                 </tr>
                               </tbody>
@@ -5251,7 +5279,7 @@ function AppContent() {
                           <div key={q.id} className="glass p-6 rounded-3xl space-y-3 border-l-2 border-app-accent">
                             <div className="flex justify-between items-start">
                               <div>
-                                <p className="text-lg font-light">SAR ${(q.amount / 100).toLocaleString()}</p>
+                                <p className="text-lg font-light">{formatSAR(q.amount / 100, language)}</p>
                                 <p className="text-[9px] font-mono opacity-40 uppercase">Quotation #{q.id}</p>
                               </div>
                               <span className={`px-2 py-1 rounded-full text-[8px] font-bold uppercase tracking-widest ${q.status === 'PAID' ? 'bg-emerald-500/20 text-emerald-500' : q.status === 'ACCEPTED' ? 'bg-yellow-500/20 text-yellow-400' : 'bg-app-accent/20 text-app-accent'}`}>

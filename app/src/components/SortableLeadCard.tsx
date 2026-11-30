@@ -126,10 +126,12 @@ export const SortableLeadCard = ({ lead, arabicCardMode, setSelectedLead }: Sort
               </button>
             )}
           </div>
-          <div className="flex items-center gap-1 text-[9px] opacity-40 italic">
-            <Zap size={10} className="text-app-accent" />
-            Next: Follow up
-          </div>
+          {(lead as any).status && (lead as any).status !== 'NEW' && (
+            <div className="flex items-center gap-1 text-xs opacity-60 italic">
+              <Zap size={10} className="text-app-accent" />
+              {(lead as any).lastAction || 'No activity logged'}
+            </div>
+          )}
         </div>
       </motion.div>
     </div>
