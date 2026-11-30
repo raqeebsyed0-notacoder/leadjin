@@ -68,6 +68,8 @@ address with no lead row too; unsubscribe links carry HMAC tokens.
 
 ## Red flags
 
-- No live send has been turned on (owner approval required).
-- First live campaign requires counsel sign-off (PDPL reading) and owner
+- RULED 2026-11-29: reach first, service mail only after a yes
+  (`OUTREACH-RULE.md`). A `found` contact gets one permission-asking touch,
+  over WhatsApp or email, and no service mail; only `given` may be mailed.
+- The first live contact requires counsel sign-off (PDPL reading) and owner
   acceptance that the customer is the controller.

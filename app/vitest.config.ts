@@ -31,6 +31,7 @@ export default defineConfig({
       'tests/hunt-orchestrate.test.ts',
       'tests/places-wiring.test.ts',
       'tests/pdpl-gate.test.ts',
+      'tests/pdpl-reach.test.ts',
       'tests/brain-slot.test.ts',
       'tests/memory-tiers.test.ts',
       'tests/company-interview.test.ts',

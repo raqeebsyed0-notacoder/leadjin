@@ -60,7 +60,9 @@ verification are preserved and must stay in place.
 ## Consent and suppression
 
 `src/services/pdplGate.ts` gates every send path. Bases are `given` (may be
-mailed) and `found` (research only, no send until the person says yes). Each
+mailed) and `found` (research only: one `reach` first touch that asks
+permission - over WhatsApp or email - and no service mail until the person
+says yes). Each
 basis requires evidence_ref, sender_identity, Arabic notice; consent_at is
 persisted; withdraw tombstones the basis and nulls person fields.
 

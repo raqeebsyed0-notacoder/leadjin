@@ -42,6 +42,7 @@ export interface BasisRow {
   arabic_notice: string;
   withdrawn_at: string | null;
   withdrawn_action: string | null;
+  reach_used_at: string | null;
   created_at: string;
 }
 
@@ -59,7 +60,8 @@ export type SendBlockReason =
   | 'consent_withdrawn'
   | 'channel_not_permitted'
   | 'missing_sender_identity'
-  | 'missing_arabic_notice';
+  | 'missing_arabic_notice'
+  | 'reach_already_used';
 
 export type RecordBasisResult =
   | { ok: true; contact_id: string }
@@ -96,6 +98,7 @@ export function ensureConsentSchema(db: Database.Database): void {
       arabic_notice TEXT NOT NULL,
       withdrawn_at TEXT,
       withdrawn_action TEXT,
+      reach_used_at TEXT,
       created_at TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS outreach_basis_audit (
@@ -186,6 +189,7 @@ export function recordBasis(db: Database.Database, input: RecordBasisInput): Rec
     arabic_notice: arabicNotice,
     withdrawn_at: null,
     withdrawn_action: null,
+    reach_used_at: null,
     created_at: existing ? (db.prepare('SELECT created_at FROM outreach_basis WHERE contact_id = ?').get(contactId) as { created_at: string }).created_at : at,
   };
 
@@ -216,12 +220,16 @@ export function recordBasis(db: Database.Database, input: RecordBasisInput): Rec
 }
 
 /**
- * The send-path auth boundary. Fails closed unless a basis row exists, has a
- * non-empty evidence_ref, is not withdrawn, permits this channel (`given`
- * permits email only; `found` permits no send until the person says yes), and
- * carries both sender identity and Arabic notice.
+ * Pure permission evaluation. Reads the basis row and answers allowed/refused.
+ * NEVER writes: a read-only check must not consume the single `found` reach,
+ * so the GET /api/pdpl/check route calls this and not `assertSendAllowed`.
+ *
+ * Refuses unless a basis row exists, has a non-empty evidence_ref, is not
+ * withdrawn, permits this channel (`given` permits email only; `found` permits
+ * exactly one `reach` first touch and no mail), and carries both sender
+ * identity and Arabic notice.
  */
-export function assertSendAllowed(
+export function checkSendAllowed(
   db: Database.Database,
   contactId: string,
   channel: SendChannel,
@@ -236,11 +244,54 @@ export function assertSendAllowed(
   if (text(row.withdrawn_at)) return { allowed: false, reason: 'consent_withdrawn' };
 
   const ch = text(channel).toLowerCase();
-  const permitted = row.basis === 'given' && ch === 'email';
+  const isReach = ch === 'reach' || ch === 'reach-email';
+  const permitted = (row.basis === 'given' && ch === 'email') || (row.basis === 'found' && isReach);
   if (!permitted) return { allowed: false, reason: 'channel_not_permitted' };
   if (!text(row.sender_identity)) return { allowed: false, reason: 'missing_sender_identity' };
   if (!text(row.arabic_notice)) return { allowed: false, reason: 'missing_arabic_notice' };
+  if (row.basis === 'found' && isReach && text(row.reach_used_at)) {
+    return { allowed: false, reason: 'reach_already_used' };
+  }
   return { allowed: true };
+}
+
+/**
+ * The send-path auth boundary. Runs the pure check, then RESERVES the single
+ * `found` reach atomically (`... WHERE reach_used_at IS NULL`), so two
+ * concurrent sends cannot both pass. Call this only on a path that is about to
+ * deliver; a refused delivery must call `releaseReach` so the one permitted
+ * first touch is not burned by a transport failure.
+ */
+export function assertSendAllowed(
+  db: Database.Database,
+  contactId: string,
+  channel: SendChannel,
+): SendAllowedResult {
+  const check = checkSendAllowed(db, contactId, channel);
+  if (!check.allowed) return check;
+
+  const id = text(contactId);
+  const ch = text(channel).toLowerCase();
+  const isReach = ch === 'reach' || ch === 'reach-email';
+  const row = db
+    .prepare('SELECT basis FROM outreach_basis WHERE contact_id = ?')
+    .get(id) as { basis?: string } | undefined;
+  if (row?.basis === 'found' && isReach) {
+    const reserved = db
+      .prepare('UPDATE outreach_basis SET reach_used_at = ? WHERE contact_id = ? AND reach_used_at IS NULL')
+      .run(nowIso(), id);
+    if (reserved.changes !== 1) return { allowed: false, reason: 'reach_already_used' };
+  }
+  return { allowed: true };
+}
+
+/**
+ * Gives the single `reach` back after a delivery the transport did not accept,
+ * so a bridge outage does not consume a contact's one permitted first touch.
+ */
+export function releaseReach(db: Database.Database, contactId: string): void {
+  ensureConsentSchema(db);
+  db.prepare('UPDATE outreach_basis SET reach_used_at = NULL WHERE contact_id = ?').run(text(contactId));
 }
 
 /**

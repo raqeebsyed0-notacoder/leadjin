@@ -4,9 +4,10 @@ status: verified 2026-11-28
 
 ## Launch-blocking approvals
 
-- The first live campaign requires counsel sign-off (PDPL reading).
+- RULED 2026-11-29: reach first, mail only after a yes. `OUTREACH-RULE.md` is
+  the rule of record; the hold is not a switch, it is the basis rule.
+- The first live contact requires counsel sign-off (PDPL reading).
 - The owner must accept that the customer is the controller of their data.
-- No live send has been turned on.
 
 ## Limitations
 
@@ -22,8 +23,9 @@ status: verified 2026-11-28
 ## Consent and suppression posture
 
 - Every outbound path is gated by `src/services/pdplGate.ts`.
-- Bases are `given` (may be mailed) and `found` (research only, no send until
-  the person says yes).
+- Bases are `given` (may be mailed) and `found` (research only: one `reach`
+  first touch that asks permission - over WhatsApp or email - and no service
+  mail until the person says yes).
 - Each basis requires evidence_ref, sender_identity, and an Arabic notice.
 - consent_at is persisted; withdraw tombstones the basis and nulls person
   fields.

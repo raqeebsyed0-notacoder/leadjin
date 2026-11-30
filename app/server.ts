@@ -34,7 +34,7 @@ import { createJinHuntStreamRouter } from './src/services/jinHuntStream.js';
 import { createArtisanRouter } from './src/services/artisanRoutes.js';
 import { assertSendable, ensureSuppressionSchema, suppress } from './src/services/suppressionGate.js';
 // Autopilot v1 producers (wiring lane). All routes below use the existing requireAuth helper.
-import { assertSendAllowed, ensureConsentSchema, recordBasis, withdrawConsent, sendSiteInventory } from './src/services/pdplGate.js';
+import { assertSendAllowed, checkSendAllowed, releaseReach, ensureConsentSchema, recordBasis, withdrawConsent, sendSiteInventory } from './src/services/pdplGate.js';
 import { ensureAutopilotRunsSchema, ensureDecisionInboxSchema, startRun, finishRun, listRuns, getRun, pendingDecisions, resolveDecision } from './src/services/runHistory.js';
 import { recordDelegatedRun, tickScheduler, validateGoal } from './src/services/autopilotLoop.js';
 import { describeBrainSlot } from './src/services/brainSlot.js';
@@ -5721,6 +5721,14 @@ app.post("/api/whatsapp/send", async (req, res) => {
   if (!lead) return replyOnce(res)(404, { error: 'lead not found' });
   if (!lead.phone) return replyOnce(res)(400, { error: 'lead has no phone number' });
 
+  // PDPL consent gate (F7): 'found' leads get exactly one 'reach' first touch;
+  // the QR bridge is the WhatsApp transport — no Business-API credentials and
+  // no template path here. Plain text is sent to the linked personal number.
+  const pdpl = assertSendAllowed(db, String(lead.lead_id), 'reach');
+  if (!pdpl.allowed) {
+    return replyOnce(res)(403, { error: 'Send not permitted', reason: ('reason' in pdpl ? pdpl.reason : 'send_not_permitted') });
+  }
+
   // The QR bridge is the WhatsApp transport — no Business-API credentials and
   // no template path here. Plain text is sent to the linked personal number.
   const bridgeUrl = process.env.WHATSAPP_BRIDGE_URL || `http://localhost:${process.env.WHATSAPP_BRIDGE_PORT || '3000'}`;
@@ -5735,6 +5743,8 @@ app.post("/api/whatsapp/send", async (req, res) => {
     });
     const result = await outbound.json();
     if (!outbound.ok) {
+      // The transport refused the message: give the single `reach` back.
+      releaseReach(db, String(lead.lead_id));
       return replyOnce(res)(502, { error: result.error || 'Bridge send failed' });
     }
     // The bridge owns the message store (bounded in-memory); do not duplicate
@@ -5743,6 +5753,8 @@ app.post("/api/whatsapp/send", async (req, res) => {
     replyOnce(res)(200, { status: 'sent', messageId });
   } catch (err) {
     console.error('[WhatsApp Bridge send] error:', err);
+    // Transport failed before delivery: give the single `reach` back.
+    releaseReach(db, String(lead.lead_id));
     replyOnce(res)(503, { error: 'WhatsApp bridge unavailable' });
   }
 });
@@ -6868,6 +6880,17 @@ async function processWaSequences() {
         continue;
       }
 
+      // PDPL consent gate (F7): the QR bridge is the only WhatsApp transport;
+      // a 'found' lead gets exactly one 'reach' first touch before any step.
+      const pdpl = assertSendAllowed(db, String(lead.lead_id), 'reach');
+      if (!pdpl.allowed) {
+        const pdplReason = 'reason' in pdpl ? pdpl.reason : 'send_not_permitted';
+        console.warn(`[WaSeqProcessor] Lead ${enrollment.lead_id} PDPL reach not permitted (${pdplReason}) — skipping step ${currentStepIndex + 1} of "${enrollment.seq_name}"`);
+        db.prepare("INSERT INTO activity_log (lead_id, user_id, type, description) VALUES (?, ?, ?, ?)")
+          .run(lead.lead_id, enrollment.user_id, 'WA_SEQUENCE_SKIP', `Sequence "${enrollment.seq_name}" step ${currentStepIndex + 1} skipped: PDPL reach not permitted (${pdplReason})`);
+        continue;
+      }
+
       const formattedPhone = whatsappService.formatPhone(lead.phone);
       const bridgeChatId = `${formattedPhone}@s.whatsapp.net`;
       let sendResult: { success: boolean; messageId?: string; error?: string };
@@ -6892,6 +6915,9 @@ async function processWaSequences() {
 
       if (!sendResult.success) {
         console.error(`[WaSeqProcessor] Failed to send step ${currentStepIndex + 1} to lead ${enrollment.lead_id}: ${sendResult.error}`);
+        // Transport refused the message: give the single `reach` back so a
+        // bridge outage does not consume the contact's one permitted touch.
+        releaseReach(db, String(lead.lead_id));
         // Log failure but don't stop the enrollment — it will retry next cycle
         db.prepare("INSERT INTO activity_log (lead_id, user_id, type, description) VALUES (?, ?, ?, ?)")
           .run(lead.lead_id, enrollment.user_id, 'WA_SEQUENCE_ERROR', `Sequence "${enrollment.seq_name}" step ${currentStepIndex + 1} failed: ${sendResult.error}`);
@@ -7424,7 +7450,9 @@ app.get('/api/pdpl/check', (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
   const { contact_id, channel } = req.query;
-  res.json(assertSendAllowed(db, String(contact_id ?? ''), String(channel ?? 'email')));
+  // Read-only: checkSendAllowed never stamps, so a UI pre-check cannot burn a
+  // contact's single permitted `reach`.
+  res.json(checkSendAllowed(db, String(contact_id ?? ''), String(channel ?? 'email')));
 });
 app.get('/api/pdpl/send-sites', (req, res) => {
   const user = requireAuth(req, res) as any;
