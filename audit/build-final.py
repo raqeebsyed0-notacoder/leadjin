@@ -148,12 +148,14 @@ p.lede{{color:var(--muted);margin:0 0 8px}}
 .card{{flex:1 1 200px;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:18px}}
 .card .n{{font-size:34px;font-weight:600;line-height:1}}
 .card .k{{color:var(--muted);font-size:12px;letter-spacing:.12em;text-transform:uppercase;margin-top:6px}}
-table{{width:100%;border-collapse:collapse;background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden;margin:12px 0}}
+table{{width:100%;min-width:520px;border-collapse:collapse;background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden;margin:12px 0}}
 th,td{{text-align:left;padding:9px 12px;border-bottom:1px solid var(--border);vertical-align:top}}
 th{{background:var(--raise);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}}
 tr:last-child td{{border-bottom:none}}
 .mono{{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:12px}}
 .ok{{color:var(--ok);font-weight:600}} .bad{{color:var(--bad);font-weight:600}} .warn{{color:var(--warn);font-weight:600}}
+.tw{{overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:12px}}
+@media (max-width:520px){{th,td{{padding:8px;font-size:12px}} .mono{{font-size:11px;word-break:break-word}}}}
 ul{{padding-inline-start:20px}} li{{margin:6px 0}}
 code{{background:var(--raise);border:1px solid var(--border);border-radius:6px;padding:1px 5px;font-size:12px}}
 footer{{margin-top:46px;border-top:1px solid var(--border);padding-top:14px;color:var(--muted);font-size:12px;letter-spacing:.06em;text-transform:uppercase}}
@@ -171,13 +173,13 @@ footer{{margin-top:46px;border-top:1px solid var(--border);padding-top:14px;colo
 <p class="lede">Score = 100 − axe contrast nodes/7 − colour literals/25 − 2×overlaps − 2×duplicates − 10 if fabricated data is present, each term capped. It is a penalty formula over measured files, not an industry index.</p>
 
 <h2>1. Acceptance results (machine-checked)</h2>
-<table><thead><tr><th>Check</th><th>Measured</th><th>Result</th></tr></thead><tbody>{''.join(rows_html)}</tbody></table>
+<div class="tw"><table><thead><tr><th>Check</th><th>Measured</th><th>Result</th></tr></thead><tbody>{''.join(rows_html)}</tbody></table></div>
 
 <h2>2. Defect log</h2>
-<table><thead><tr><th>ID</th><th>Defect</th><th>Layer</th><th>State</th><th>Evidence</th></tr></thead><tbody>{defect_html}</tbody></table>
+<div class="tw"><table><thead><tr><th>ID</th><th>Defect</th><th>Layer</th><th>State</th><th>Evidence</th></tr></thead><tbody>{defect_html}</tbody></table></div>
 
 <h2>3. Backend ticket list (not touched by this branch)</h2>
-<table><thead><tr><th>ID</th><th>Backend defect</th><th>Why it matters</th></tr></thead><tbody>{backend_html}</tbody></table>
+<div class="tw"><table><thead><tr><th>ID</th><th>Backend defect</th><th>Why it matters</th></tr></thead><tbody>{backend_html}</tbody></table></div>
 
 <h2>4. What changed in the front end</h2>
 <ul>
