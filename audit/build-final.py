@@ -46,6 +46,16 @@ g_dupes = len(grid.get('dupes', []))
 theme_audit = read_json(CHK / 'theme-audit.json', {'report': []})
 wrong_tones = sum(r.get('wrongToneCount', 0) for r in theme_audit.get('report', []))
 
+ctl_txt = read_text(CHK / 'controls.txt')
+ctl = {'total': 0, 'pass': 0, 'fail': 0, 'skip': 0}
+for line in ctl_txt.splitlines():
+    if line.startswith('CONTROLS '):
+        parts = line.split()
+        try:
+            ctl = {'total': int(parts[1]), 'pass': int(parts[3]), 'fail': int(parts[5]), 'skip': int(parts[7])}
+        except Exception:
+            pass
+
 probe = read_json(CHK / 'visual/probe.json', [])
 probe_txt = '; '.join(f"{p['theme']} {p['width']}bg {p['bodyBg']} text {p['bodyColor']} meta {p['themeColorMeta']}" for p in probe)
 
@@ -80,6 +90,9 @@ r('M2 tokens — theme follows saved choice / system', probe_txt[:120] or 'n/a',
 r('M3 layout — fixed-element overlaps (32 cells)', ovl_total, 'ok' if ovl_total == 0 else 'bad')
 r('M5 honesty — fabricated values in displayed data', f"{0 if nofab_pass else 'found'}; {nofab_sites or '?'} Math.random sites classified", 'ok' if nofab_pass else 'bad')
 r('M6 accessibility — axe colour-contrast nodes', axe_contrast, 'ok' if axe_contrast == 0 else 'bad')
+r('M6 control coverage — exercised / pass / fail / skipped',
+  f"{ctl['total']} / {ctl['pass']} / {ctl['fail']} / {ctl['skip']}",
+  'ok' if ctl['total'] and ctl['fail'] == 0 else ('warn' if ctl['total'] == 0 else 'bad'))
 for k, v in sorted(axe_rules.items()):
     if k != 'color-contrast':
         r(f'M6 accessibility — axe rule “{k}”', v, 'ok' if v == 0 else 'bad')

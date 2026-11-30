@@ -1539,6 +1539,25 @@ function AppContent() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // Focus trap for the lead drawer: focus moves in, Tab cycles inside, Esc closes.
+  useEffect(() => {
+    if (!selectedLead) return;
+    const panel = document.querySelector('[data-lead-drawer="true"]') as HTMLElement | null;
+    if (!panel) return;
+    const items = () => Array.from(panel.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])')).filter(el => el.offsetParent !== null);
+    items()[0]?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab') return;
+      const list = items();
+      if (!list.length) return;
+      const firstEl = list[0], lastEl = list[list.length - 1];
+      if (e.shiftKey && document.activeElement === firstEl) { e.preventDefault(); lastEl.focus(); }
+      else if (!e.shiftKey && document.activeElement === lastEl) { e.preventDefault(); firstEl.focus(); }
+    };
+    panel.addEventListener('keydown', onKey);
+    return () => panel.removeEventListener('keydown', onKey);
+  }, [selectedLead]);
+
   const fetchCRMLeads = async () => {
     try {
       const res = await authFetch('/api/leads');
@@ -4555,6 +4574,7 @@ const canvas = await html2canvas(element, {
               exit={{ x: language === 'ar' ? '-100%' : '100%' }}
               role="dialog"
               aria-modal="true"
+              data-lead-drawer="true"
               aria-label={language === 'ar' ? 'تفاصيل العميل المحتمل' : 'Lead details'}
               className="fixed inset-y-0 end-0 w-full md:w-[550px] glass shadow-2xl z-50 flex flex-col"
             >
