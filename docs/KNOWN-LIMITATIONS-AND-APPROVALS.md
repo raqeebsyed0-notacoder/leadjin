@@ -71,10 +71,13 @@ status: verified 2026-11-28
 - The `verification_records` table carries evidence plus timestamp; model
   output never marks a contact verified.
 - Triple-verification logic and email verification are preserved.
-- Company intelligence dataset: 6,701 companies, 6,568 commercially cleared
-  (CC0/public-domain basis) and 133 research-only.
-- Licensing restrictions must be enforced in retrieval, display,
-  classification and any training use; research-only rows are never used for
-  outreach or training.
+- Company intelligence dataset: 6,701 canonical records — `cc0` 6,520
+  (public-domain basis, default-retrievable), `dbpedia-cc-by-sa` 48
+  (attribution-bound, excluded by default), `research-only` 133 (no reuse
+  grant, excluded). `reuse_cleared` = 6,568 = `cc0` + `dbpedia-cc-by-sa`; the
+  DBpedia portion is attribution-bound, not an unrestricted grant.
+- Default retrieval is CC0-only (`companyDataset.ts`). Licensing restrictions
+  must be enforced in retrieval, display, classification and any training use;
+  research-only rows are never used for outreach or training.
 - Two databases, never merged: runtime `app/leadjin.db` and the original
   production DB reached through `app/data/leadjin.db` symlink.

@@ -95,10 +95,19 @@ analytics.
 
 ## Company intelligence dataset
 
-6,701 companies, 6,568 commercially cleared (CC0/public-domain basis) and 133
-research-only. Licensing restrictions must be enforced in retrieval, display,
-classification and any training use; research-only rows are never used for
-outreach or training.
+6,701 canonical company records, in licence tiers with one definition each:
+
+- `cc0` — 6,520 records, public-domain basis; the only tier returned by
+  default retrieval (`default_retrievable` = 6,520).
+- `dbpedia-cc-by-sa` — 48 records, attribution-bound (CC-BY-SA); excluded by
+  default. Reuse requires attribution.
+- `research-only` — 133 records with no reuse grant; excluded.
+- `reuse_cleared` — 6,568 records = `cc0` + `dbpedia-cc-by-sa`. The DBpedia
+  portion is attribution-bound, so this tier is not an unrestricted grant.
+
+Default retrieval is CC0-only (`companyDataset.ts`). Licensing restrictions
+must be enforced in retrieval, display, classification and any training use;
+research-only rows are never used for outreach or training.
 
 ## Environments
 

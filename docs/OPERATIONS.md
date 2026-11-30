@@ -73,3 +73,13 @@ address with no lead row too; unsubscribe links carry HMAC tokens.
   over WhatsApp or email, and no service mail; only `given` may be mailed.
 - The first live contact requires counsel sign-off (PDPL reading) and owner
   acceptance that the customer is the controller.
+
+## Gap-closure provenance (2026-11-30)
+
+- Final code commit: `48c8996` — `fix(gaps): consent gate, purpose controls,
+  outcomes, licence counts, wathq gate, jurisdiction, DSAR, UI nav` (27 files,
+  all nine gaps G1–G9 closed). Code baseline before it: `db5e682`.
+- Final docs commit: `8468c6b` — `docs: current product, architecture,
+  dual-database topology, operations, integrations and approvals`. A
+  documentation commit is not a code commit; the two are recorded separately.
+- Full detail: `work/leadjin/GAP-CLOSURE-REPORT-2026-11-30.md`.
