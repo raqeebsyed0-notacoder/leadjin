@@ -82,8 +82,10 @@ export const TestimonialsSection: React.FC<TestimonialsSectionProps> = ({ t, lan
           {/* Navigation */}
           <div className="flex justify-center gap-4 mt-8">
             <button
+              type="button"
               onClick={prev}
-              className="w-10 h-10 rounded-full border border-app-border bg-app-surface flex items-center justify-center hover:bg-app-accent/10 transition-colors"
+              aria-label={language === 'ar' ? 'الشهادة السابقة' : 'Previous testimonial'}
+              className="w-10 h-10 rounded-full border border-app-border bg-app-surface flex items-center justify-center hover:bg-app-accent/10 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent"
             >
               <ChevronLeft size={18} className="rtl:rotate-180" />
             </button>
@@ -91,7 +93,10 @@ export const TestimonialsSection: React.FC<TestimonialsSectionProps> = ({ t, lan
               {testimonials.map((_: any, idx: number) => (
                 <button
                   key={idx}
+                  type="button"
                   onClick={() => setCurrentIndex(idx)}
+                  aria-label={language === 'ar' ? `الشهادة ${idx + 1}` : `Testimonial ${idx + 1}`}
+                  aria-current={idx === currentIndex ? 'true' : undefined}
                   className={`w-2 h-2 rounded-full transition-all ${
                     idx === currentIndex ? 'bg-app-accent w-6' : 'bg-app-text/20'
                   }`}
@@ -99,8 +104,10 @@ export const TestimonialsSection: React.FC<TestimonialsSectionProps> = ({ t, lan
               ))}
             </div>
             <button
+              type="button"
               onClick={next}
-              className="w-10 h-10 rounded-full border border-app-border bg-app-surface flex items-center justify-center hover:bg-app-accent/10 transition-colors"
+              aria-label={language === 'ar' ? 'الشهادة التالية' : 'Next testimonial'}
+              className="w-10 h-10 rounded-full border border-app-border bg-app-surface flex items-center justify-center hover:bg-app-accent/10 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent"
             >
               <ChevronRight size={18} className="rtl:rotate-180" />
             </button>
