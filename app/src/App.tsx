@@ -2869,6 +2869,8 @@ const canvas = await html2canvas(element, {
           <div className="flex items-center gap-3 md:gap-10">
             <button 
               onClick={() => setShowSidebar(true)}
+              aria-label="Open navigation"
+              aria-expanded={showSidebar}
               className="md:hidden w-10 h-10 glass rounded-full flex items-center justify-center"
             >
               <Menu size={20} />

@@ -1,13 +1,11 @@
 {
- "at": "2026-11-30T18:47:41.413Z",
+ "at": "2026-11-30T18:52:13.761Z",
  "host": "http://10.0.2.2:3463",
  "ua": "Mozilla/5.0 (Linux; Android 14; sdk_gphone64_x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/113.0.0.0 Mobile Safari/537.36",
  "axe": {
-  "violations": 1,
+  "violations": 0,
   "contrast": 0,
-  "ids": [
-   "button-name"
-  ]
+  "ids": []
  },
  "rows": [
   {
@@ -38,7 +36,7 @@
    "view": "harvest",
    "theme": "light",
    "file": "audit/device/harvest_light_device.png",
-   "sha": "7776c1f99d77bcf9cea1223d280d9194da7541465a195bdd77a3b1f74d309540",
+   "sha": "91fc1bf1f12a036b1ed1e50118fa732eb09a3a372b7984bc620a1ad426f99823",
    "w": 393,
    "h": 722,
    "dpr": 2.75,
