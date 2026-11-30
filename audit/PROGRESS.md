@@ -4,7 +4,9 @@ Branch: `ui-overhaul` (from `main` @ `885bdd4`). Resumable: read this file first
 
 | Milestone | State | Evidence |
 |---|---|---|
-| M1 evidence gate | RUNNING | `audit/m1-grid.cjs` → `audit/m1-grid.json`, `audit/shots/` |
+| M1 evidence gate | RE-RUNNING on the final build (232-cell pass showed 0 duplicate groups; 56 cells lacked an image because the board had no `role=dialog` — fixed, re-running) | `audit/m1-grid.cjs` → `audit/m1-grid.json`, `audit/shots/` |
+| M6 control coverage | PARTIAL — axe sweep (16 rule hits left: button-name, scrollable-region-focusable), colour-contrast 206 → 0 after the opacity floor | `audit/checks/axe-after.json` |
+| M7 Apple review | DONE (recommendations + quick wins) | `audit/APPLE-REVIEW.md` |
 | M2 theme foundation | DONE (core) — remaining: 350 legacy literals/palette classes in 14 files (checker: `audit/checks/check-tokens.mjs`) | tokens in `src/index.css`; D-12 removed; pre-paint + theme-color live-verified (`audit/checks/visual/probe.json`); CampaignBoard no longer paints #0f0f14; palette utilities bridged to state tokens |
 | M3 layout / RTL | PARTIAL — docks use logical insets (`start-4`/`end-4`), forced `dir="ltr"` on the board removed; overlap output pending |
 | M4 typography | PARTIAL — typography floor (8/9/10/11px → 12px), focus-visible ring, reduced-motion, safe-area padding added in CSS |

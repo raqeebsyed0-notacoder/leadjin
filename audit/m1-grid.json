@@ -1,0 +1,2560 @@
+{
+ "at": "2026-11-30T17:07:32.045Z",
+ "widths": [
+  375,
+  390,
+  768,
+  820,
+  980,
+  1024,
+  1280,
+  1920
+ ],
+ "results": [
+  {
+   "page": "autopilot",
+   "theme": "light",
+   "width": 375,
+   "dir": "ltr",
+   "vp": "audit/shots/autopilot_light_375_ltr.png",
+   "vpSha": "d31215075c60765acd4861422f761c67b5d468916e479d6a2b464fc7a84777b0",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "light",
+   "width": 375,
+   "dir": "ltr",
+   "vp": "audit/shots/advanced_light_375_ltr.png",
+   "vpSha": "9038aaa3bb2755d4c702f28c18b6d61d6e0b7d0eb82b605ae3ff3b6e234a0bc6",
+   "overflow": 0,
+   "nav": "Advanced"
+  },
+  {
+   "page": "harvest",
+   "theme": "light",
+   "width": 375,
+   "dir": "ltr",
+   "vp": "audit/shots/harvest_light_375_ltr.png",
+   "vpSha": "b1fe5dd2e68ab3406bb187e2b175d72ae2edfd559da90984a283d253c38edbe6",
+   "overflow": 0,
+   "nav": "Harvest"
+  },
+  {
+   "page": "pipeline",
+   "theme": "light",
+   "width": 375,
+   "dir": "ltr",
+   "vp": "audit/shots/pipeline_light_375_ltr.png",
+   "vpSha": "bc892db3f49484d78949b51ce176d49741815c54997dafcf0ff25bdbe059bbb7",
+   "overflow": 0,
+   "nav": "Pipeline"
+  },
+  {
+   "page": "analytics",
+   "theme": "light",
+   "width": 375,
+   "dir": "ltr",
+   "vp": "audit/shots/analytics_light_375_ltr.png",
+   "vpSha": "c08ac5def6e5fc931de76a58f3dd886f829d6101844ddc7d4a7dd66ab928fb92",
+   "overflow": 0,
+   "nav": "Analytics"
+  },
+  {
+   "page": "settings",
+   "theme": "light",
+   "width": 375,
+   "dir": "ltr",
+   "vp": "audit/shots/settings_light_375_ltr.png",
+   "vpSha": "dccb8e071285d5ef460d403f3b97e338d1c6c3ecff272bc664e99aeafa6a8074",
+   "overflow": 0,
+   "nav": "Application Settings"
+  },
+  {
+   "page": "campaign",
+   "theme": "light",
+   "width": 375,
+   "dir": "ltr",
+   "vp": "audit/shots/campaign_light_375_ltr.png",
+   "vpSha": "c179da614e2c868c30f1605256f818e11d40c17ce1766d04b615288b3ccdc2c0",
+   "overflow": 0,
+   "modalBox": {
+    "x": 12,
+    "right": 363,
+    "w": 351,
+    "z": "50",
+    "bg": "rgb(255, 255, 255)"
+   },
+   "nav": "Open campaign board"
+  },
+  {
+   "page": "drawer",
+   "theme": "light",
+   "width": 375,
+   "dir": "ltr",
+   "vp": "audit/shots/drawer_light_375_ltr.png",
+   "vpSha": "a165fd5c4ccd8baad67a7213ee8a875c773d1dd636ba7840c2497481f9bc61c0",
+   "overflow": 0,
+   "nav": "dialog"
+  },
+  {
+   "page": "autopilot",
+   "theme": "light",
+   "width": 390,
+   "dir": "ltr",
+   "vp": "audit/shots/autopilot_light_390_ltr.png",
+   "vpSha": "8f2f4547af37ba2e3c4e5af91418f9a5b4b00bbb24a0b76f4b6d3f8bdd4ec0a0",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "light",
+   "width": 390,
+   "dir": "ltr",
+   "vp": "audit/shots/advanced_light_390_ltr.png",
+   "vpSha": "32bbf85fd33da87abae7b2bfaff993a0379101ddee483fd50989d4a81a9fe07d",
+   "overflow": 0,
+   "nav": "Advanced"
+  },
+  {
+   "page": "harvest",
+   "theme": "light",
+   "width": 390,
+   "dir": "ltr",
+   "vp": "audit/shots/harvest_light_390_ltr.png",
+   "vpSha": "278b929f9cfe0cb4e66f898d365036b38afdb1b2c5d974a957f57ca12025bb7a",
+   "overflow": 0,
+   "nav": "Harvest"
+  },
+  {
+   "page": "pipeline",
+   "theme": "light",
+   "width": 390,
+   "dir": "ltr",
+   "vp": "audit/shots/pipeline_light_390_ltr.png",
+   "vpSha": "e089ae77e60a96ae6b2b83cf44be907e597b40cbf444fca6e76cd2255dbc6d6b",
+   "overflow": 0,
+   "nav": "Pipeline"
+  },
+  {
+   "page": "analytics",
+   "theme": "light",
+   "width": 390,
+   "dir": "ltr",
+   "vp": "audit/shots/analytics_light_390_ltr.png",
+   "vpSha": "3e8847093435772830b579c09d3b1f3e0970d300024f1aae9cb8bffa5ac31d4c",
+   "overflow": 0,
+   "nav": "Analytics"
+  },
+  {
+   "page": "settings",
+   "theme": "light",
+   "width": 390,
+   "dir": "ltr",
+   "vp": "audit/shots/settings_light_390_ltr.png",
+   "vpSha": "c31f3dd7d914de8a385d27e9f4e3e7f8907b3e3607d003d00c681a07271857d3",
+   "overflow": 0,
+   "nav": "Application Settings"
+  },
+  {
+   "page": "campaign",
+   "theme": "light",
+   "width": 390,
+   "dir": "ltr",
+   "vp": "audit/shots/campaign_light_390_ltr.png",
+   "vpSha": "27362f5a037313ec310e55658e17aba00c2502f10a126cbe2d21dcc6cc4d5dbc",
+   "overflow": 0,
+   "modalBox": {
+    "x": 12,
+    "right": 378,
+    "w": 366,
+    "z": "50",
+    "bg": "rgb(255, 255, 255)"
+   },
+   "nav": "Open campaign board"
+  },
+  {
+   "page": "drawer",
+   "theme": "light",
+   "width": 390,
+   "dir": "ltr",
+   "vp": "audit/shots/drawer_light_390_ltr.png",
+   "vpSha": "7b50aba0c9b28b1dfc2ff03ced9506ed2d885f51509c5adf83e03f8968750125",
+   "overflow": 0,
+   "nav": "dialog"
+  },
+  {
+   "page": "autopilot",
+   "theme": "light",
+   "width": 768,
+   "dir": "ltr",
+   "vp": "audit/shots/autopilot_light_768_ltr.png",
+   "vpSha": "1df8e13ddcd3353cbe6fab9b7abdeee84a116735237f3dce5a0993eb8d26a28e",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "light",
+   "width": 768,
+   "dir": "ltr",
+   "vp": "audit/shots/advanced_light_768_ltr.png",
+   "vpSha": "ee11f8f526594fed37958fb7f702dc141e26487eba1531d594812549665ebc3b",
+   "overflow": 0,
+   "nav": "Advanced"
+  },
+  {
+   "page": "harvest",
+   "theme": "light",
+   "width": 768,
+   "dir": "ltr",
+   "vp": "audit/shots/harvest_light_768_ltr.png",
+   "vpSha": "fa994e085901dc7105452a03df8dc29fecbc6d82f1ed3cbece7c01825fbdd356",
+   "overflow": 0,
+   "nav": "Harvest"
+  },
+  {
+   "page": "pipeline",
+   "theme": "light",
+   "width": 768,
+   "dir": "ltr",
+   "vp": "audit/shots/pipeline_light_768_ltr.png",
+   "vpSha": "94afd93b062f5c9b8a3f988c70f53462fca36f976ec3f2f556a6e02e16d29bb3",
+   "overflow": 0,
+   "nav": "Pipeline"
+  },
+  {
+   "page": "analytics",
+   "theme": "light",
+   "width": 768,
+   "dir": "ltr",
+   "vp": "audit/shots/analytics_light_768_ltr.png",
+   "vpSha": "74747b1ba549107d6ad80eb63c7e8b0e39c283cc34654d20680a50d67b0523cf",
+   "overflow": 0,
+   "nav": "Analytics"
+  },
+  {
+   "page": "settings",
+   "theme": "light",
+   "width": 768,
+   "dir": "ltr",
+   "vp": "audit/shots/settings_light_768_ltr.png",
+   "vpSha": "ce2fa0c2839b8af3487ad6c766b0335a2f67b2032c786bdf1221614e4105d407",
+   "overflow": 0,
+   "nav": "Application Settings"
+  },
+  {
+   "page": "campaign",
+   "theme": "light",
+   "width": 768,
+   "dir": "ltr",
+   "vp": "audit/shots/campaign_light_768_ltr.png",
+   "vpSha": "56a031123564ac6ecfe77115fb6077fa7c4e4dd2574f89bdcc65ce4645ab58ff",
+   "overflow": 0,
+   "modalBox": {
+    "x": 24,
+    "right": 744,
+    "w": 720,
+    "z": "50",
+    "bg": "rgb(255, 255, 255)"
+   },
+   "nav": "Open campaign board"
+  },
+  {
+   "page": "autopilot",
+   "theme": "light",
+   "width": 820,
+   "dir": "ltr",
+   "vp": "audit/shots/autopilot_light_820_ltr.png",
+   "vpSha": "f4ef3587dbde95075eb5546253e6019fe3764c0622ca0f8d4a06bb3b1e336e69",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "light",
+   "width": 820,
+   "dir": "ltr",
+   "vp": "audit/shots/advanced_light_820_ltr.png",
+   "vpSha": "553f26de197be23b04f37158bcba96d7a9d5f845218e4cb967cc3f5b948f167b",
+   "overflow": 0,
+   "nav": "Advanced"
+  },
+  {
+   "page": "harvest",
+   "theme": "light",
+   "width": 820,
+   "dir": "ltr",
+   "vp": "audit/shots/harvest_light_820_ltr.png",
+   "vpSha": "cb2d6a774014ba7f6d0beb9eefa626371b986baa85facd7f5a823f62bfecda4e",
+   "overflow": 0,
+   "nav": "Harvest"
+  },
+  {
+   "page": "pipeline",
+   "theme": "light",
+   "width": 820,
+   "dir": "ltr",
+   "vp": "audit/shots/pipeline_light_820_ltr.png",
+   "vpSha": "632b11dec0eda5bf6b04cd01939dda44c5e8d4d77888363e3bfb76ef80b1a39c",
+   "overflow": 0,
+   "nav": "Pipeline"
+  },
+  {
+   "page": "analytics",
+   "theme": "light",
+   "width": 820,
+   "dir": "ltr",
+   "vp": "audit/shots/analytics_light_820_ltr.png",
+   "vpSha": "62f0801bfcc1930dca42e5cb70710e8fe24553515e6ca815f6b226ae578e2227",
+   "overflow": 0,
+   "nav": "Analytics"
+  },
+  {
+   "page": "settings",
+   "theme": "light",
+   "width": 820,
+   "dir": "ltr",
+   "vp": "audit/shots/settings_light_820_ltr.png",
+   "vpSha": "5c1bf8301e8d72ab2bff4876c6c5c61fd61a3dec9be316fe5a6829afc19d50a3",
+   "overflow": 0,
+   "nav": "Application Settings"
+  },
+  {
+   "page": "campaign",
+   "theme": "light",
+   "width": 820,
+   "dir": "ltr",
+   "vp": "audit/shots/campaign_light_820_ltr.png",
+   "vpSha": "0e360cff1c8a06a0fc518bdfe929183ff1918cf4fcf93ae5c46bd4b9edae817b",
+   "overflow": 0,
+   "modalBox": {
+    "x": 24,
+    "right": 796,
+    "w": 772,
+    "z": "50",
+    "bg": "rgb(255, 255, 255)"
+   },
+   "nav": "Open campaign board"
+  },
+  {
+   "page": "autopilot",
+   "theme": "light",
+   "width": 980,
+   "dir": "ltr",
+   "vp": "audit/shots/autopilot_light_980_ltr.png",
+   "vpSha": "0429e966daccd200b34b2646cc4a854d4b7ef347205149d6f5540e02b6576c69",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "light",
+   "width": 980,
+   "dir": "ltr",
+   "vp": "audit/shots/advanced_light_980_ltr.png",
+   "vpSha": "99215cca80b350851568e2e408ffb7143cc665198f34e53cded14f61e2753fd7",
+   "overflow": 0,
+   "nav": "Advanced"
+  },
+  {
+   "page": "harvest",
+   "theme": "light",
+   "width": 980,
+   "dir": "ltr",
+   "vp": "audit/shots/harvest_light_980_ltr.png",
+   "vpSha": "5447eef32e694e465caa72aacc23efabc70ed4fdb915ea761dd4a8147fda8e1e",
+   "overflow": 0,
+   "nav": "Harvest"
+  },
+  {
+   "page": "pipeline",
+   "theme": "light",
+   "width": 980,
+   "dir": "ltr",
+   "vp": "audit/shots/pipeline_light_980_ltr.png",
+   "vpSha": "8b2d5484b46771b62d5c2af05ec2dea9c1fd8b7d804aca0d0a19f94e948c7cb0",
+   "overflow": 0,
+   "nav": "Pipeline"
+  },
+  {
+   "page": "analytics",
+   "theme": "light",
+   "width": 980,
+   "dir": "ltr",
+   "vp": "audit/shots/analytics_light_980_ltr.png",
+   "vpSha": "1b5e6fbfdd45a6211089cb92aa3086f62f00d89c87e7afaec279da8f04be48e9",
+   "overflow": 0,
+   "nav": "Analytics"
+  },
+  {
+   "page": "settings",
+   "theme": "light",
+   "width": 980,
+   "dir": "ltr",
+   "vp": "audit/shots/settings_light_980_ltr.png",
+   "vpSha": "d8e0b9e6166d15f03a44f208f315e8774a5875a16323e30660bfd8a7a7c09bb6",
+   "overflow": 0,
+   "nav": "Application Settings"
+  },
+  {
+   "page": "campaign",
+   "theme": "light",
+   "width": 980,
+   "dir": "ltr",
+   "vp": "audit/shots/campaign_light_980_ltr.png",
+   "vpSha": "5e63b7fb5730bc55ed0c0f2cfd5539f4c3a81dde41b96a8d0ab3fdbaf9869361",
+   "overflow": 0,
+   "modalBox": {
+    "x": 24,
+    "right": 956,
+    "w": 932,
+    "z": "50",
+    "bg": "rgb(255, 255, 255)"
+   },
+   "nav": "Open campaign board"
+  },
+  {
+   "page": "autopilot",
+   "theme": "light",
+   "width": 1024,
+   "dir": "ltr",
+   "vp": "audit/shots/autopilot_light_1024_ltr.png",
+   "vpSha": "fa0c5b9e738c29070771d7d586d7a60baf122ce6d17f236a0d413772f74729f0",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "light",
+   "width": 1024,
+   "dir": "ltr",
+   "vp": "audit/shots/advanced_light_1024_ltr.png",
+   "vpSha": "bc66e8c8255d1200022e48194cc25bf8f66828f209366232c69e3e4a883b5744",
+   "overflow": 0,
+   "nav": "Advanced"
+  },
+  {
+   "page": "harvest",
+   "theme": "light",
+   "width": 1024,
+   "dir": "ltr",
+   "vp": "audit/shots/harvest_light_1024_ltr.png",
+   "vpSha": "0159738121e4b58f574afa4f6d3f55e04d2961feea5381d6783735d0ae7eea0a",
+   "overflow": 0,
+   "nav": "Harvest"
+  },
+  {
+   "page": "pipeline",
+   "theme": "light",
+   "width": 1024,
+   "dir": "ltr",
+   "vp": "audit/shots/pipeline_light_1024_ltr.png",
+   "vpSha": "ce5f86c9f1a197c038c98de7f9b152ea3da68f7bdf0a1fb2bfc1b588cd6fed27",
+   "overflow": 0,
+   "nav": "Pipeline"
+  },
+  {
+   "page": "analytics",
+   "theme": "light",
+   "width": 1024,
+   "dir": "ltr",
+   "vp": "audit/shots/analytics_light_1024_ltr.png",
+   "vpSha": "f9fe6b5c03ef8a80429e637294bf94c70c0952e5084858d0d864377688a8f7ea",
+   "overflow": 0,
+   "nav": "Analytics"
+  },
+  {
+   "page": "settings",
+   "theme": "light",
+   "width": 1024,
+   "dir": "ltr",
+   "vp": "audit/shots/settings_light_1024_ltr.png",
+   "vpSha": "d425a71f8dd181584b490e31a1f42fcfb3e93b44b77eafaa7480665ff50f04fd",
+   "overflow": 0,
+   "nav": "Application Settings"
+  },
+  {
+   "page": "campaign",
+   "theme": "light",
+   "width": 1024,
+   "dir": "ltr",
+   "vp": "audit/shots/campaign_light_1024_ltr.png",
+   "vpSha": "77739242f46438c397355969b650ec3a9fe47a991beb0062a93c81fb0dbf0b8e",
+   "overflow": 0,
+   "modalBox": {
+    "x": 24,
+    "right": 1000,
+    "w": 976,
+    "z": "50",
+    "bg": "rgb(255, 255, 255)"
+   },
+   "nav": "Open campaign board"
+  },
+  {
+   "page": "autopilot",
+   "theme": "light",
+   "width": 1280,
+   "dir": "ltr",
+   "vp": "audit/shots/autopilot_light_1280_ltr.png",
+   "vpSha": "1856f73462fe3254527117f6fc4a678f5a06fe0ff4eac7e33e5e4adebbadddcd",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "light",
+   "width": 1280,
+   "dir": "ltr",
+   "vp": "audit/shots/advanced_light_1280_ltr.png",
+   "vpSha": "22da7920f0b48bcf72e8390ec9e7374b77280ffa17a0a43cdc7eedff800530c6",
+   "overflow": 0,
+   "nav": "Advanced"
+  },
+  {
+   "page": "harvest",
+   "theme": "light",
+   "width": 1280,
+   "dir": "ltr",
+   "vp": "audit/shots/harvest_light_1280_ltr.png",
+   "vpSha": "8513c3e3305a811061e01baf9bdbcd42e978f1e3729b6ba0b7f3bc91aef9b981",
+   "overflow": 0,
+   "nav": "Harvest"
+  },
+  {
+   "page": "pipeline",
+   "theme": "light",
+   "width": 1280,
+   "dir": "ltr",
+   "vp": "audit/shots/pipeline_light_1280_ltr.png",
+   "vpSha": "6ebc77abece6d4d7ce8ff1ef0e3b5e2f34e7e9436db5349147dd8e336ecfa8a5",
+   "overflow": 0,
+   "nav": "Pipeline"
+  },
+  {
+   "page": "analytics",
+   "theme": "light",
+   "width": 1280,
+   "dir": "ltr",
+   "vp": "audit/shots/analytics_light_1280_ltr.png",
+   "vpSha": "63537178b13cce9be80b070cca72823b7a59f87b88574add5c96450c05eb11f6",
+   "overflow": 0,
+   "nav": "Analytics"
+  },
+  {
+   "page": "settings",
+   "theme": "light",
+   "width": 1280,
+   "dir": "ltr",
+   "vp": "audit/shots/settings_light_1280_ltr.png",
+   "vpSha": "0ad5cb66f8c1e055d20a368432ff09020982576b0964dc1d78c54f1e4c223447",
+   "overflow": 0,
+   "nav": "Application Settings"
+  },
+  {
+   "page": "campaign",
+   "theme": "light",
+   "width": 1280,
+   "dir": "ltr",
+   "vp": "audit/shots/campaign_light_1280_ltr.png",
+   "vpSha": "ea3c0d10857e575f86a8f45fe0529c65eb10c06689e282bbe4eddc4c38c9d9ed",
+   "overflow": 0,
+   "modalBox": {
+    "x": 24,
+    "right": 1256,
+    "w": 1232,
+    "z": "50",
+    "bg": "rgb(255, 255, 255)"
+   },
+   "nav": "Open campaign board"
+  },
+  {
+   "page": "autopilot",
+   "theme": "light",
+   "width": 1920,
+   "dir": "ltr",
+   "vp": "audit/shots/autopilot_light_1920_ltr.png",
+   "vpSha": "6d8739256d6c2121cf9c9e1e787b77ceaad116a543ab81bcdda1c4938a05974e",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "light",
+   "width": 1920,
+   "dir": "ltr",
+   "vp": "audit/shots/advanced_light_1920_ltr.png",
+   "vpSha": "dbe52c68245e864fdf01b2a4204039a2189f98aaf4a0e76c2957c3272864a2a7",
+   "overflow": 0,
+   "nav": "Advanced"
+  },
+  {
+   "page": "harvest",
+   "theme": "light",
+   "width": 1920,
+   "dir": "ltr",
+   "vp": "audit/shots/harvest_light_1920_ltr.png",
+   "vpSha": "7cf471e4290bbd82ae666fdb1252d6f3c9e81e20c42c3084f283f84aa4dc27d4",
+   "overflow": 0,
+   "nav": "Harvest"
+  },
+  {
+   "page": "pipeline",
+   "theme": "light",
+   "width": 1920,
+   "dir": "ltr",
+   "vp": "audit/shots/pipeline_light_1920_ltr.png",
+   "vpSha": "5f95512efb368f265d869e4e9e6ed426bbb19dd20671c1d38497710307bcd96e",
+   "overflow": 0,
+   "nav": "Pipeline"
+  },
+  {
+   "page": "analytics",
+   "theme": "light",
+   "width": 1920,
+   "dir": "ltr",
+   "vp": "audit/shots/analytics_light_1920_ltr.png",
+   "vpSha": "b8029f95178d2f8a0205fd46421988f8391d59963f73b09c2df3d2b3a5480c8f",
+   "overflow": 0,
+   "nav": "Analytics"
+  },
+  {
+   "page": "settings",
+   "theme": "light",
+   "width": 1920,
+   "dir": "ltr",
+   "vp": "audit/shots/settings_light_1920_ltr.png",
+   "vpSha": "7fe81cd5a07088e1399f3b1c842e43f487afc352ce550e7bf4eebe4350267cba",
+   "overflow": 0,
+   "nav": "Application Settings"
+  },
+  {
+   "page": "campaign",
+   "theme": "light",
+   "width": 1920,
+   "dir": "ltr",
+   "vp": "audit/shots/campaign_light_1920_ltr.png",
+   "vpSha": "29c6087f20cdbd73ae54c82faf543c0b514998fe08805b4ff80fe47c7bae4c12",
+   "overflow": 0,
+   "modalBox": {
+    "x": 24,
+    "right": 1896,
+    "w": 1872,
+    "z": "50",
+    "bg": "rgb(255, 255, 255)"
+   },
+   "nav": "Open campaign board"
+  },
+  {
+   "page": "autopilot",
+   "theme": "light",
+   "width": 375,
+   "dir": "rtl",
+   "vp": "audit/shots/autopilot_light_375_rtl.png",
+   "vpSha": "e0e0babf4616e70a35b6b6a5d414a26afe700019e3a22c094e2e2389a82dafa9",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "light",
+   "width": 375,
+   "dir": "rtl",
+   "vp": "audit/shots/advanced_light_375_rtl.png",
+   "vpSha": "a5650316ae256744d739838f7d2d0ede38ab047cb4edf732b909069a55be5f56",
+   "overflow": 0,
+   "nav": "متقدم"
+  },
+  {
+   "page": "pipeline",
+   "theme": "light",
+   "width": 375,
+   "dir": "rtl",
+   "vp": "audit/shots/pipeline_light_375_rtl.png",
+   "vpSha": "4df576957fddc56920775cc8cd7564b81a166c6f070b6942627ef6ef12a13e61",
+   "overflow": 0,
+   "nav": "مسار المبيعات"
+  },
+  {
+   "page": "analytics",
+   "theme": "light",
+   "width": 375,
+   "dir": "rtl",
+   "vp": "audit/shots/analytics_light_375_rtl.png",
+   "vpSha": "ffe39d92ecc7dd11c7e8bdf43538f68366c6e2f203a15a65ba0cde0170fcd4b7",
+   "overflow": 0,
+   "nav": "التحليلات"
+  },
+  {
+   "page": "settings",
+   "theme": "light",
+   "width": 375,
+   "dir": "rtl",
+   "vp": "audit/shots/settings_light_375_rtl.png",
+   "vpSha": "e79593977816a81bd7a749c8fdf2a16dd088cdfa603073c03043ab096f6b860c",
+   "overflow": 0,
+   "nav": "إعدادات التطبيق"
+  },
+  {
+   "page": "campaign",
+   "theme": "light",
+   "width": 375,
+   "dir": "rtl",
+   "vp": "audit/shots/campaign_light_375_rtl.png",
+   "vpSha": "6e4f1f67776a7950b9eb4f4dd5168d84d48c884ca7a0394989dd8ca1fa8158bd",
+   "overflow": 0,
+   "modalBox": {
+    "x": 12,
+    "right": 363,
+    "w": 351,
+    "z": "50",
+    "bg": "rgb(255, 255, 255)"
+   },
+   "nav": "فتح لوحة الحملات"
+  },
+  {
+   "page": "drawer",
+   "theme": "light",
+   "width": 375,
+   "dir": "rtl",
+   "vp": "audit/shots/drawer_light_375_rtl.png",
+   "vpSha": "6189ec602181500f76fc5f3d622bbcae4b37dbf04a60e06ed8ebfff4073436f1",
+   "overflow": 0,
+   "nav": "dialog"
+  },
+  {
+   "page": "autopilot",
+   "theme": "light",
+   "width": 390,
+   "dir": "rtl",
+   "vp": "audit/shots/autopilot_light_390_rtl.png",
+   "vpSha": "bce3641f1fb4be7250aad0bb8abb62c88c7cfeaec0b2acd22648ebafbaa9fd72",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "light",
+   "width": 390,
+   "dir": "rtl",
+   "vp": "audit/shots/advanced_light_390_rtl.png",
+   "vpSha": "cf971cb34256af06ec7be885e2c7a1a194316605f759b8de5fdf1e804b5c6581",
+   "overflow": 0,
+   "nav": "متقدم"
+  },
+  {
+   "page": "pipeline",
+   "theme": "light",
+   "width": 390,
+   "dir": "rtl",
+   "vp": "audit/shots/pipeline_light_390_rtl.png",
+   "vpSha": "6b1d9cd21db7b65464b5de1bdaeb068b1df69f74fa4cc3cee8b15c7885cc3f46",
+   "overflow": 0,
+   "nav": "مسار المبيعات"
+  },
+  {
+   "page": "analytics",
+   "theme": "light",
+   "width": 390,
+   "dir": "rtl",
+   "vp": "audit/shots/analytics_light_390_rtl.png",
+   "vpSha": "d7464814ede534613eb82bfa73be96528e8115986452dd1bca46c7dd586b3076",
+   "overflow": 0,
+   "nav": "التحليلات"
+  },
+  {
+   "page": "settings",
+   "theme": "light",
+   "width": 390,
+   "dir": "rtl",
+   "vp": "audit/shots/settings_light_390_rtl.png",
+   "vpSha": "7297e258415ce3bfcb082c3f236d83a80aab2dd0263d7358bdd1c25eed419797",
+   "overflow": 0,
+   "nav": "إعدادات التطبيق"
+  },
+  {
+   "page": "campaign",
+   "theme": "light",
+   "width": 390,
+   "dir": "rtl",
+   "vp": "audit/shots/campaign_light_390_rtl.png",
+   "vpSha": "15aa880404d79f2b8c52da1cc58a51f1780457a4d522a73f2436e35635c4fe8c",
+   "overflow": 0,
+   "modalBox": {
+    "x": 12,
+    "right": 378,
+    "w": 366,
+    "z": "50",
+    "bg": "rgb(255, 255, 255)"
+   },
+   "nav": "فتح لوحة الحملات"
+  },
+  {
+   "page": "drawer",
+   "theme": "light",
+   "width": 390,
+   "dir": "rtl",
+   "vp": "audit/shots/drawer_light_390_rtl.png",
+   "vpSha": "c9c7c7fa09a94f173643a2bac4defca86e0f46c771c13418cbb8a05e7abbe6b4",
+   "overflow": 0,
+   "nav": "dialog"
+  },
+  {
+   "page": "autopilot",
+   "theme": "light",
+   "width": 768,
+   "dir": "rtl",
+   "vp": "audit/shots/autopilot_light_768_rtl.png",
+   "vpSha": "2bba19907bcc46a6f1c7859d69e9fa7254e50abbf3b076ca788d3bad42bb1320",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "light",
+   "width": 768,
+   "dir": "rtl",
+   "vp": "audit/shots/advanced_light_768_rtl.png",
+   "vpSha": "f5487278b2ba9b60021d8dba8ac3478547b45d0ecc3b3d0165b7abf6ecafe53b",
+   "overflow": 0,
+   "nav": "متقدم"
+  },
+  {
+   "page": "pipeline",
+   "theme": "light",
+   "width": 768,
+   "dir": "rtl",
+   "vp": "audit/shots/pipeline_light_768_rtl.png",
+   "vpSha": "0ddb01a366cdf85d68b59f86acb5fa80b093300e6c9c740ecebbe2aa70d778fd",
+   "overflow": 0,
+   "nav": "مسار المبيعات"
+  },
+  {
+   "page": "analytics",
+   "theme": "light",
+   "width": 768,
+   "dir": "rtl",
+   "vp": "audit/shots/analytics_light_768_rtl.png",
+   "vpSha": "f7b4c9a2686918d554d0d7b56e6af8f6392e33060d3998ca16ca1d41200f2751",
+   "overflow": 0,
+   "nav": "التحليلات"
+  },
+  {
+   "page": "settings",
+   "theme": "light",
+   "width": 768,
+   "dir": "rtl",
+   "vp": "audit/shots/settings_light_768_rtl.png",
+   "vpSha": "152217db37f5169b5811e6818da91d5fed9e3d5cb02973fb4ef3b38590c869de",
+   "overflow": 0,
+   "nav": "إعدادات التطبيق"
+  },
+  {
+   "page": "campaign",
+   "theme": "light",
+   "width": 768,
+   "dir": "rtl",
+   "vp": "audit/shots/campaign_light_768_rtl.png",
+   "vpSha": "bf0842b7db7e3b868140a73119ddb1641e1e6fe96255ba2a73cacdcf8e2d0cc0",
+   "overflow": 0,
+   "modalBox": {
+    "x": 24,
+    "right": 744,
+    "w": 720,
+    "z": "50",
+    "bg": "rgb(255, 255, 255)"
+   },
+   "nav": "فتح لوحة الحملات"
+  },
+  {
+   "page": "autopilot",
+   "theme": "light",
+   "width": 820,
+   "dir": "rtl",
+   "vp": "audit/shots/autopilot_light_820_rtl.png",
+   "vpSha": "107e7c26e005b9d04dd1e1a3de25c6acf7f47899e0955fe395921a29efd32a91",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "light",
+   "width": 820,
+   "dir": "rtl",
+   "vp": "audit/shots/advanced_light_820_rtl.png",
+   "vpSha": "c8751cd9a02d2c9f4b214bbac869b460b04aa81f1f463ce5e68c20091cc4cfaf",
+   "overflow": 0,
+   "nav": "متقدم"
+  },
+  {
+   "page": "pipeline",
+   "theme": "light",
+   "width": 820,
+   "dir": "rtl",
+   "vp": "audit/shots/pipeline_light_820_rtl.png",
+   "vpSha": "afc30992e8bf43c7b8ae74e502982cba8c791f47e1e9df7a1145eb39f18200dc",
+   "overflow": 0,
+   "nav": "مسار المبيعات"
+  },
+  {
+   "page": "analytics",
+   "theme": "light",
+   "width": 820,
+   "dir": "rtl",
+   "vp": "audit/shots/analytics_light_820_rtl.png",
+   "vpSha": "b89f0b5c899e71fb6deb9bd66cf6c293ef9e0ccae40bd202e5289afc91561867",
+   "overflow": 0,
+   "nav": "التحليلات"
+  },
+  {
+   "page": "settings",
+   "theme": "light",
+   "width": 820,
+   "dir": "rtl",
+   "vp": "audit/shots/settings_light_820_rtl.png",
+   "vpSha": "95f94aa9893b2ceb8773ffe5c47422cfcd6912b223d967f87d647b39a790f3f0",
+   "overflow": 0,
+   "nav": "إعدادات التطبيق"
+  },
+  {
+   "page": "campaign",
+   "theme": "light",
+   "width": 820,
+   "dir": "rtl",
+   "vp": "audit/shots/campaign_light_820_rtl.png",
+   "vpSha": "a57695c3cd3748843bfecd365ab747926712d12c6b9362434968d2f4e3e79583",
+   "overflow": 0,
+   "modalBox": {
+    "x": 24,
+    "right": 796,
+    "w": 772,
+    "z": "50",
+    "bg": "rgb(255, 255, 255)"
+   },
+   "nav": "فتح لوحة الحملات"
+  },
+  {
+   "page": "autopilot",
+   "theme": "light",
+   "width": 980,
+   "dir": "rtl",
+   "vp": "audit/shots/autopilot_light_980_rtl.png",
+   "vpSha": "96fdf46c88a9f4e68406d26bb8aa56b0324a8d92d054cb240c326c5cbcf56dd6",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "light",
+   "width": 980,
+   "dir": "rtl",
+   "vp": "audit/shots/advanced_light_980_rtl.png",
+   "vpSha": "ef473073fb90341f040d4db7b986dd4556a805c76e52d7fac3819f3067d66733",
+   "overflow": 0,
+   "nav": "متقدم"
+  },
+  {
+   "page": "pipeline",
+   "theme": "light",
+   "width": 980,
+   "dir": "rtl",
+   "vp": "audit/shots/pipeline_light_980_rtl.png",
+   "vpSha": "d8573ca37ce46c5e1c795b98ed0a8a87822d5f8a8010a065ba26230d5e5449d9",
+   "overflow": 0,
+   "nav": "مسار المبيعات"
+  },
+  {
+   "page": "analytics",
+   "theme": "light",
+   "width": 980,
+   "dir": "rtl",
+   "vp": "audit/shots/analytics_light_980_rtl.png",
+   "vpSha": "c8f6a152233e175b9167f6cf4a71172a60baf3d7e5d62f078c7a8f9dd3d06c68",
+   "overflow": 0,
+   "nav": "التحليلات"
+  },
+  {
+   "page": "settings",
+   "theme": "light",
+   "width": 980,
+   "dir": "rtl",
+   "vp": "audit/shots/settings_light_980_rtl.png",
+   "vpSha": "ccfb088b8108404813966195ff080befa2bec115555549fe92102f1bf592455b",
+   "overflow": 0,
+   "nav": "إعدادات التطبيق"
+  },
+  {
+   "page": "campaign",
+   "theme": "light",
+   "width": 980,
+   "dir": "rtl",
+   "vp": "audit/shots/campaign_light_980_rtl.png",
+   "vpSha": "4827d8655c414a2b8d08d6e185ec6c69bacf7c176693e4ee3dedbd6153024954",
+   "overflow": 0,
+   "modalBox": {
+    "x": 24,
+    "right": 956,
+    "w": 932,
+    "z": "50",
+    "bg": "rgb(255, 255, 255)"
+   },
+   "nav": "فتح لوحة الحملات"
+  },
+  {
+   "page": "autopilot",
+   "theme": "light",
+   "width": 1024,
+   "dir": "rtl",
+   "vp": "audit/shots/autopilot_light_1024_rtl.png",
+   "vpSha": "0b724c98a23891add7188eaf3bd5f3cbe23043f44c08709d43275876845163ec",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "light",
+   "width": 1024,
+   "dir": "rtl",
+   "vp": "audit/shots/advanced_light_1024_rtl.png",
+   "vpSha": "a8cd52270dd3c5c0c53e498fa4cc591d0ebd9a40c1e390248fe848798ef40276",
+   "overflow": 0,
+   "nav": "متقدم"
+  },
+  {
+   "page": "pipeline",
+   "theme": "light",
+   "width": 1024,
+   "dir": "rtl",
+   "vp": "audit/shots/pipeline_light_1024_rtl.png",
+   "vpSha": "e7060cec2c5da04115b8ad274c5d36069c080e3e1bd542a3bcdddde6d85f791a",
+   "overflow": 0,
+   "nav": "مسار المبيعات"
+  },
+  {
+   "page": "analytics",
+   "theme": "light",
+   "width": 1024,
+   "dir": "rtl",
+   "vp": "audit/shots/analytics_light_1024_rtl.png",
+   "vpSha": "8b0304a9d652acbc41039de632bc684f264e438e66a83f12dc676ccba09189d4",
+   "overflow": 0,
+   "nav": "التحليلات"
+  },
+  {
+   "page": "settings",
+   "theme": "light",
+   "width": 1024,
+   "dir": "rtl",
+   "vp": "audit/shots/settings_light_1024_rtl.png",
+   "vpSha": "c19a05904c42c3d475ae0e2c074008af61a7b2736aae1f8031b7e101b29325d6",
+   "overflow": 0,
+   "nav": "إعدادات التطبيق"
+  },
+  {
+   "page": "campaign",
+   "theme": "light",
+   "width": 1024,
+   "dir": "rtl",
+   "vp": "audit/shots/campaign_light_1024_rtl.png",
+   "vpSha": "5bc523a95d1527b3e08a174f377161946ac90e57a9ea5689c8f3ffadfd8b8cef",
+   "overflow": 0,
+   "modalBox": {
+    "x": 24,
+    "right": 1000,
+    "w": 976,
+    "z": "50",
+    "bg": "rgb(255, 255, 255)"
+   },
+   "nav": "فتح لوحة الحملات"
+  },
+  {
+   "page": "autopilot",
+   "theme": "light",
+   "width": 1280,
+   "dir": "rtl",
+   "vp": "audit/shots/autopilot_light_1280_rtl.png",
+   "vpSha": "ec02880419d7c9daef784e043d88746c5083f04e83cadc4223042bd924007ec8",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "light",
+   "width": 1280,
+   "dir": "rtl",
+   "vp": "audit/shots/advanced_light_1280_rtl.png",
+   "vpSha": "e1ab39f11985de91f1636cc165f49833323f1398583bbbaf527636a5c9e6753f",
+   "overflow": 0,
+   "nav": "متقدم"
+  },
+  {
+   "page": "pipeline",
+   "theme": "light",
+   "width": 1280,
+   "dir": "rtl",
+   "vp": "audit/shots/pipeline_light_1280_rtl.png",
+   "vpSha": "76b41905cf4e922e30442937608967da49aebb63394e7ca40edfcb8c8deca694",
+   "overflow": 0,
+   "nav": "مسار المبيعات"
+  },
+  {
+   "page": "analytics",
+   "theme": "light",
+   "width": 1280,
+   "dir": "rtl",
+   "vp": "audit/shots/analytics_light_1280_rtl.png",
+   "vpSha": "9681282dffa7c52116e8f6b3e83e73ecece0f66b42b7ca6dd1bb86e14ed5e84a",
+   "overflow": 0,
+   "nav": "التحليلات"
+  },
+  {
+   "page": "settings",
+   "theme": "light",
+   "width": 1280,
+   "dir": "rtl",
+   "vp": "audit/shots/settings_light_1280_rtl.png",
+   "vpSha": "8c229125e82b4a8fa87dee6074f684da858365d37e2f57e00b9725ee310f6a79",
+   "overflow": 0,
+   "nav": "إعدادات التطبيق"
+  },
+  {
+   "page": "campaign",
+   "theme": "light",
+   "width": 1280,
+   "dir": "rtl",
+   "vp": "audit/shots/campaign_light_1280_rtl.png",
+   "vpSha": "c293486b107d558d522b621031d46d60ba19cf9fd945387767a0562e21da3419",
+   "overflow": 0,
+   "modalBox": {
+    "x": 24,
+    "right": 1256,
+    "w": 1232,
+    "z": "50",
+    "bg": "rgb(255, 255, 255)"
+   },
+   "nav": "فتح لوحة الحملات"
+  },
+  {
+   "page": "autopilot",
+   "theme": "light",
+   "width": 1920,
+   "dir": "rtl",
+   "vp": "audit/shots/autopilot_light_1920_rtl.png",
+   "vpSha": "4e31c3254cf76798e47393676741a7d41c2d627fdb0291f5503b5ae418a2c1ae",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "light",
+   "width": 1920,
+   "dir": "rtl",
+   "vp": "audit/shots/advanced_light_1920_rtl.png",
+   "vpSha": "eb7adf106d6fdfaac196f3f8044ee9e635449ac1c3bfbf0e3bf04d52002f8d07",
+   "overflow": 0,
+   "nav": "متقدم"
+  },
+  {
+   "page": "pipeline",
+   "theme": "light",
+   "width": 1920,
+   "dir": "rtl",
+   "vp": "audit/shots/pipeline_light_1920_rtl.png",
+   "vpSha": "4f2705e77e559de276e401f25ab83c6d5a55246ced0233f1d6b8b2fa6f74e65b",
+   "overflow": 0,
+   "nav": "مسار المبيعات"
+  },
+  {
+   "page": "analytics",
+   "theme": "light",
+   "width": 1920,
+   "dir": "rtl",
+   "vp": "audit/shots/analytics_light_1920_rtl.png",
+   "vpSha": "4ac41b3b1c05bd78c2b3fc0c8b388934f1b7e7b5816ddb658728dbb906aceac3",
+   "overflow": 0,
+   "nav": "التحليلات"
+  },
+  {
+   "page": "settings",
+   "theme": "light",
+   "width": 1920,
+   "dir": "rtl",
+   "vp": "audit/shots/settings_light_1920_rtl.png",
+   "vpSha": "0ad99aa8b3536cf8bc732941c63302a74514b654b82642eef72c6c3c7edd8a94",
+   "overflow": 0,
+   "nav": "إعدادات التطبيق"
+  },
+  {
+   "page": "campaign",
+   "theme": "light",
+   "width": 1920,
+   "dir": "rtl",
+   "vp": "audit/shots/campaign_light_1920_rtl.png",
+   "vpSha": "71eefcc48a57b2e90807dc1002837293d0d2bf6f391c23b5fb2e035e8ab4751f",
+   "overflow": 0,
+   "modalBox": {
+    "x": 24,
+    "right": 1896,
+    "w": 1872,
+    "z": "50",
+    "bg": "rgb(255, 255, 255)"
+   },
+   "nav": "فتح لوحة الحملات"
+  },
+  {
+   "page": "autopilot",
+   "theme": "dark",
+   "width": 375,
+   "dir": "ltr",
+   "vp": "audit/shots/autopilot_dark_375_ltr.png",
+   "vpSha": "c9ce0842c5e247fa99bc5acd32999c2653e6fbfeded29962dd03ee4c16449620",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "dark",
+   "width": 375,
+   "dir": "ltr",
+   "vp": "audit/shots/advanced_dark_375_ltr.png",
+   "vpSha": "754df84ca25b7ed3e292a3fb60bb155b2886830506768ec856ac42930bfa0d5a",
+   "overflow": 0,
+   "nav": "Advanced"
+  },
+  {
+   "page": "harvest",
+   "theme": "dark",
+   "width": 375,
+   "dir": "ltr",
+   "vp": "audit/shots/harvest_dark_375_ltr.png",
+   "vpSha": "d8f1d92b113361b766a05625edfd305e43613cba21a9079526924a69dc785036",
+   "overflow": 0,
+   "nav": "Harvest"
+  },
+  {
+   "page": "pipeline",
+   "theme": "dark",
+   "width": 375,
+   "dir": "ltr",
+   "vp": "audit/shots/pipeline_dark_375_ltr.png",
+   "vpSha": "061eb6f39312407c44091a6aecd9c0570d0bb6b1ff8851cf9302f8927832e239",
+   "overflow": 0,
+   "nav": "Pipeline"
+  },
+  {
+   "page": "analytics",
+   "theme": "dark",
+   "width": 375,
+   "dir": "ltr",
+   "vp": "audit/shots/analytics_dark_375_ltr.png",
+   "vpSha": "b289956fe63d220f465096acf49af2d666464da3d4666f1a618ef4ea220ef3dc",
+   "overflow": 0,
+   "nav": "Analytics"
+  },
+  {
+   "page": "settings",
+   "theme": "dark",
+   "width": 375,
+   "dir": "ltr",
+   "vp": "audit/shots/settings_dark_375_ltr.png",
+   "vpSha": "478fb9ee3d224ca875dedea8a9dcf0ef250b287dc9dc8e6d682b54be449eb6de",
+   "overflow": 0,
+   "nav": "Application Settings"
+  },
+  {
+   "page": "campaign",
+   "theme": "dark",
+   "width": 375,
+   "dir": "ltr",
+   "vp": "audit/shots/campaign_dark_375_ltr.png",
+   "vpSha": "3e7a7f13c720bce33505e246ebb3f6dca80bacfed81a7087feccad8ae8179d99",
+   "overflow": 0,
+   "modalBox": {
+    "x": 12,
+    "right": 363,
+    "w": 351,
+    "z": "50",
+    "bg": "rgb(35, 39, 51)"
+   },
+   "nav": "Open campaign board"
+  },
+  {
+   "page": "drawer",
+   "theme": "dark",
+   "width": 375,
+   "dir": "ltr",
+   "vp": "audit/shots/drawer_dark_375_ltr.png",
+   "vpSha": "ca7a8a0e0580012ea7381ae72035ae1f9d3763f28a1364dae798f1725d7a265d",
+   "overflow": 0,
+   "nav": "dialog"
+  },
+  {
+   "page": "autopilot",
+   "theme": "dark",
+   "width": 390,
+   "dir": "ltr",
+   "vp": "audit/shots/autopilot_dark_390_ltr.png",
+   "vpSha": "dfba627bec510a8f9a03a9d738be13e213f31f89a23a92efe98072e28895eb99",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "dark",
+   "width": 390,
+   "dir": "ltr",
+   "vp": "audit/shots/advanced_dark_390_ltr.png",
+   "vpSha": "256ce2577595cc8dfe3f81199fd403c04688663e141b2486a6d194746384d68f",
+   "overflow": 0,
+   "nav": "Advanced"
+  },
+  {
+   "page": "harvest",
+   "theme": "dark",
+   "width": 390,
+   "dir": "ltr",
+   "vp": "audit/shots/harvest_dark_390_ltr.png",
+   "vpSha": "62d48b6e70df09347a422cde0ab1b839769a1198e03c250a37d1c87a85ccd154",
+   "overflow": 0,
+   "nav": "Harvest"
+  },
+  {
+   "page": "pipeline",
+   "theme": "dark",
+   "width": 390,
+   "dir": "ltr",
+   "vp": "audit/shots/pipeline_dark_390_ltr.png",
+   "vpSha": "447f2322ae2c555db383ebb839b0dee9c0600df816893b3384f707d9ced87a32",
+   "overflow": 0,
+   "nav": "Pipeline"
+  },
+  {
+   "page": "analytics",
+   "theme": "dark",
+   "width": 390,
+   "dir": "ltr",
+   "vp": "audit/shots/analytics_dark_390_ltr.png",
+   "vpSha": "04febc701f985d271f517c96d9887f8b6f9958cddf5a69dde17290c1862fede6",
+   "overflow": 0,
+   "nav": "Analytics"
+  },
+  {
+   "page": "settings",
+   "theme": "dark",
+   "width": 390,
+   "dir": "ltr",
+   "vp": "audit/shots/settings_dark_390_ltr.png",
+   "vpSha": "ece519faef02248d086427992b2f847846cc55984e243b7794c6398328046c59",
+   "overflow": 0,
+   "nav": "Application Settings"
+  },
+  {
+   "page": "campaign",
+   "theme": "dark",
+   "width": 390,
+   "dir": "ltr",
+   "vp": "audit/shots/campaign_dark_390_ltr.png",
+   "vpSha": "38b4b7221e92c7d0e8b13f33ad216342dcbbf2c4d82b90d6aefa73316024da90",
+   "overflow": 0,
+   "modalBox": {
+    "x": 12,
+    "right": 378,
+    "w": 366,
+    "z": "50",
+    "bg": "rgb(35, 39, 51)"
+   },
+   "nav": "Open campaign board"
+  },
+  {
+   "page": "drawer",
+   "theme": "dark",
+   "width": 390,
+   "dir": "ltr",
+   "vp": "audit/shots/drawer_dark_390_ltr.png",
+   "vpSha": "6b4f190d9d18c737b3500dd52a775a3734c0d028378a1341dfae6fb4e6f739a6",
+   "overflow": 0,
+   "nav": "dialog"
+  },
+  {
+   "page": "autopilot",
+   "theme": "dark",
+   "width": 768,
+   "dir": "ltr",
+   "vp": "audit/shots/autopilot_dark_768_ltr.png",
+   "vpSha": "00a4ae502392b047a20761cdd528a17f78e4014b079a847923af721429c3b7ce",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "dark",
+   "width": 768,
+   "dir": "ltr",
+   "vp": "audit/shots/advanced_dark_768_ltr.png",
+   "vpSha": "00ff551753d5b804389c6af46354a984fc0781a76234cacb1efc70e2a753c9a2",
+   "overflow": 0,
+   "nav": "Advanced"
+  },
+  {
+   "page": "harvest",
+   "theme": "dark",
+   "width": 768,
+   "dir": "ltr",
+   "vp": "audit/shots/harvest_dark_768_ltr.png",
+   "vpSha": "05a7f51cd5b71ff3e170478b280c84bc033e2fb9469b9f7b964c65538e4fb0c3",
+   "overflow": 0,
+   "nav": "Harvest"
+  },
+  {
+   "page": "pipeline",
+   "theme": "dark",
+   "width": 768,
+   "dir": "ltr",
+   "vp": "audit/shots/pipeline_dark_768_ltr.png",
+   "vpSha": "d575745bb53ccd9f59b466fc96c899ebd311d75a5aa17a338aa3993342ef548d",
+   "overflow": 0,
+   "nav": "Pipeline"
+  },
+  {
+   "page": "analytics",
+   "theme": "dark",
+   "width": 768,
+   "dir": "ltr",
+   "vp": "audit/shots/analytics_dark_768_ltr.png",
+   "vpSha": "49c8554e6dcae0cfec45d5b30524ecf3058a92619677c5652262df7b2390a534",
+   "overflow": 0,
+   "nav": "Analytics"
+  },
+  {
+   "page": "settings",
+   "theme": "dark",
+   "width": 768,
+   "dir": "ltr",
+   "vp": "audit/shots/settings_dark_768_ltr.png",
+   "vpSha": "246c783da0501b928ead1a43ce39ccbb5dfdd8a1391a6ccbcc8d2d9a016908f6",
+   "overflow": 0,
+   "nav": "Application Settings"
+  },
+  {
+   "page": "campaign",
+   "theme": "dark",
+   "width": 768,
+   "dir": "ltr",
+   "vp": "audit/shots/campaign_dark_768_ltr.png",
+   "vpSha": "0a0deb7ad428ef7bc1e1bc520666656e81117714251c263a8fa4340cdcc7f08b",
+   "overflow": 0,
+   "modalBox": {
+    "x": 24,
+    "right": 744,
+    "w": 720,
+    "z": "50",
+    "bg": "rgb(35, 39, 51)"
+   },
+   "nav": "Open campaign board"
+  },
+  {
+   "page": "autopilot",
+   "theme": "dark",
+   "width": 820,
+   "dir": "ltr",
+   "vp": "audit/shots/autopilot_dark_820_ltr.png",
+   "vpSha": "5f9eb64990a1dcd1f3a80a6163d96e22331c53b48f8d7e49a5e1bc6ed62b94dc",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "dark",
+   "width": 820,
+   "dir": "ltr",
+   "vp": "audit/shots/advanced_dark_820_ltr.png",
+   "vpSha": "d79ea951fd4c8181b61f2d155b76a75bef4d1bd445852717c2804f503223cd7b",
+   "overflow": 0,
+   "nav": "Advanced"
+  },
+  {
+   "page": "harvest",
+   "theme": "dark",
+   "width": 820,
+   "dir": "ltr",
+   "vp": "audit/shots/harvest_dark_820_ltr.png",
+   "vpSha": "fc7308d31f8551c9a64dd336ba05fa3c725d9592d515937d2734042cb8b7e93c",
+   "overflow": 0,
+   "nav": "Harvest"
+  },
+  {
+   "page": "pipeline",
+   "theme": "dark",
+   "width": 820,
+   "dir": "ltr",
+   "vp": "audit/shots/pipeline_dark_820_ltr.png",
+   "vpSha": "793e6dfc352a37e36acc00e10e864d42afaafba21966a7c468d578c8892ef16d",
+   "overflow": 0,
+   "nav": "Pipeline"
+  },
+  {
+   "page": "analytics",
+   "theme": "dark",
+   "width": 820,
+   "dir": "ltr",
+   "vp": "audit/shots/analytics_dark_820_ltr.png",
+   "vpSha": "d274a6d03a0fbf05268b199c3e49c6ccaef5dc97ca3ce4d1797d408a71622231",
+   "overflow": 0,
+   "nav": "Analytics"
+  },
+  {
+   "page": "settings",
+   "theme": "dark",
+   "width": 820,
+   "dir": "ltr",
+   "vp": "audit/shots/settings_dark_820_ltr.png",
+   "vpSha": "5f283f82c6a08e20423208d77eb779331b5ec64b65677870cd66e91f709b19b4",
+   "overflow": 0,
+   "nav": "Application Settings"
+  },
+  {
+   "page": "campaign",
+   "theme": "dark",
+   "width": 820,
+   "dir": "ltr",
+   "vp": "audit/shots/campaign_dark_820_ltr.png",
+   "vpSha": "adefa5727704c2cd2015c37dc99274c4964fd49857bc9177915a6021734a1c61",
+   "overflow": 0,
+   "modalBox": {
+    "x": 24,
+    "right": 796,
+    "w": 772,
+    "z": "50",
+    "bg": "rgb(35, 39, 51)"
+   },
+   "nav": "Open campaign board"
+  },
+  {
+   "page": "autopilot",
+   "theme": "dark",
+   "width": 980,
+   "dir": "ltr",
+   "vp": "audit/shots/autopilot_dark_980_ltr.png",
+   "vpSha": "75623734903715b3283bd412db2ef6fd38db773ad62c04ee4bc1f56d8a0a07fb",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "dark",
+   "width": 980,
+   "dir": "ltr",
+   "vp": "audit/shots/advanced_dark_980_ltr.png",
+   "vpSha": "e7df22452cd2998d8c042d66dcf0099563a61a0e1a76146fd133c03f67a861b2",
+   "overflow": 0,
+   "nav": "Advanced"
+  },
+  {
+   "page": "harvest",
+   "theme": "dark",
+   "width": 980,
+   "dir": "ltr",
+   "vp": "audit/shots/harvest_dark_980_ltr.png",
+   "vpSha": "7e52f1f0e541aa417db2da2cd197666667609fe2a8fbbcba51ea7df34846d18d",
+   "overflow": 0,
+   "nav": "Harvest"
+  },
+  {
+   "page": "pipeline",
+   "theme": "dark",
+   "width": 980,
+   "dir": "ltr",
+   "vp": "audit/shots/pipeline_dark_980_ltr.png",
+   "vpSha": "c08572d47f0ad595b385c7a53fc40aabd0a5db428f7ddf2d048b5f53f074c230",
+   "overflow": 0,
+   "nav": "Pipeline"
+  },
+  {
+   "page": "analytics",
+   "theme": "dark",
+   "width": 980,
+   "dir": "ltr",
+   "vp": "audit/shots/analytics_dark_980_ltr.png",
+   "vpSha": "c05179e3aaf7867f46125ddf432ef4fa254a3cb8d6607be97571de5bc55eb987",
+   "overflow": 0,
+   "nav": "Analytics"
+  },
+  {
+   "page": "settings",
+   "theme": "dark",
+   "width": 980,
+   "dir": "ltr",
+   "vp": "audit/shots/settings_dark_980_ltr.png",
+   "vpSha": "4ab0449c6502a4325f239c9bd4529a181f6f53b8025d96454a6e6865dabd0999",
+   "overflow": 0,
+   "nav": "Application Settings"
+  },
+  {
+   "page": "campaign",
+   "theme": "dark",
+   "width": 980,
+   "dir": "ltr",
+   "vp": "audit/shots/campaign_dark_980_ltr.png",
+   "vpSha": "bcdf81680b8adf87bb07a2a68ca863f144ad44ae88d6136000cf17a4e11ef905",
+   "overflow": 0,
+   "modalBox": {
+    "x": 24,
+    "right": 956,
+    "w": 932,
+    "z": "50",
+    "bg": "rgb(35, 39, 51)"
+   },
+   "nav": "Open campaign board"
+  },
+  {
+   "page": "autopilot",
+   "theme": "dark",
+   "width": 1024,
+   "dir": "ltr",
+   "vp": "audit/shots/autopilot_dark_1024_ltr.png",
+   "vpSha": "0b4c87071edd8c8a47223856cccce1bcfaa891153e76d55e3c39f713ad5e0435",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "dark",
+   "width": 1024,
+   "dir": "ltr",
+   "vp": "audit/shots/advanced_dark_1024_ltr.png",
+   "vpSha": "892ca2361976a0de5041edfd19be432bf57f549d4ec0ce39d24407ba78384c7b",
+   "overflow": 0,
+   "nav": "Advanced"
+  },
+  {
+   "page": "harvest",
+   "theme": "dark",
+   "width": 1024,
+   "dir": "ltr",
+   "vp": "audit/shots/harvest_dark_1024_ltr.png",
+   "vpSha": "69ab5cd106a2315e6d6e963592cb50dd17eb4b0311cb45793071601933d7a24d",
+   "overflow": 0,
+   "nav": "Harvest"
+  },
+  {
+   "page": "pipeline",
+   "theme": "dark",
+   "width": 1024,
+   "dir": "ltr",
+   "vp": "audit/shots/pipeline_dark_1024_ltr.png",
+   "vpSha": "c77c5f4267966c8b9c9f920918cfd5a4047d53720ac88158b04e6993d4828fc2",
+   "overflow": 0,
+   "nav": "Pipeline"
+  },
+  {
+   "page": "analytics",
+   "theme": "dark",
+   "width": 1024,
+   "dir": "ltr",
+   "vp": "audit/shots/analytics_dark_1024_ltr.png",
+   "vpSha": "63aa3fe0fdfaf7192a3c40bc0337d87f2a6ab44c9f5f76717f2783761498c40b",
+   "overflow": 0,
+   "nav": "Analytics"
+  },
+  {
+   "page": "settings",
+   "theme": "dark",
+   "width": 1024,
+   "dir": "ltr",
+   "vp": "audit/shots/settings_dark_1024_ltr.png",
+   "vpSha": "1cdb64c09f4891fc30db85c01e2c253ff3eca18a428b6e7d66c2a6d30b172454",
+   "overflow": 0,
+   "nav": "Application Settings"
+  },
+  {
+   "page": "campaign",
+   "theme": "dark",
+   "width": 1024,
+   "dir": "ltr",
+   "vp": "audit/shots/campaign_dark_1024_ltr.png",
+   "vpSha": "c2599397c326b24671844373ee782df2d31d014524cdee44512e3981e61f2b8c",
+   "overflow": 0,
+   "modalBox": {
+    "x": 24,
+    "right": 1000,
+    "w": 976,
+    "z": "50",
+    "bg": "rgb(35, 39, 51)"
+   },
+   "nav": "Open campaign board"
+  },
+  {
+   "page": "autopilot",
+   "theme": "dark",
+   "width": 1280,
+   "dir": "ltr",
+   "vp": "audit/shots/autopilot_dark_1280_ltr.png",
+   "vpSha": "468ef44fa95c8ecf3b34f5c1cb00727376ad960fdf1fb2386bb3a1ddd5c5cf60",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "dark",
+   "width": 1280,
+   "dir": "ltr",
+   "vp": "audit/shots/advanced_dark_1280_ltr.png",
+   "vpSha": "99e6ff4eb4ccad015a1a6660c08f0b0b1dbfa5ec38663c64d3a7d436e344a0c6",
+   "overflow": 0,
+   "nav": "Advanced"
+  },
+  {
+   "page": "harvest",
+   "theme": "dark",
+   "width": 1280,
+   "dir": "ltr",
+   "vp": "audit/shots/harvest_dark_1280_ltr.png",
+   "vpSha": "7d6b158e0574e37120351f23aac8e9245ef9560555b91def181356afc7a4694e",
+   "overflow": 0,
+   "nav": "Harvest"
+  },
+  {
+   "page": "pipeline",
+   "theme": "dark",
+   "width": 1280,
+   "dir": "ltr",
+   "vp": "audit/shots/pipeline_dark_1280_ltr.png",
+   "vpSha": "a8da2d04b454c493df30aaf0f867b7e96c2fc23f7525ce9542505597e7dec95f",
+   "overflow": 0,
+   "nav": "Pipeline"
+  },
+  {
+   "page": "analytics",
+   "theme": "dark",
+   "width": 1280,
+   "dir": "ltr",
+   "vp": "audit/shots/analytics_dark_1280_ltr.png",
+   "vpSha": "1e2da6dbd49a94368dbec1f95ef11e54ae70460bc8caaa54db34f80c433d39ab",
+   "overflow": 0,
+   "nav": "Analytics"
+  },
+  {
+   "page": "settings",
+   "theme": "dark",
+   "width": 1280,
+   "dir": "ltr",
+   "vp": "audit/shots/settings_dark_1280_ltr.png",
+   "vpSha": "dd86a30cf5efd0202c7ba781a62a9391f5dd3b137a8a7ae118ff566555ed25da",
+   "overflow": 0,
+   "nav": "Application Settings"
+  },
+  {
+   "page": "campaign",
+   "theme": "dark",
+   "width": 1280,
+   "dir": "ltr",
+   "vp": "audit/shots/campaign_dark_1280_ltr.png",
+   "vpSha": "02e3fcf593af2865a0b6c47e0096a4640e88b817cf86eccdad4e10cf20e5c072",
+   "overflow": 0,
+   "modalBox": {
+    "x": 24,
+    "right": 1256,
+    "w": 1232,
+    "z": "50",
+    "bg": "rgb(35, 39, 51)"
+   },
+   "nav": "Open campaign board"
+  },
+  {
+   "page": "autopilot",
+   "theme": "dark",
+   "width": 1920,
+   "dir": "ltr",
+   "vp": "audit/shots/autopilot_dark_1920_ltr.png",
+   "vpSha": "694a64a1bb1797a55afe6196757af8055e6752bed6f377df0a9b1d4de970103f",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "dark",
+   "width": 1920,
+   "dir": "ltr",
+   "vp": "audit/shots/advanced_dark_1920_ltr.png",
+   "vpSha": "937bf522bca396ec0f7ee16233714276c5d97344372d44a67c1743e262707d25",
+   "overflow": 0,
+   "nav": "Advanced"
+  },
+  {
+   "page": "harvest",
+   "theme": "dark",
+   "width": 1920,
+   "dir": "ltr",
+   "vp": "audit/shots/harvest_dark_1920_ltr.png",
+   "vpSha": "f8c8c81702c8c7436ff96e511dff2965368fcee3f29c23522b53bbaf2b8db69c",
+   "overflow": 0,
+   "nav": "Harvest"
+  },
+  {
+   "page": "pipeline",
+   "theme": "dark",
+   "width": 1920,
+   "dir": "ltr",
+   "vp": "audit/shots/pipeline_dark_1920_ltr.png",
+   "vpSha": "bf5688e38b1e532e2fefb3bd54ca4e3e67dfa8153397d1d4d4d6ae6e73febf0a",
+   "overflow": 0,
+   "nav": "Pipeline"
+  },
+  {
+   "page": "analytics",
+   "theme": "dark",
+   "width": 1920,
+   "dir": "ltr",
+   "vp": "audit/shots/analytics_dark_1920_ltr.png",
+   "vpSha": "3c5ce5e2b542ba8a5ed1518cec2e3e202af17261e0d7ab13fe8b5fdf58f1b45a",
+   "overflow": 0,
+   "nav": "Analytics"
+  },
+  {
+   "page": "settings",
+   "theme": "dark",
+   "width": 1920,
+   "dir": "ltr",
+   "vp": "audit/shots/settings_dark_1920_ltr.png",
+   "vpSha": "9f884194dc5c4024bbd6eed04c17abec1e4c923c779e3020f3d9d0a1a125dfbf",
+   "overflow": 0,
+   "nav": "Application Settings"
+  },
+  {
+   "page": "campaign",
+   "theme": "dark",
+   "width": 1920,
+   "dir": "ltr",
+   "vp": "audit/shots/campaign_dark_1920_ltr.png",
+   "vpSha": "b2df2209a5c4dd9382df61c35a6fa9427450c3650c5bb4fff36be95bb634ee40",
+   "overflow": 0,
+   "modalBox": {
+    "x": 24,
+    "right": 1896,
+    "w": 1872,
+    "z": "50",
+    "bg": "rgb(35, 39, 51)"
+   },
+   "nav": "Open campaign board"
+  },
+  {
+   "page": "autopilot",
+   "theme": "dark",
+   "width": 375,
+   "dir": "rtl",
+   "vp": "audit/shots/autopilot_dark_375_rtl.png",
+   "vpSha": "2a9402219e7f883f46472efcd43c5e15c70ee2165ad4f077a5f6935bf0fce0a3",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "dark",
+   "width": 375,
+   "dir": "rtl",
+   "vp": "audit/shots/advanced_dark_375_rtl.png",
+   "vpSha": "cedaa80da8893062ff3f27ae97f17edf95bd2c24459ada6d94f0744681851356",
+   "overflow": 0,
+   "nav": "متقدم"
+  },
+  {
+   "page": "pipeline",
+   "theme": "dark",
+   "width": 375,
+   "dir": "rtl",
+   "vp": "audit/shots/pipeline_dark_375_rtl.png",
+   "vpSha": "22c17e8b58d2207cd9c4171145b009ede81bdc1c52a527a35d94bae3c99ae1d4",
+   "overflow": 0,
+   "nav": "مسار المبيعات"
+  },
+  {
+   "page": "analytics",
+   "theme": "dark",
+   "width": 375,
+   "dir": "rtl",
+   "vp": "audit/shots/analytics_dark_375_rtl.png",
+   "vpSha": "a3636a752a435650f92c2cf7e8899a10d1797fa1a9ada1acc20c441d4058acd4",
+   "overflow": 0,
+   "nav": "التحليلات"
+  },
+  {
+   "page": "settings",
+   "theme": "dark",
+   "width": 375,
+   "dir": "rtl",
+   "vp": "audit/shots/settings_dark_375_rtl.png",
+   "vpSha": "94c63beef52a7cba4ba9f43c5a4fe39dec9bf3448c6e1b77ec0cb915332831a9",
+   "overflow": 0,
+   "nav": "إعدادات التطبيق"
+  },
+  {
+   "page": "campaign",
+   "theme": "dark",
+   "width": 375,
+   "dir": "rtl",
+   "vp": "audit/shots/campaign_dark_375_rtl.png",
+   "vpSha": "2a3b0e73d36977b9526296bf4a7b2e8be21cc082347f370ee8998382e2339e6b",
+   "overflow": 0,
+   "modalBox": {
+    "x": 12,
+    "right": 363,
+    "w": 351,
+    "z": "50",
+    "bg": "rgb(35, 39, 51)"
+   },
+   "nav": "فتح لوحة الحملات"
+  },
+  {
+   "page": "drawer",
+   "theme": "dark",
+   "width": 375,
+   "dir": "rtl",
+   "vp": "audit/shots/drawer_dark_375_rtl.png",
+   "vpSha": "fdfd33a609423bf5bc0e601de7fbf528c9918516c69defadd5d248c7be8b1067",
+   "overflow": 0,
+   "nav": "dialog"
+  },
+  {
+   "page": "autopilot",
+   "theme": "dark",
+   "width": 390,
+   "dir": "rtl",
+   "vp": "audit/shots/autopilot_dark_390_rtl.png",
+   "vpSha": "6e7456907ecb226cd0053cc82a63eecb939de561045c5b41ed70ee01cf0d73cb",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "dark",
+   "width": 390,
+   "dir": "rtl",
+   "vp": "audit/shots/advanced_dark_390_rtl.png",
+   "vpSha": "86acc274c65ed11b1a18d1b96c025e856ee3a02af6db7225a94b0401369a2251",
+   "overflow": 0,
+   "nav": "متقدم"
+  },
+  {
+   "page": "pipeline",
+   "theme": "dark",
+   "width": 390,
+   "dir": "rtl",
+   "vp": "audit/shots/pipeline_dark_390_rtl.png",
+   "vpSha": "e0fb2782642ea42d30dad4e964ee60d2fd9caaed8124a5e88eb6718a532318ce",
+   "overflow": 0,
+   "nav": "مسار المبيعات"
+  },
+  {
+   "page": "analytics",
+   "theme": "dark",
+   "width": 390,
+   "dir": "rtl",
+   "vp": "audit/shots/analytics_dark_390_rtl.png",
+   "vpSha": "0c4292d9e55b573378630e43fafb0fdf1bea64ad58d6edaf77e0e1ab5dc43d64",
+   "overflow": 0,
+   "nav": "التحليلات"
+  },
+  {
+   "page": "settings",
+   "theme": "dark",
+   "width": 390,
+   "dir": "rtl",
+   "vp": "audit/shots/settings_dark_390_rtl.png",
+   "vpSha": "70f1bfe6664e73a69438b1b8ff5f054ff79db9d1f79caff596e91863945827d6",
+   "overflow": 0,
+   "nav": "إعدادات التطبيق"
+  },
+  {
+   "page": "campaign",
+   "theme": "dark",
+   "width": 390,
+   "dir": "rtl",
+   "vp": "audit/shots/campaign_dark_390_rtl.png",
+   "vpSha": "aeee6d830e194367b6ff5392aee0cdb5c5793e9640288259d3867421cf1b1c0d",
+   "overflow": 0,
+   "modalBox": {
+    "x": 12,
+    "right": 378,
+    "w": 366,
+    "z": "50",
+    "bg": "rgb(35, 39, 51)"
+   },
+   "nav": "فتح لوحة الحملات"
+  },
+  {
+   "page": "drawer",
+   "theme": "dark",
+   "width": 390,
+   "dir": "rtl",
+   "vp": "audit/shots/drawer_dark_390_rtl.png",
+   "vpSha": "a1985c400c571db972a22e435698c25ac8992a5f58b33180fdf24d7e12dd9423",
+   "overflow": 0,
+   "nav": "dialog"
+  },
+  {
+   "page": "autopilot",
+   "theme": "dark",
+   "width": 768,
+   "dir": "rtl",
+   "vp": "audit/shots/autopilot_dark_768_rtl.png",
+   "vpSha": "4ba1dfcc21dcb6f69acd81a3b528f5d61d31b0f17ca91eb5a355f436d673d76c",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "dark",
+   "width": 768,
+   "dir": "rtl",
+   "vp": "audit/shots/advanced_dark_768_rtl.png",
+   "vpSha": "f9b91d9da32adf0266f600948d2c180b13a381763a9366905d487d47256ed0a6",
+   "overflow": 0,
+   "nav": "متقدم"
+  },
+  {
+   "page": "pipeline",
+   "theme": "dark",
+   "width": 768,
+   "dir": "rtl",
+   "vp": "audit/shots/pipeline_dark_768_rtl.png",
+   "vpSha": "f9685af3ed3d11793ca4792b0dc3c2ea24aeb94548926064dd9ce0e66e36f346",
+   "overflow": 0,
+   "nav": "مسار المبيعات"
+  },
+  {
+   "page": "analytics",
+   "theme": "dark",
+   "width": 768,
+   "dir": "rtl",
+   "vp": "audit/shots/analytics_dark_768_rtl.png",
+   "vpSha": "047f8b36d491f0604cd62c8c5887142033442a914de2fecbbc393d0fa098a496",
+   "overflow": 0,
+   "nav": "التحليلات"
+  },
+  {
+   "page": "settings",
+   "theme": "dark",
+   "width": 768,
+   "dir": "rtl",
+   "vp": "audit/shots/settings_dark_768_rtl.png",
+   "vpSha": "53d00fd40e7de8da07fd9e600b574496b3316b6515a1efc3699e7e3cf902b51f",
+   "overflow": 0,
+   "nav": "إعدادات التطبيق"
+  },
+  {
+   "page": "campaign",
+   "theme": "dark",
+   "width": 768,
+   "dir": "rtl",
+   "vp": "audit/shots/campaign_dark_768_rtl.png",
+   "vpSha": "3180075722a0728ab5f5bada4802fbe77540dedbb3e795fdf4f612859757c412",
+   "overflow": 0,
+   "modalBox": {
+    "x": 24,
+    "right": 744,
+    "w": 720,
+    "z": "50",
+    "bg": "rgb(35, 39, 51)"
+   },
+   "nav": "فتح لوحة الحملات"
+  },
+  {
+   "page": "autopilot",
+   "theme": "dark",
+   "width": 820,
+   "dir": "rtl",
+   "vp": "audit/shots/autopilot_dark_820_rtl.png",
+   "vpSha": "f2b67e650fe56f7e48a7344d1b6192005b43216da1d11230c761df441e0f7a39",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "dark",
+   "width": 820,
+   "dir": "rtl",
+   "vp": "audit/shots/advanced_dark_820_rtl.png",
+   "vpSha": "9bb602edff36c51a587d1a1d4251da3342baabb963be5e9af381407cd3a5f495",
+   "overflow": 0,
+   "nav": "متقدم"
+  },
+  {
+   "page": "pipeline",
+   "theme": "dark",
+   "width": 820,
+   "dir": "rtl",
+   "vp": "audit/shots/pipeline_dark_820_rtl.png",
+   "vpSha": "8c71e535a4b4162aeba6f4436d956dc7b2e6a27c457068cdd3b6286eb5d6c563",
+   "overflow": 0,
+   "nav": "مسار المبيعات"
+  },
+  {
+   "page": "analytics",
+   "theme": "dark",
+   "width": 820,
+   "dir": "rtl",
+   "vp": "audit/shots/analytics_dark_820_rtl.png",
+   "vpSha": "3fe69a87972d123f280e7ea449cf427ee7c774d94c6bb0e7ddddc1bc6d5390b2",
+   "overflow": 0,
+   "nav": "التحليلات"
+  },
+  {
+   "page": "settings",
+   "theme": "dark",
+   "width": 820,
+   "dir": "rtl",
+   "vp": "audit/shots/settings_dark_820_rtl.png",
+   "vpSha": "d33f1a0b2456fbaaf6d45a3e6d2d02fdf405dd94c21553e56b3157caf05bbe20",
+   "overflow": 0,
+   "nav": "إعدادات التطبيق"
+  },
+  {
+   "page": "campaign",
+   "theme": "dark",
+   "width": 820,
+   "dir": "rtl",
+   "vp": "audit/shots/campaign_dark_820_rtl.png",
+   "vpSha": "4c895357f864b022dde4e605f9a7e9930375cce9f358764d6f41175b41f366e2",
+   "overflow": 0,
+   "modalBox": {
+    "x": 24,
+    "right": 796,
+    "w": 772,
+    "z": "50",
+    "bg": "rgb(35, 39, 51)"
+   },
+   "nav": "فتح لوحة الحملات"
+  },
+  {
+   "page": "autopilot",
+   "theme": "dark",
+   "width": 980,
+   "dir": "rtl",
+   "vp": "audit/shots/autopilot_dark_980_rtl.png",
+   "vpSha": "00a4dcb8e31a4225210c18eba6f75c96b62d1408dbd3e297400e2265d8e74aa1",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "dark",
+   "width": 980,
+   "dir": "rtl",
+   "vp": "audit/shots/advanced_dark_980_rtl.png",
+   "vpSha": "8145ef39a6f8ea9dc08f586fa6e3980a5ce4731cb4f669e8998a8c757c09eae9",
+   "overflow": 0,
+   "nav": "متقدم"
+  },
+  {
+   "page": "pipeline",
+   "theme": "dark",
+   "width": 980,
+   "dir": "rtl",
+   "vp": "audit/shots/pipeline_dark_980_rtl.png",
+   "vpSha": "08d456d0904a8c9a8b334278fbd20a9a3d53988750533bf4d85df93588237838",
+   "overflow": 0,
+   "nav": "مسار المبيعات"
+  },
+  {
+   "page": "analytics",
+   "theme": "dark",
+   "width": 980,
+   "dir": "rtl",
+   "vp": "audit/shots/analytics_dark_980_rtl.png",
+   "vpSha": "6aa4910e6599f4f76884b6128f61d0627d5871250c39774ad581a0898d2e407e",
+   "overflow": 0,
+   "nav": "التحليلات"
+  },
+  {
+   "page": "settings",
+   "theme": "dark",
+   "width": 980,
+   "dir": "rtl",
+   "vp": "audit/shots/settings_dark_980_rtl.png",
+   "vpSha": "5526690f0fc2aa8dbc60424e8bfb75e3321554bbd760fdff484cd55e2572e284",
+   "overflow": 0,
+   "nav": "إعدادات التطبيق"
+  },
+  {
+   "page": "campaign",
+   "theme": "dark",
+   "width": 980,
+   "dir": "rtl",
+   "vp": "audit/shots/campaign_dark_980_rtl.png",
+   "vpSha": "3e087c2f826436f27b98fc1d05c1bb32e94a3bca905431bcee7520ff5557f306",
+   "overflow": 0,
+   "modalBox": {
+    "x": 24,
+    "right": 956,
+    "w": 932,
+    "z": "50",
+    "bg": "rgb(35, 39, 51)"
+   },
+   "nav": "فتح لوحة الحملات"
+  },
+  {
+   "page": "autopilot",
+   "theme": "dark",
+   "width": 1024,
+   "dir": "rtl",
+   "vp": "audit/shots/autopilot_dark_1024_rtl.png",
+   "vpSha": "0e6bf1239fcbf040e14d35f306437580492a605a8bae5781a43841ccf0c63c14",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "dark",
+   "width": 1024,
+   "dir": "rtl",
+   "vp": "audit/shots/advanced_dark_1024_rtl.png",
+   "vpSha": "fb9c648281fe03158d4843be4672975cf1a0b1c28e34961d38e0294c6dad5b6b",
+   "overflow": 0,
+   "nav": "متقدم"
+  },
+  {
+   "page": "pipeline",
+   "theme": "dark",
+   "width": 1024,
+   "dir": "rtl",
+   "vp": "audit/shots/pipeline_dark_1024_rtl.png",
+   "vpSha": "be65f8a81e6a004a51fbb5fd5fffb37f79d3ab8a4fe01b84c6fd5a6625354063",
+   "overflow": 0,
+   "nav": "مسار المبيعات"
+  },
+  {
+   "page": "analytics",
+   "theme": "dark",
+   "width": 1024,
+   "dir": "rtl",
+   "vp": "audit/shots/analytics_dark_1024_rtl.png",
+   "vpSha": "4508a9f2a376e04128bd45fd428376ad05d95205fe4afe5aa44aa1da8bd40536",
+   "overflow": 0,
+   "nav": "التحليلات"
+  },
+  {
+   "page": "settings",
+   "theme": "dark",
+   "width": 1024,
+   "dir": "rtl",
+   "vp": "audit/shots/settings_dark_1024_rtl.png",
+   "vpSha": "e7311fafc459d57f4fc6f2bb9f50dbd391c3e6212e20b1e1dbcde9e3bf0ff811",
+   "overflow": 0,
+   "nav": "إعدادات التطبيق"
+  },
+  {
+   "page": "campaign",
+   "theme": "dark",
+   "width": 1024,
+   "dir": "rtl",
+   "vp": "audit/shots/campaign_dark_1024_rtl.png",
+   "vpSha": "d39495b1ad52485de7cd448fa660277dee86094bf248375571e93ea3b7d0ee10",
+   "overflow": 0,
+   "modalBox": {
+    "x": 24,
+    "right": 1000,
+    "w": 976,
+    "z": "50",
+    "bg": "rgb(35, 39, 51)"
+   },
+   "nav": "فتح لوحة الحملات"
+  },
+  {
+   "page": "autopilot",
+   "theme": "dark",
+   "width": 1280,
+   "dir": "rtl",
+   "vp": "audit/shots/autopilot_dark_1280_rtl.png",
+   "vpSha": "8acd1364eaf4b722421222e97cf04e4657e2d757f60fafbb42ea8ba9c10eaabb",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "dark",
+   "width": 1280,
+   "dir": "rtl",
+   "vp": "audit/shots/advanced_dark_1280_rtl.png",
+   "vpSha": "c62b84d2c5e691b383e0db133fa02d6af67b18e3e63ea657ccc6379ce3b0799b",
+   "overflow": 0,
+   "nav": "متقدم"
+  },
+  {
+   "page": "pipeline",
+   "theme": "dark",
+   "width": 1280,
+   "dir": "rtl",
+   "vp": "audit/shots/pipeline_dark_1280_rtl.png",
+   "vpSha": "e5f94564758b25e85dc531ba888735f858d480533555671823b6170857869755",
+   "overflow": 0,
+   "nav": "مسار المبيعات"
+  },
+  {
+   "page": "analytics",
+   "theme": "dark",
+   "width": 1280,
+   "dir": "rtl",
+   "vp": "audit/shots/analytics_dark_1280_rtl.png",
+   "vpSha": "87ad58881bbd267e0b941fba9c24392943c999acc7f4b56697fe29a8f3718292",
+   "overflow": 0,
+   "nav": "التحليلات"
+  },
+  {
+   "page": "settings",
+   "theme": "dark",
+   "width": 1280,
+   "dir": "rtl",
+   "vp": "audit/shots/settings_dark_1280_rtl.png",
+   "vpSha": "f792ae648caf8dfafff986feeda5d3aee1a195442ec21e511dae82efce92c617",
+   "overflow": 0,
+   "nav": "إعدادات التطبيق"
+  },
+  {
+   "page": "campaign",
+   "theme": "dark",
+   "width": 1280,
+   "dir": "rtl",
+   "vp": "audit/shots/campaign_dark_1280_rtl.png",
+   "vpSha": "1925cc94d18203554874ccad6f16b105445fd282420d43c3389b74d5553cf901",
+   "overflow": 0,
+   "modalBox": {
+    "x": 24,
+    "right": 1256,
+    "w": 1232,
+    "z": "50",
+    "bg": "rgb(35, 39, 51)"
+   },
+   "nav": "فتح لوحة الحملات"
+  },
+  {
+   "page": "autopilot",
+   "theme": "dark",
+   "width": 1920,
+   "dir": "rtl",
+   "vp": "audit/shots/autopilot_dark_1920_rtl.png",
+   "vpSha": "c66810d2fb0c5141a315c40020fd62a2ce3d99807aba6e388cf2c9b78f9fd228",
+   "overflow": 0,
+   "nav": "home"
+  },
+  {
+   "page": "advanced",
+   "theme": "dark",
+   "width": 1920,
+   "dir": "rtl",
+   "vp": "audit/shots/advanced_dark_1920_rtl.png",
+   "vpSha": "7be7531e7b8506ef04139c724224d235cf637326404ef36aa94283d47ab1e730",
+   "overflow": 0,
+   "nav": "متقدم"
+  },
+  {
+   "page": "pipeline",
+   "theme": "dark",
+   "width": 1920,
+   "dir": "rtl",
+   "vp": "audit/shots/pipeline_dark_1920_rtl.png",
+   "vpSha": "933b7b64635867cc1ad89f24214c8653b4b7eb214b3d89e80a31f37b446ee021",
+   "overflow": 0,
+   "nav": "مسار المبيعات"
+  },
+  {
+   "page": "analytics",
+   "theme": "dark",
+   "width": 1920,
+   "dir": "rtl",
+   "vp": "audit/shots/analytics_dark_1920_rtl.png",
+   "vpSha": "462b9397f35365be8cb0dedef442b4cf7786e232ced6af38de5bcae57155ecbf",
+   "overflow": 0,
+   "nav": "التحليلات"
+  },
+  {
+   "page": "settings",
+   "theme": "dark",
+   "width": 1920,
+   "dir": "rtl",
+   "vp": "audit/shots/settings_dark_1920_rtl.png",
+   "vpSha": "97f86c1d43f1392d2cde69718edc8e29b7ac32c0e62d10aa44255f91a7d07541",
+   "overflow": 0,
+   "nav": "إعدادات التطبيق"
+  },
+  {
+   "page": "campaign",
+   "theme": "dark",
+   "width": 1920,
+   "dir": "rtl",
+   "vp": "audit/shots/campaign_dark_1920_rtl.png",
+   "vpSha": "a8eab46c47479f2d242c11780c3955f32268933eb2a198d94745383f39b71b80",
+   "overflow": 0,
+   "modalBox": {
+    "x": 24,
+    "right": 1896,
+    "w": 1872,
+    "z": "50",
+    "bg": "rgb(35, 39, 51)"
+   },
+   "nav": "فتح لوحة الحملات"
+  },
+  {
+   "page": "harvest",
+   "theme": "light",
+   "width": 375,
+   "dir": "rtl",
+   "vp": "audit/shots/harvest_light_375_rtl.png",
+   "vpSha": "824e6f10111f622cba7d0b78915f09f67fea08fd3332bf59f83d5b48647171d3",
+   "overflow": 0,
+   "nav": "اكتشف العملاء"
+  },
+  {
+   "page": "harvest",
+   "theme": "light",
+   "width": 390,
+   "dir": "rtl",
+   "vp": "audit/shots/harvest_light_390_rtl.png",
+   "vpSha": "779a4ae2ab1c70107409615c7d4cbed6e98f88da1ff215e75af4939f6640345c",
+   "overflow": 0,
+   "nav": "اكتشف العملاء"
+  },
+  {
+   "page": "harvest",
+   "theme": "light",
+   "width": 768,
+   "dir": "rtl",
+   "vp": "audit/shots/harvest_light_768_rtl.png",
+   "vpSha": "9c7a393966ea0289bd9c044ef8e63f25fa0e4da9260c1dbcbf4677cf44e79530",
+   "overflow": 0,
+   "nav": "اكتشف العملاء"
+  },
+  {
+   "page": "harvest",
+   "theme": "light",
+   "width": 820,
+   "dir": "rtl",
+   "vp": "audit/shots/harvest_light_820_rtl.png",
+   "vpSha": "bf145b55c948b3e1d8d0259459cd8958529e1a39a41fa1b09bcc3aaae92bc87f",
+   "overflow": 0,
+   "nav": "اكتشف العملاء"
+  },
+  {
+   "page": "harvest",
+   "theme": "light",
+   "width": 980,
+   "dir": "rtl",
+   "vp": "audit/shots/harvest_light_980_rtl.png",
+   "vpSha": "b3555be9b18e1cd3023c463e883b6fb3df8d045cd35e916f393df44164d7b4a3",
+   "overflow": 0,
+   "nav": "اكتشف العملاء"
+  },
+  {
+   "page": "harvest",
+   "theme": "light",
+   "width": 1024,
+   "dir": "rtl",
+   "vp": "audit/shots/harvest_light_1024_rtl.png",
+   "vpSha": "d5e7f8c9dd2d2ff4e9fa3cedd05827043d05e06b3fc65694fef8a634290b9939",
+   "overflow": 0,
+   "nav": "اكتشف العملاء"
+  },
+  {
+   "page": "harvest",
+   "theme": "light",
+   "width": 1280,
+   "dir": "rtl",
+   "vp": "audit/shots/harvest_light_1280_rtl.png",
+   "vpSha": "ed50d4b5e4cf893dd78754ce7104b15170552b7755ee6e530873f81bb17c35c6",
+   "overflow": 0,
+   "nav": "اكتشف العملاء"
+  },
+  {
+   "page": "harvest",
+   "theme": "light",
+   "width": 1920,
+   "dir": "rtl",
+   "vp": "audit/shots/harvest_light_1920_rtl.png",
+   "vpSha": "bbeab5bf87638b363aeb78423f7b3af3fb1863b2eab5a7ec3a7fe4b467bc5e15",
+   "overflow": 0,
+   "nav": "اكتشف العملاء"
+  },
+  {
+   "page": "harvest",
+   "theme": "dark",
+   "width": 375,
+   "dir": "rtl",
+   "vp": "audit/shots/harvest_dark_375_rtl.png",
+   "vpSha": "ef4498874fb9b47f6344c28772eac72a09595a6bb2c576a3b775d87c9e41c9de",
+   "overflow": 0,
+   "nav": "اكتشف العملاء"
+  },
+  {
+   "page": "harvest",
+   "theme": "dark",
+   "width": 390,
+   "dir": "rtl",
+   "vp": "audit/shots/harvest_dark_390_rtl.png",
+   "vpSha": "a94652244ce6b9f484f63f44fd35ecd0a6b95f621615428748fbe19d30ba7321",
+   "overflow": 0,
+   "nav": "اكتشف العملاء"
+  },
+  {
+   "page": "harvest",
+   "theme": "dark",
+   "width": 768,
+   "dir": "rtl",
+   "vp": "audit/shots/harvest_dark_768_rtl.png",
+   "vpSha": "de23607afb26ac0870b0190575dae0c4270d8dee0fd36893239112e9ee74077b",
+   "overflow": 0,
+   "nav": "اكتشف العملاء"
+  },
+  {
+   "page": "harvest",
+   "theme": "dark",
+   "width": 820,
+   "dir": "rtl",
+   "vp": "audit/shots/harvest_dark_820_rtl.png",
+   "vpSha": "a325495aba21f00fcd5a4d2899a61256b3467fca943341fd99ce6225981588e3",
+   "overflow": 0,
+   "nav": "اكتشف العملاء"
+  },
+  {
+   "page": "harvest",
+   "theme": "dark",
+   "width": 980,
+   "dir": "rtl",
+   "vp": "audit/shots/harvest_dark_980_rtl.png",
+   "vpSha": "d0051e565bcc544b21a0fa3cb643163f3612ccf2b37cb5710ab36248e211dbb6",
+   "overflow": 0,
+   "nav": "اكتشف العملاء"
+  },
+  {
+   "page": "harvest",
+   "theme": "dark",
+   "width": 1024,
+   "dir": "rtl",
+   "vp": "audit/shots/harvest_dark_1024_rtl.png",
+   "vpSha": "67f6f1c3a28ac97ea0b90bfae6ed4cab286160ad3885a4b064ecfc4b3fba747c",
+   "overflow": 0,
+   "nav": "اكتشف العملاء"
+  },
+  {
+   "page": "harvest",
+   "theme": "dark",
+   "width": 1280,
+   "dir": "rtl",
+   "vp": "audit/shots/harvest_dark_1280_rtl.png",
+   "vpSha": "a45b871a21b04a7e46db36cb14efee246869b3c7ef43f024a8eead6421488096",
+   "overflow": 0,
+   "nav": "اكتشف العملاء"
+  },
+  {
+   "page": "harvest",
+   "theme": "dark",
+   "width": 1920,
+   "dir": "rtl",
+   "vp": "audit/shots/harvest_dark_1920_rtl.png",
+   "vpSha": "ae15523647756e49534784c2297afb1e6b124bbe3c8722d4b2384d6ff81c47f7",
+   "overflow": 0,
+   "nav": "اكتشف العملاء"
+  }
+ ],
+ "dupes": []
+}
