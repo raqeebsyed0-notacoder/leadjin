@@ -27,6 +27,7 @@
   --color-app-bg: var(--app-bg);
   --color-app-text: var(--app-text);
   --color-app-accent: var(--app-accent);
+  --color-app-accent-strong: var(--app-accent-strong);
   --color-app-on-accent: var(--app-on-accent);
   --color-app-surface: var(--app-surface);
   --color-app-border: var(--app-border);
@@ -37,6 +38,9 @@
   --app-bg: #ffffff;
   --app-text: #3182ce;
   --app-accent: #3182ce;
+  /* WCAG AA needs 4.5:1 for 12px text; white on #3182ce is 4.03:1, so the active
+     nav pill uses this darker step (4.63:1) while the brand accent stays #3182ce. */
+  --app-accent-strong: #2e78bd;
   --app-on-accent: #ffffff;
   --app-surface: rgba(255, 255, 255, 0.6);
   --app-border: rgba(49, 130, 206, 0.35);
@@ -51,6 +55,7 @@
   --app-bg: #000000;
   --app-text: #ffffff;
   --app-accent: #3182ce;
+  --app-accent-strong: #2e78bd;
   --app-on-accent: #ffffff;
   --app-surface: rgba(255, 255, 255, 0.05);
   --app-border: rgba(255, 255, 255, 0.1);

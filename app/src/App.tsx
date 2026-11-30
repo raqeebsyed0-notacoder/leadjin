@@ -2681,7 +2681,7 @@ function AppContent() {
                   }}
                   aria-label={language === 'ar' ? 'الوحدة الذكية' : 'Autopilot'}
                   aria-current={currentView === 'autopilot' ? 'page' : undefined}
-                  className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent ${currentView === 'autopilot' ? 'bg-app-accent text-app-bg shadow-lg shadow-app-accent/20' : 'opacity-40 hover:opacity-100 hover:bg-app-accent/5'}`}
+                  className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent ${currentView === 'autopilot' ? 'bg-app-accent-strong text-app-bg shadow-lg shadow-app-accent/20' : 'opacity-40 hover:opacity-100 hover:bg-app-accent/5'}`}
                 >
                   <Zap size={20} className="shrink-0" aria-hidden="true" />
                   <span className="md:hidden lg:block text-xs font-bold uppercase tracking-widest text-start">{language === 'ar' ? 'الوحدة الذكية' : 'Autopilot'}</span>
@@ -2696,7 +2696,7 @@ function AppContent() {
                   }}
                   aria-label={language === 'ar' ? 'متقدم' : 'Advanced'}
                   aria-current={currentView === 'advanced' ? 'page' : undefined}
-                  className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent ${currentView === 'advanced' ? 'bg-app-accent text-app-bg shadow-lg shadow-app-accent/20' : 'opacity-40 hover:opacity-100 hover:bg-app-accent/5'}`}
+                  className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent ${currentView === 'advanced' ? 'bg-app-accent-strong text-app-bg shadow-lg shadow-app-accent/20' : 'opacity-40 hover:opacity-100 hover:bg-app-accent/5'}`}
                 >
                   <Cpu size={20} className="shrink-0" aria-hidden="true" />
                   <span className="md:hidden lg:block text-xs font-bold uppercase tracking-widest text-start">{language === 'ar' ? 'متقدم' : 'Advanced'}</span>
@@ -2711,7 +2711,7 @@ function AppContent() {
                   }}
                   aria-label={t.harvest}
                   aria-current={currentView === 'harvest' ? 'page' : undefined}
-                  className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent ${currentView === 'harvest' ? 'bg-app-accent text-app-bg shadow-lg shadow-app-accent/20' : 'opacity-40 hover:opacity-100 hover:bg-app-accent/5'}`}
+                  className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent ${currentView === 'harvest' ? 'bg-app-accent-strong text-app-bg shadow-lg shadow-app-accent/20' : 'opacity-40 hover:opacity-100 hover:bg-app-accent/5'}`}
                 >
                   <Search size={20} className="shrink-0" aria-hidden="true" />
                   <span className="md:hidden lg:block text-xs font-bold uppercase tracking-widest text-start">{t.harvest}</span>
@@ -2725,7 +2725,7 @@ function AppContent() {
                   }}
                   aria-label={t.pipeline}
                   aria-current={currentView === 'crm' ? 'page' : undefined}
-                  className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent ${currentView === 'crm' ? 'bg-app-accent text-app-bg shadow-lg shadow-app-accent/20' : 'opacity-40 hover:opacity-100 hover:bg-app-accent/5'}`}
+                  className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent ${currentView === 'crm' ? 'bg-app-accent-strong text-app-bg shadow-lg shadow-app-accent/20' : 'opacity-40 hover:opacity-100 hover:bg-app-accent/5'}`}
                 >
                   <Database size={20} className="shrink-0" aria-hidden="true" />
                   <span className="md:hidden lg:block text-xs font-bold uppercase tracking-widest text-start">{t.pipeline}</span>
@@ -2739,7 +2739,7 @@ function AppContent() {
                   }}
                   aria-label={t.analytics}
                   aria-current={currentView === 'analytics' ? 'page' : undefined}
-                  className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent ${currentView === 'analytics' ? 'bg-app-accent text-app-bg shadow-lg shadow-app-accent/20' : 'opacity-40 hover:opacity-100 hover:bg-app-accent/5'}`}
+                  className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent ${currentView === 'analytics' ? 'bg-app-accent-strong text-app-bg shadow-lg shadow-app-accent/20' : 'opacity-40 hover:opacity-100 hover:bg-app-accent/5'}`}
                 >
                   <BarChart3 size={20} className="shrink-0" aria-hidden="true" />
                   <span className="md:hidden lg:block text-xs font-bold uppercase tracking-widest text-start">{t.analytics}</span>
@@ -2774,7 +2774,7 @@ function AppContent() {
                   }}
                   aria-label={t.settingsTitle}
                   aria-current={currentView === 'settings' ? 'page' : undefined}
-                  className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent ${currentView === 'settings' ? 'bg-app-accent text-app-bg shadow-lg shadow-app-accent/20' : 'opacity-40 hover:opacity-100 hover:bg-app-accent/5'}`}
+                  className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent ${currentView === 'settings' ? 'bg-app-accent-strong text-app-bg shadow-lg shadow-app-accent/20' : 'opacity-40 hover:opacity-100 hover:bg-app-accent/5'}`}
                 >
                   <Settings size={20} className="shrink-0" aria-hidden="true" />
                   <span className="md:hidden lg:block text-xs font-bold uppercase tracking-widest text-start">{t.settingsTitle}</span>
