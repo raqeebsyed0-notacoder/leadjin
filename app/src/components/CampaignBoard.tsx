@@ -138,7 +138,7 @@ export const CampaignBoard: React.FC<CampaignBoardProps> = ({ authToken }) => {
         type="button"
         onClick={toggle}
         aria-label={i18n.t('boardOpenLabel')}
-        className="fixed bottom-4 left-4 z-40 inline-flex items-center gap-2 rounded-full border border-app-border/60 glass px-4 py-2.5 text-xs font-semibold text-app-text shadow-lg transition-all hover:border-app-accent/50"
+        className="fixed bottom-4 start-4 z-40 inline-flex items-center gap-2 rounded-full border border-app-border/60 glass px-4 py-2.5 text-xs font-semibold text-app-text shadow-lg transition-all hover:border-app-accent/50"
       >
         <Target size={15} className="text-app-accent" />
         <span>{i18n.t('boardTitle')}</span>
@@ -153,9 +153,8 @@ export const CampaignBoard: React.FC<CampaignBoardProps> = ({ authToken }) => {
 
   return (
     <section
-      dir="ltr"
       aria-label={i18n.t('boardTitle')}
-      className="fixed inset-3 z-50 flex flex-col overflow-hidden rounded-2xl border border-app-border/80 bg-[#0f0f14] shadow-2xl md:inset-6"
+      className="fixed inset-3 z-50 flex flex-col overflow-hidden rounded-2xl border border-app-border/80 bg-[var(--surface-overlay)] text-[var(--text-primary)] shadow-2xl md:inset-6"
     >
       <header className="flex flex-shrink-0 items-center justify-between gap-3 border-b border-app-border/40 px-4 py-3">
         <div className="flex min-w-0 items-center gap-3">
@@ -204,7 +203,7 @@ export const CampaignBoard: React.FC<CampaignBoardProps> = ({ authToken }) => {
         <div
           className="pointer-events-none absolute inset-0 opacity-[0.18]"
           style={{
-            backgroundImage: 'radial-gradient(circle, #fff 1px, transparent 1px)',
+            backgroundImage: 'radial-gradient(circle, var(--border-strong) 1px, transparent 1px)',
             backgroundSize: '24px 24px',
           }}
         />

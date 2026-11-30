@@ -107,47 +107,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterApp }) => {
       {/* Footer */}
       <Footer t={t} />
       
-      {/* CSS Variables for theming */}
-      <style>{`
-        :root {
-          --app-bg: #ffffff;
-          --app-text: #3182ce;
-          --app-accent: #3182ce;
-          --app-surface: rgba(255, 255, 255, 0.6);
-          --app-border: rgba(49, 130, 206, 0.2);
-          --rgb-text: 49, 130, 206;
-          --rgb-bg: 255, 255, 255;
-        }
-        
-        :root.dark,
-        [data-theme="dark"] {
-          --app-bg: #050508;
-          --app-text: #ffffff;
-          --app-accent: #3182ce;
-          --app-surface: rgba(255, 255, 255, 0.04);
-          --app-border: rgba(255, 255, 255, 0.08);
-          --rgb-text: 255, 255, 255;
-          --rgb-bg: 5, 5, 8;
-        }
-        
-        .glass {
-          background: var(--app-surface);
-          backdrop-filter: blur(24px);
-          -webkit-backdrop-filter: blur(24px);
-        }
-        
-        .pill {
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-          padding: 5px 12px;
-          border-radius: 100px;
-          border: 1px solid var(--app-border);
-          background: var(--app-surface);
-          backdrop-filter: blur(12px);
-          color: var(--app-text);
-        }
-      `}</style>
-    </div>
+          </div>
   );
 };

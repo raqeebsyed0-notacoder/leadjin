@@ -245,10 +245,16 @@ export const AutopilotHome: React.FC<AutopilotHomeProps> = ({
           </div>
           <div className="flex flex-col">
             <p className="font-medium">
-              {jinStatus.connected ? t('autopilot.connected') : t('autopilot.disconnected')}
+              {jinStatus.connected
+                ? t('autopilot.connected')
+                : (jinStatus.provider || jinStatus.model
+                    ? t('autopilot.disconnected')
+                    : 'Jin — status unavailable')}
             </p>
-            <p className="text-xs opacity-50">
-              {t('autopilot.jinProvider')}: {jinStatus.provider} / {t('autopilot.jinModel')}: {jinStatus.model}
+            <p className="text-xs opacity-50" title={jinStatus.provider || jinStatus.model ? undefined : 'The runtime did not report a provider or model for this session.'}>
+              {jinStatus.provider && jinStatus.model
+                ? `${t('autopilot.jinProvider')}: ${jinStatus.provider} / ${t('autopilot.jinModel')}: ${jinStatus.model}`
+                : '—'}
             </p>
           </div>
         </div>

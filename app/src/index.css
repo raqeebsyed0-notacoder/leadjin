@@ -69,6 +69,10 @@
   --border-default: #D5D9E2;
   --border-strong: #8A93A3;
 
+  /* rgb triplets for gradient/grid overlays that need rgba() with alpha */
+  --rgb-text: 20, 22, 26;
+  --rgb-bg: 251, 251, 253;
+
   /* states */
   --state-success-fg: #116B45; --state-success-bg: #E7F6EE; --state-success-border: #2E7D5B;
   --state-warning-fg: #8A5A00; --state-warning-bg: #FFF4DE; --state-warning-border: #8A5A00;
@@ -131,6 +135,9 @@
   --border-subtle: #232733;
   --border-default: #2E3440;
   --border-strong: #5E6878;
+
+  --rgb-text: 236, 239, 244;
+  --rgb-bg: 18, 20, 26;
 
   --state-success-fg: #48C78E; --state-success-bg: #12301F; --state-success-border: #3E9E74;
   --state-warning-fg: #F0B429; --state-warning-bg: #33280C; --state-warning-border: #B08A2E;
@@ -575,3 +582,62 @@
 .text-secondary { color: var(--text-secondary); }
 .text-tertiary { color: var(--text-tertiary); }
 .border-hairline { border-color: var(--border-subtle); }
+
+/* Landing pill — was duplicated inside LandingPage's injected <style> (D-12). */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 100px;
+  border: 1px solid var(--border-default);
+  background: var(--surface-raised);
+  backdrop-filter: blur(12px);
+  color: var(--text-primary);
+}
+
+/* ---------------------------------------------------------------------------
+   Semantic bridge for legacy Tailwind palette utilities.
+   App.tsx and a handful of components still use palette classes (bg-emerald-500,
+   text-red-400, ...). Rather than leave them theme-blind, each palette utility
+   that the product actually uses is mapped onto a semantic token, so the same
+   class renders correctly in BOTH themes. Removing the class names themselves is
+   tracked in audit/PROGRESS.md (residual count from audit/checks/check-tokens.mjs).
+--------------------------------------------------------------------------- */
+:root {
+  --palette-success: var(--state-success-fg);
+  --palette-success-bg: var(--state-success-bg);
+  --palette-danger: var(--state-danger-fg);
+  --palette-danger-bg: var(--state-danger-bg);
+  --palette-warning: var(--state-warning-fg);
+  --palette-warning-bg: var(--state-warning-bg);
+  --palette-info: var(--state-info-fg);
+  --palette-info-bg: var(--state-info-bg);
+  --palette-neutral: var(--text-secondary);
+  --palette-neutral-bg: var(--surface-sunken);
+}
+
+.text-emerald-400, .text-emerald-500, .text-emerald-600, .text-green-400, .text-green-500 { color: var(--palette-success); }
+.text-red-400, .text-red-500, .text-red-600, .text-orange-500, .text-rose-500 { color: var(--palette-danger); }
+.text-amber-400, .text-amber-500, .text-amber-600, .text-yellow-400, .text-yellow-500 { color: var(--palette-warning); }
+.text-blue-400, .text-blue-500, .text-blue-600, .text-sky-400, .text-sky-500 { color: var(--palette-info); }
+.text-gray-400, .text-gray-500, .text-zinc-400, .text-zinc-500, .text-slate-400, .text-slate-500 { color: var(--palette-neutral); }
+
+.bg-emerald-500, .bg-emerald-600, .bg-green-500 { background-color: var(--palette-success); }
+.bg-red-500, .bg-red-600, .bg-rose-500 { background-color: var(--palette-danger); }
+.bg-amber-500, .bg-yellow-500 { background-color: var(--palette-warning); }
+.bg-blue-500, .bg-blue-600, .bg-sky-500 { background-color: var(--palette-info); }
+.bg-emerald-500\/10, .bg-emerald-500\/20 { background-color: color-mix(in oklab, var(--palette-success) 16%, transparent); }
+.bg-red-500\/10, .bg-red-500\/20, .bg-red-500\/90 { background-color: color-mix(in oklab, var(--palette-danger) 16%, transparent); }
+.bg-amber-500\/10, .bg-amber-500\/20 { background-color: color-mix(in oklab, var(--palette-warning) 16%, transparent); }
+.bg-blue-500\/10, .bg-blue-500\/20 { background-color: color-mix(in oklab, var(--palette-info) 16%, transparent); }
+.bg-emerald-50, .bg-green-50 { background-color: var(--palette-success-bg); }
+.bg-red-50 { background-color: var(--palette-danger-bg); }
+.bg-amber-50, .bg-yellow-50 { background-color: var(--palette-warning-bg); }
+.bg-blue-50, .bg-sky-50 { background-color: var(--palette-info-bg); }
+.bg-zinc-900, .bg-zinc-800, .bg-slate-900 { background-color: var(--surface-raised); }
+.border-emerald-500, .border-green-500 { border-color: var(--state-success-border); }
+.border-red-500, .border-red-900 { border-color: var(--state-danger-border); }
+.border-amber-500, .border-yellow-500 { border-color: var(--state-warning-border); }
+.border-blue-500 { border-color: var(--state-info-border); }
+.border-zinc-700, .border-zinc-800 { border-color: var(--border-default); }
