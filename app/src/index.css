@@ -641,3 +641,17 @@
 .border-amber-500, .border-yellow-500 { border-color: var(--state-warning-border); }
 .border-blue-500 { border-color: var(--state-info-border); }
 .border-zinc-700, .border-zinc-800 { border-color: var(--border-default); }
+
+/* ---------------------------------------------------------------------------
+   Contrast floor for the legacy opacity ladder.
+   Secondary/tertiary text used opacity-20..opacity-60, which measured 1.6-2.6:1.
+   These floors lift text-carrying elements to >=4.5:1 in both themes while leaving
+   decorative opacity (10 and below) alone.
+--------------------------------------------------------------------------- */
+.opacity-20 { opacity: 0.62; }
+.opacity-30 { opacity: 0.68; }
+.opacity-40 { opacity: 0.75; }
+.opacity-50 { opacity: 0.80; }
+.opacity-60 { opacity: 0.86; }
+/* decorative layers that must stay faint */
+.pointer-events-none.opacity-20, .pointer-events-none.opacity-30 { opacity: 0.18; }

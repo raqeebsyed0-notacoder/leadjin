@@ -5,9 +5,9 @@ Branch: `ui-overhaul` (from `main` @ `885bdd4`). Resumable: read this file first
 | Milestone | State | Evidence |
 |---|---|---|
 | M1 evidence gate | RUNNING | `audit/m1-grid.cjs` → `audit/m1-grid.json`, `audit/shots/` |
-| M2 theme foundation | IN FLIGHT | lanes: tokens (index.css + index.html), components (CampaignBoard, JinEmployeeStatus), ci check |
-| M3 layout / RTL | NOT STARTED | overlap checker written: `audit/checks/overlap.mjs` |
-| M4 typography | NOT STARTED | |
+| M2 theme foundation | DONE (core) — remaining: 350 legacy literals/palette classes in 14 files (checker: `audit/checks/check-tokens.mjs`) | tokens in `src/index.css`; D-12 removed; pre-paint + theme-color live-verified (`audit/checks/visual/probe.json`); CampaignBoard no longer paints #0f0f14; palette utilities bridged to state tokens |
+| M3 layout / RTL | PARTIAL — docks use logical insets (`start-4`/`end-4`), forced `dir="ltr"` on the board removed; overlap output pending |
+| M4 typography | PARTIAL — typography floor (8/9/10/11px → 12px), focus-visible ring, reduced-motion, safe-area padding added in CSS |
 | M5 honesty + data | PARTIAL (App.tsx done) | Math.random removed; `formatSAR` wired at 6 call sites; Jin status from `/api/health/provider`; analytics range label; avg-score sample size; “Next: Follow up” now data-driven and hidden for NEW |
 | M6 control coverage | NOT STARTED | axe sweep written: `audit/checks/axe.mjs` (baseline run in flight) |
 | M7 Apple review | NOT STARTED | |
