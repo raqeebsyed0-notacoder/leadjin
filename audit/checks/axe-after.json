@@ -1,5 +1,5 @@
 {
- "at": "2026-11-30T17:18:17.152Z",
+ "at": "2026-11-30T17:29:59.056Z",
  "base": "http://127.0.0.1:3463",
  "rows": [
   {
@@ -223,7 +223,7 @@
      "help": "Scrollable region must have keyboard access",
      "sample": [
       ".gap-8",
-      ".bg-app-accent\\/\\[0\\.02\\]"
+      ".snap-x"
      ]
     }
    ]

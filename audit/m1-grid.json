@@ -1,5 +1,5 @@
 {
- "at": "2026-11-30T17:07:32.045Z",
+ "at": "2026-11-30T17:37:42.032Z",
  "widths": [
   375,
   390,
@@ -47,7 +47,7 @@
    "width": 375,
    "dir": "ltr",
    "vp": "audit/shots/pipeline_light_375_ltr.png",
-   "vpSha": "bc892db3f49484d78949b51ce176d49741815c54997dafcf0ff25bdbe059bbb7",
+   "vpSha": "b68eefe4da055dcfc5607d0c0bd0cd77cb4dcf3fdd07abdeac46bd283e19b754",
    "overflow": 0,
    "nav": "Pipeline"
   },
@@ -57,7 +57,7 @@
    "width": 375,
    "dir": "ltr",
    "vp": "audit/shots/analytics_light_375_ltr.png",
-   "vpSha": "c08ac5def6e5fc931de76a58f3dd886f829d6101844ddc7d4a7dd66ab928fb92",
+   "vpSha": "a9fc27c4f912ea9208f12827bdf348833adedd80e4b10f14efc95af530badcc0",
    "overflow": 0,
    "nav": "Analytics"
   },
@@ -77,7 +77,7 @@
    "width": 375,
    "dir": "ltr",
    "vp": "audit/shots/campaign_light_375_ltr.png",
-   "vpSha": "c179da614e2c868c30f1605256f818e11d40c17ce1766d04b615288b3ccdc2c0",
+   "vpSha": "44f3a752b622bcc1d80d76189a1036244e6c51994e60698da4fdafc2da393530",
    "overflow": 0,
    "modalBox": {
     "x": 12,
@@ -94,7 +94,7 @@
    "width": 375,
    "dir": "ltr",
    "vp": "audit/shots/drawer_light_375_ltr.png",
-   "vpSha": "a165fd5c4ccd8baad67a7213ee8a875c773d1dd636ba7840c2497481f9bc61c0",
+   "vpSha": "3694fdd62caf92ca4c46ca2ba5847803faab175ee7489e423ab1568508e1640e",
    "overflow": 0,
    "nav": "dialog"
   },
@@ -124,7 +124,7 @@
    "width": 390,
    "dir": "ltr",
    "vp": "audit/shots/harvest_light_390_ltr.png",
-   "vpSha": "278b929f9cfe0cb4e66f898d365036b38afdb1b2c5d974a957f57ca12025bb7a",
+   "vpSha": "c64c3c6e3f449c32fd4b7ffe9a0c5d1467b9778143a61be224ed98ba972ced3f",
    "overflow": 0,
    "nav": "Harvest"
   },
@@ -134,7 +134,7 @@
    "width": 390,
    "dir": "ltr",
    "vp": "audit/shots/pipeline_light_390_ltr.png",
-   "vpSha": "e089ae77e60a96ae6b2b83cf44be907e597b40cbf444fca6e76cd2255dbc6d6b",
+   "vpSha": "ea6dbb613bebfb0ba33f1f41827db9f2ced36bf1483fd071a9021e3f61b9830e",
    "overflow": 0,
    "nav": "Pipeline"
   },
@@ -144,7 +144,7 @@
    "width": 390,
    "dir": "ltr",
    "vp": "audit/shots/analytics_light_390_ltr.png",
-   "vpSha": "3e8847093435772830b579c09d3b1f3e0970d300024f1aae9cb8bffa5ac31d4c",
+   "vpSha": "b44f8832366673d8592734b7d32f2b3beb3541ae15d44b53e551d6a91a8e4c77",
    "overflow": 0,
    "nav": "Analytics"
   },
@@ -164,7 +164,7 @@
    "width": 390,
    "dir": "ltr",
    "vp": "audit/shots/campaign_light_390_ltr.png",
-   "vpSha": "27362f5a037313ec310e55658e17aba00c2502f10a126cbe2d21dcc6cc4d5dbc",
+   "vpSha": "01a1cea12e0edfe0db9be4d7f275e06ed9aaa35283aacccfe30f846834c752b5",
    "overflow": 0,
    "modalBox": {
     "x": 12,
@@ -181,7 +181,7 @@
    "width": 390,
    "dir": "ltr",
    "vp": "audit/shots/drawer_light_390_ltr.png",
-   "vpSha": "7b50aba0c9b28b1dfc2ff03ced9506ed2d885f51509c5adf83e03f8968750125",
+   "vpSha": "2b9c0be842637ed7b214d72c84331358a4eebedc1fb2819e8887a9caf6eb525d",
    "overflow": 0,
    "nav": "dialog"
   },
@@ -191,7 +191,7 @@
    "width": 768,
    "dir": "ltr",
    "vp": "audit/shots/autopilot_light_768_ltr.png",
-   "vpSha": "1df8e13ddcd3353cbe6fab9b7abdeee84a116735237f3dce5a0993eb8d26a28e",
+   "vpSha": "58b73b8b6d8e0c887043c4467d5b71e8eeccad1d67e8a9356edb13e0fca8c635",
    "overflow": 0,
    "nav": "home"
   },
@@ -201,7 +201,7 @@
    "width": 768,
    "dir": "ltr",
    "vp": "audit/shots/advanced_light_768_ltr.png",
-   "vpSha": "ee11f8f526594fed37958fb7f702dc141e26487eba1531d594812549665ebc3b",
+   "vpSha": "9c55e0c2071f0682424de06ec2f391b52de2bfe0d72e3d4027b1faffa9571a4c",
    "overflow": 0,
    "nav": "Advanced"
   },
@@ -211,7 +211,7 @@
    "width": 768,
    "dir": "ltr",
    "vp": "audit/shots/harvest_light_768_ltr.png",
-   "vpSha": "fa994e085901dc7105452a03df8dc29fecbc6d82f1ed3cbece7c01825fbdd356",
+   "vpSha": "86a2f0eb6a9f466e743b56b8b59c749fce94760df9b93e33b246fc35d4a11235",
    "overflow": 0,
    "nav": "Harvest"
   },
@@ -221,7 +221,7 @@
    "width": 768,
    "dir": "ltr",
    "vp": "audit/shots/pipeline_light_768_ltr.png",
-   "vpSha": "94afd93b062f5c9b8a3f988c70f53462fca36f976ec3f2f556a6e02e16d29bb3",
+   "vpSha": "9918409db143e443a28fdf1b6597ff0a1131147a3e0bc6e183ff1ce5abfbd760",
    "overflow": 0,
    "nav": "Pipeline"
   },
@@ -231,7 +231,7 @@
    "width": 768,
    "dir": "ltr",
    "vp": "audit/shots/analytics_light_768_ltr.png",
-   "vpSha": "74747b1ba549107d6ad80eb63c7e8b0e39c283cc34654d20680a50d67b0523cf",
+   "vpSha": "4c7d2ec98297cb6d6475256e7c2e6bc8a7b9153e60ddedbd36bd18721612f5ff",
    "overflow": 0,
    "nav": "Analytics"
   },
@@ -241,7 +241,7 @@
    "width": 768,
    "dir": "ltr",
    "vp": "audit/shots/settings_light_768_ltr.png",
-   "vpSha": "ce2fa0c2839b8af3487ad6c766b0335a2f67b2032c786bdf1221614e4105d407",
+   "vpSha": "57eab1d0a27e82b018d0c245f6e02bcca9080e7d90bffd3011f957aee9713629",
    "overflow": 0,
    "nav": "Application Settings"
   },
@@ -251,7 +251,7 @@
    "width": 768,
    "dir": "ltr",
    "vp": "audit/shots/campaign_light_768_ltr.png",
-   "vpSha": "56a031123564ac6ecfe77115fb6077fa7c4e4dd2574f89bdcc65ce4645ab58ff",
+   "vpSha": "c7c532a5697f28a3ce90a3b644b6d0c4d59be8875cb67a9e3ed5f905009cea34",
    "overflow": 0,
    "modalBox": {
     "x": 24,
@@ -268,7 +268,7 @@
    "width": 820,
    "dir": "ltr",
    "vp": "audit/shots/autopilot_light_820_ltr.png",
-   "vpSha": "f4ef3587dbde95075eb5546253e6019fe3764c0622ca0f8d4a06bb3b1e336e69",
+   "vpSha": "7757ee3add31b831bd63e0a073d6a24644b73595bb1aed2df73e573b835b4e91",
    "overflow": 0,
    "nav": "home"
   },
@@ -278,7 +278,7 @@
    "width": 820,
    "dir": "ltr",
    "vp": "audit/shots/advanced_light_820_ltr.png",
-   "vpSha": "553f26de197be23b04f37158bcba96d7a9d5f845218e4cb967cc3f5b948f167b",
+   "vpSha": "bfa726ecf0cd6c55e3e37181d2bc53c97bf9cf53e275a9f8fc08a23910efdee0",
    "overflow": 0,
    "nav": "Advanced"
   },
@@ -288,7 +288,7 @@
    "width": 820,
    "dir": "ltr",
    "vp": "audit/shots/harvest_light_820_ltr.png",
-   "vpSha": "cb2d6a774014ba7f6d0beb9eefa626371b986baa85facd7f5a823f62bfecda4e",
+   "vpSha": "c2f9a039701e18fe182b4e1bdb09c60aa862991104027b7334f7f9199d526dd6",
    "overflow": 0,
    "nav": "Harvest"
   },
@@ -298,7 +298,7 @@
    "width": 820,
    "dir": "ltr",
    "vp": "audit/shots/pipeline_light_820_ltr.png",
-   "vpSha": "632b11dec0eda5bf6b04cd01939dda44c5e8d4d77888363e3bfb76ef80b1a39c",
+   "vpSha": "44d40069fb649e43fd44a12f1ab2e28ea11e674f206365db70c62f71fc94639b",
    "overflow": 0,
    "nav": "Pipeline"
   },
@@ -308,7 +308,7 @@
    "width": 820,
    "dir": "ltr",
    "vp": "audit/shots/analytics_light_820_ltr.png",
-   "vpSha": "62f0801bfcc1930dca42e5cb70710e8fe24553515e6ca815f6b226ae578e2227",
+   "vpSha": "e070af3e0a75c87d9a03c698b400051c42f609cc219ebc2150644f5b5da0a953",
    "overflow": 0,
    "nav": "Analytics"
   },
@@ -318,7 +318,7 @@
    "width": 820,
    "dir": "ltr",
    "vp": "audit/shots/settings_light_820_ltr.png",
-   "vpSha": "5c1bf8301e8d72ab2bff4876c6c5c61fd61a3dec9be316fe5a6829afc19d50a3",
+   "vpSha": "bd2b052bb5c275fef06b8099f9594031ed01dc87f1ddaad3713d4cc03eeeff87",
    "overflow": 0,
    "nav": "Application Settings"
   },
@@ -328,7 +328,7 @@
    "width": 820,
    "dir": "ltr",
    "vp": "audit/shots/campaign_light_820_ltr.png",
-   "vpSha": "0e360cff1c8a06a0fc518bdfe929183ff1918cf4fcf93ae5c46bd4b9edae817b",
+   "vpSha": "8d45e23fce32e3eb21fa888069fbb602478062713d3a154435e67853ae38272b",
    "overflow": 0,
    "modalBox": {
     "x": 24,
@@ -345,7 +345,7 @@
    "width": 980,
    "dir": "ltr",
    "vp": "audit/shots/autopilot_light_980_ltr.png",
-   "vpSha": "0429e966daccd200b34b2646cc4a854d4b7ef347205149d6f5540e02b6576c69",
+   "vpSha": "7a992dcbadadf32a33ce8242d83387c50ac3ba73a557f25a7cde02710a96c7cd",
    "overflow": 0,
    "nav": "home"
   },
@@ -355,7 +355,7 @@
    "width": 980,
    "dir": "ltr",
    "vp": "audit/shots/advanced_light_980_ltr.png",
-   "vpSha": "99215cca80b350851568e2e408ffb7143cc665198f34e53cded14f61e2753fd7",
+   "vpSha": "4b8944f0cb505fd2013954ad8fd342d474839183ddcdbf87ca6890d67042e1f3",
    "overflow": 0,
    "nav": "Advanced"
   },
@@ -365,7 +365,7 @@
    "width": 980,
    "dir": "ltr",
    "vp": "audit/shots/harvest_light_980_ltr.png",
-   "vpSha": "5447eef32e694e465caa72aacc23efabc70ed4fdb915ea761dd4a8147fda8e1e",
+   "vpSha": "cc6b30c1edf64414f244a5d994e6e76d7c4b3a32db6b9898baeb2d1719fb9118",
    "overflow": 0,
    "nav": "Harvest"
   },
@@ -375,7 +375,7 @@
    "width": 980,
    "dir": "ltr",
    "vp": "audit/shots/pipeline_light_980_ltr.png",
-   "vpSha": "8b2d5484b46771b62d5c2af05ec2dea9c1fd8b7d804aca0d0a19f94e948c7cb0",
+   "vpSha": "120c0b0f70ddc2794f625bb2884d59a329e1fe543c5c890340eba6ac93c71586",
    "overflow": 0,
    "nav": "Pipeline"
   },
@@ -385,7 +385,7 @@
    "width": 980,
    "dir": "ltr",
    "vp": "audit/shots/analytics_light_980_ltr.png",
-   "vpSha": "1b5e6fbfdd45a6211089cb92aa3086f62f00d89c87e7afaec279da8f04be48e9",
+   "vpSha": "c36c2dc66ad020dc96ad3e6f3f0b96ad678627ea66d82d858a92f873fa2b311c",
    "overflow": 0,
    "nav": "Analytics"
   },
@@ -395,7 +395,7 @@
    "width": 980,
    "dir": "ltr",
    "vp": "audit/shots/settings_light_980_ltr.png",
-   "vpSha": "d8e0b9e6166d15f03a44f208f315e8774a5875a16323e30660bfd8a7a7c09bb6",
+   "vpSha": "315bd2dbc9dc1df537a86fd7b531b0e157bd73f1fde059ef571d8692f0dadef5",
    "overflow": 0,
    "nav": "Application Settings"
   },
@@ -405,7 +405,7 @@
    "width": 980,
    "dir": "ltr",
    "vp": "audit/shots/campaign_light_980_ltr.png",
-   "vpSha": "5e63b7fb5730bc55ed0c0f2cfd5539f4c3a81dde41b96a8d0ab3fdbaf9869361",
+   "vpSha": "3d97bbd9c0183c78b34fc0caa0745d6ddde1923e686ed14c1d4f6185ca50bf54",
    "overflow": 0,
    "modalBox": {
     "x": 24,
@@ -422,7 +422,7 @@
    "width": 1024,
    "dir": "ltr",
    "vp": "audit/shots/autopilot_light_1024_ltr.png",
-   "vpSha": "fa0c5b9e738c29070771d7d586d7a60baf122ce6d17f236a0d413772f74729f0",
+   "vpSha": "2dbcfbedb7aee99e1a6813d8c2628fabe4648243f84d909771f895a3e9c1f4b3",
    "overflow": 0,
    "nav": "home"
   },
@@ -432,7 +432,7 @@
    "width": 1024,
    "dir": "ltr",
    "vp": "audit/shots/advanced_light_1024_ltr.png",
-   "vpSha": "bc66e8c8255d1200022e48194cc25bf8f66828f209366232c69e3e4a883b5744",
+   "vpSha": "93bdcce48892c3eadae64d0af669c2687efe0e7bf095cac5d5a90a7fc21c0cc6",
    "overflow": 0,
    "nav": "Advanced"
   },
@@ -442,7 +442,7 @@
    "width": 1024,
    "dir": "ltr",
    "vp": "audit/shots/harvest_light_1024_ltr.png",
-   "vpSha": "0159738121e4b58f574afa4f6d3f55e04d2961feea5381d6783735d0ae7eea0a",
+   "vpSha": "c65f6260d5e391861bbdc41b68defbbca0a5474f6519c3ff1b1e8bf79d9ca548",
    "overflow": 0,
    "nav": "Harvest"
   },
@@ -452,7 +452,7 @@
    "width": 1024,
    "dir": "ltr",
    "vp": "audit/shots/pipeline_light_1024_ltr.png",
-   "vpSha": "ce5f86c9f1a197c038c98de7f9b152ea3da68f7bdf0a1fb2bfc1b588cd6fed27",
+   "vpSha": "1bb16bc3bba8819d9c958aa334b2cdb557f411e7c7ac0195fcee794f4b3d18f0",
    "overflow": 0,
    "nav": "Pipeline"
   },
@@ -462,7 +462,7 @@
    "width": 1024,
    "dir": "ltr",
    "vp": "audit/shots/analytics_light_1024_ltr.png",
-   "vpSha": "f9fe6b5c03ef8a80429e637294bf94c70c0952e5084858d0d864377688a8f7ea",
+   "vpSha": "a914231b9ef620fa28139c61d74d882d5b3f0c5fd0f41c3843934b85786b4a67",
    "overflow": 0,
    "nav": "Analytics"
   },
@@ -472,7 +472,7 @@
    "width": 1024,
    "dir": "ltr",
    "vp": "audit/shots/settings_light_1024_ltr.png",
-   "vpSha": "d425a71f8dd181584b490e31a1f42fcfb3e93b44b77eafaa7480665ff50f04fd",
+   "vpSha": "9f9ddf76c049dcedf33b3c3f0223d497acd74a12a8efe8af571ff6094f30021e",
    "overflow": 0,
    "nav": "Application Settings"
   },
@@ -482,7 +482,7 @@
    "width": 1024,
    "dir": "ltr",
    "vp": "audit/shots/campaign_light_1024_ltr.png",
-   "vpSha": "77739242f46438c397355969b650ec3a9fe47a991beb0062a93c81fb0dbf0b8e",
+   "vpSha": "e9d788c158063684310097e5e54ef190a3f7fd2a72a88bef262a02b4a634437f",
    "overflow": 0,
    "modalBox": {
     "x": 24,
@@ -499,7 +499,7 @@
    "width": 1280,
    "dir": "ltr",
    "vp": "audit/shots/autopilot_light_1280_ltr.png",
-   "vpSha": "1856f73462fe3254527117f6fc4a678f5a06fe0ff4eac7e33e5e4adebbadddcd",
+   "vpSha": "dbc74c8439e77fe6b364a3492ce5119f89811845feaed52f085d090a1b4da530",
    "overflow": 0,
    "nav": "home"
   },
@@ -509,7 +509,7 @@
    "width": 1280,
    "dir": "ltr",
    "vp": "audit/shots/advanced_light_1280_ltr.png",
-   "vpSha": "22da7920f0b48bcf72e8390ec9e7374b77280ffa17a0a43cdc7eedff800530c6",
+   "vpSha": "bd3a7ab5380c3277fa2504b96a5e4fb1c1a96aceeb35289de4fa3421ca7c07f7",
    "overflow": 0,
    "nav": "Advanced"
   },
@@ -519,7 +519,7 @@
    "width": 1280,
    "dir": "ltr",
    "vp": "audit/shots/harvest_light_1280_ltr.png",
-   "vpSha": "8513c3e3305a811061e01baf9bdbcd42e978f1e3729b6ba0b7f3bc91aef9b981",
+   "vpSha": "58cf464fd6fe429114480fc01a2d09db45a850c3c544bc47773ce31ddfc73d78",
    "overflow": 0,
    "nav": "Harvest"
   },
@@ -529,7 +529,7 @@
    "width": 1280,
    "dir": "ltr",
    "vp": "audit/shots/pipeline_light_1280_ltr.png",
-   "vpSha": "6ebc77abece6d4d7ce8ff1ef0e3b5e2f34e7e9436db5349147dd8e336ecfa8a5",
+   "vpSha": "a50800a1d60cc3fbbbe341f3a84599a43b045648bb974a7bf4ffbc0100237270",
    "overflow": 0,
    "nav": "Pipeline"
   },
@@ -539,7 +539,7 @@
    "width": 1280,
    "dir": "ltr",
    "vp": "audit/shots/analytics_light_1280_ltr.png",
-   "vpSha": "63537178b13cce9be80b070cca72823b7a59f87b88574add5c96450c05eb11f6",
+   "vpSha": "4430dca9558dc36633939db23005873ece0fdf986db09b0e2eb1258e7904f2d0",
    "overflow": 0,
    "nav": "Analytics"
   },
@@ -549,7 +549,7 @@
    "width": 1280,
    "dir": "ltr",
    "vp": "audit/shots/settings_light_1280_ltr.png",
-   "vpSha": "0ad5cb66f8c1e055d20a368432ff09020982576b0964dc1d78c54f1e4c223447",
+   "vpSha": "cc207e2a4c6dec1caf3720348303baa606c884131dde87578ab5d86707469e63",
    "overflow": 0,
    "nav": "Application Settings"
   },
@@ -559,7 +559,7 @@
    "width": 1280,
    "dir": "ltr",
    "vp": "audit/shots/campaign_light_1280_ltr.png",
-   "vpSha": "ea3c0d10857e575f86a8f45fe0529c65eb10c06689e282bbe4eddc4c38c9d9ed",
+   "vpSha": "bdf6d5d196a55fb03832a209f09a6474dd9d8235944ed93f4dfa95495602ca92",
    "overflow": 0,
    "modalBox": {
     "x": 24,
@@ -576,7 +576,7 @@
    "width": 1920,
    "dir": "ltr",
    "vp": "audit/shots/autopilot_light_1920_ltr.png",
-   "vpSha": "6d8739256d6c2121cf9c9e1e787b77ceaad116a543ab81bcdda1c4938a05974e",
+   "vpSha": "49164b9c2c357a2e5e631091d4f7431e34b0194b19cdd9adfce8e8240e177177",
    "overflow": 0,
    "nav": "home"
   },
@@ -586,7 +586,7 @@
    "width": 1920,
    "dir": "ltr",
    "vp": "audit/shots/advanced_light_1920_ltr.png",
-   "vpSha": "dbe52c68245e864fdf01b2a4204039a2189f98aaf4a0e76c2957c3272864a2a7",
+   "vpSha": "5097ee6f56e11c6c7de730054c99ff2d666507ca69bb65a74b99186afa612764",
    "overflow": 0,
    "nav": "Advanced"
   },
@@ -596,7 +596,7 @@
    "width": 1920,
    "dir": "ltr",
    "vp": "audit/shots/harvest_light_1920_ltr.png",
-   "vpSha": "7cf471e4290bbd82ae666fdb1252d6f3c9e81e20c42c3084f283f84aa4dc27d4",
+   "vpSha": "0cc3d6a7687c0fb7ad1e71fb23638a85324663a73e2fe65e40159a7b4756242e",
    "overflow": 0,
    "nav": "Harvest"
   },
@@ -606,7 +606,7 @@
    "width": 1920,
    "dir": "ltr",
    "vp": "audit/shots/pipeline_light_1920_ltr.png",
-   "vpSha": "5f95512efb368f265d869e4e9e6ed426bbb19dd20671c1d38497710307bcd96e",
+   "vpSha": "c2858ce477cd5199e104c682c34f4feb53cd52aa7dc225d1406ecbb96415ecfa",
    "overflow": 0,
    "nav": "Pipeline"
   },
@@ -616,7 +616,7 @@
    "width": 1920,
    "dir": "ltr",
    "vp": "audit/shots/analytics_light_1920_ltr.png",
-   "vpSha": "b8029f95178d2f8a0205fd46421988f8391d59963f73b09c2df3d2b3a5480c8f",
+   "vpSha": "a302b9f7e5a54286b3b2c630bd7ade5f27af5981660ecb163b971edcb41cf575",
    "overflow": 0,
    "nav": "Analytics"
   },
@@ -626,7 +626,7 @@
    "width": 1920,
    "dir": "ltr",
    "vp": "audit/shots/settings_light_1920_ltr.png",
-   "vpSha": "7fe81cd5a07088e1399f3b1c842e43f487afc352ce550e7bf4eebe4350267cba",
+   "vpSha": "19a83b846e52e4677dda7ad0b27029d28e2b4ef4e4c870d6deca1ec68e896d86",
    "overflow": 0,
    "nav": "Application Settings"
   },
@@ -636,7 +636,7 @@
    "width": 1920,
    "dir": "ltr",
    "vp": "audit/shots/campaign_light_1920_ltr.png",
-   "vpSha": "29c6087f20cdbd73ae54c82faf543c0b514998fe08805b4ff80fe47c7bae4c12",
+   "vpSha": "de8b71c4cfd9c4dc8818d2d2b17213d9d139160088f123cdf67f92912a0eb848",
    "overflow": 0,
    "modalBox": {
     "x": 24,
@@ -673,7 +673,7 @@
    "width": 375,
    "dir": "rtl",
    "vp": "audit/shots/pipeline_light_375_rtl.png",
-   "vpSha": "4df576957fddc56920775cc8cd7564b81a166c6f070b6942627ef6ef12a13e61",
+   "vpSha": "6727576fda912f587782988f7b1173a30bf6f9da20d4a2d97d400e2963bb6d26",
    "overflow": 0,
    "nav": "مسار المبيعات"
   },
@@ -683,7 +683,7 @@
    "width": 375,
    "dir": "rtl",
    "vp": "audit/shots/analytics_light_375_rtl.png",
-   "vpSha": "ffe39d92ecc7dd11c7e8bdf43538f68366c6e2f203a15a65ba0cde0170fcd4b7",
+   "vpSha": "7741ab700e92263c7fc7e181a3a4d7a524e4848599dc4bc75080ed233b6641ed",
    "overflow": 0,
    "nav": "التحليلات"
   },
@@ -703,7 +703,7 @@
    "width": 375,
    "dir": "rtl",
    "vp": "audit/shots/campaign_light_375_rtl.png",
-   "vpSha": "6e4f1f67776a7950b9eb4f4dd5168d84d48c884ca7a0394989dd8ca1fa8158bd",
+   "vpSha": "ec3ad4fa898001da74d314fe312f7109f0be5b3e1c1771a1c24345a3aba0787b",
    "overflow": 0,
    "modalBox": {
     "x": 12,
@@ -720,7 +720,7 @@
    "width": 375,
    "dir": "rtl",
    "vp": "audit/shots/drawer_light_375_rtl.png",
-   "vpSha": "6189ec602181500f76fc5f3d622bbcae4b37dbf04a60e06ed8ebfff4073436f1",
+   "vpSha": "369ed565bd3365812735e22db17aeb205d667b6f776c2d24eef5ebe7ece6450a",
    "overflow": 0,
    "nav": "dialog"
   },
@@ -750,7 +750,7 @@
    "width": 390,
    "dir": "rtl",
    "vp": "audit/shots/pipeline_light_390_rtl.png",
-   "vpSha": "6b1d9cd21db7b65464b5de1bdaeb068b1df69f74fa4cc3cee8b15c7885cc3f46",
+   "vpSha": "ef4ad4e4738d13cdd01ab13bd0c094525695daa029217f88e9b16fe8ff2a01e9",
    "overflow": 0,
    "nav": "مسار المبيعات"
   },
@@ -760,7 +760,7 @@
    "width": 390,
    "dir": "rtl",
    "vp": "audit/shots/analytics_light_390_rtl.png",
-   "vpSha": "d7464814ede534613eb82bfa73be96528e8115986452dd1bca46c7dd586b3076",
+   "vpSha": "4bdb02f8c8482f1589ddd287dc3eaed1f7bb788dcfb49245cc108029b1a60502",
    "overflow": 0,
    "nav": "التحليلات"
   },
@@ -780,7 +780,7 @@
    "width": 390,
    "dir": "rtl",
    "vp": "audit/shots/campaign_light_390_rtl.png",
-   "vpSha": "15aa880404d79f2b8c52da1cc58a51f1780457a4d522a73f2436e35635c4fe8c",
+   "vpSha": "e915c16217424d7a4968c4a20b2217bbfa3e0047bc2fd40327a870c4e46f342a",
    "overflow": 0,
    "modalBox": {
     "x": 12,
@@ -797,7 +797,7 @@
    "width": 390,
    "dir": "rtl",
    "vp": "audit/shots/drawer_light_390_rtl.png",
-   "vpSha": "c9c7c7fa09a94f173643a2bac4defca86e0f46c771c13418cbb8a05e7abbe6b4",
+   "vpSha": "4403191f8b302aa5a8d4f27b6ebd16780818c740bd991711ea0580cc793a1de8",
    "overflow": 0,
    "nav": "dialog"
   },
@@ -807,7 +807,7 @@
    "width": 768,
    "dir": "rtl",
    "vp": "audit/shots/autopilot_light_768_rtl.png",
-   "vpSha": "2bba19907bcc46a6f1c7859d69e9fa7254e50abbf3b076ca788d3bad42bb1320",
+   "vpSha": "8f8514c866d68fb939634c3c6891cf994f1d0ff25c1662b889fdb2ac177889c3",
    "overflow": 0,
    "nav": "home"
   },
@@ -817,7 +817,7 @@
    "width": 768,
    "dir": "rtl",
    "vp": "audit/shots/advanced_light_768_rtl.png",
-   "vpSha": "f5487278b2ba9b60021d8dba8ac3478547b45d0ecc3b3d0165b7abf6ecafe53b",
+   "vpSha": "a1af5d037928f004b74f3203b741e5c9b31a71409cc6c4bf66d7428f0b67f5ca",
    "overflow": 0,
    "nav": "متقدم"
   },
@@ -827,7 +827,7 @@
    "width": 768,
    "dir": "rtl",
    "vp": "audit/shots/pipeline_light_768_rtl.png",
-   "vpSha": "0ddb01a366cdf85d68b59f86acb5fa80b093300e6c9c740ecebbe2aa70d778fd",
+   "vpSha": "5defa9a5c6368d4cb874d56e1254d3067954493bd146ebe104525d8dbdbe0851",
    "overflow": 0,
    "nav": "مسار المبيعات"
   },
@@ -837,7 +837,7 @@
    "width": 768,
    "dir": "rtl",
    "vp": "audit/shots/analytics_light_768_rtl.png",
-   "vpSha": "f7b4c9a2686918d554d0d7b56e6af8f6392e33060d3998ca16ca1d41200f2751",
+   "vpSha": "ca940b070be43788c5de2512d160e9d709b6c477edb2f5373862826c9b7c99e4",
    "overflow": 0,
    "nav": "التحليلات"
   },
@@ -847,7 +847,7 @@
    "width": 768,
    "dir": "rtl",
    "vp": "audit/shots/settings_light_768_rtl.png",
-   "vpSha": "152217db37f5169b5811e6818da91d5fed9e3d5cb02973fb4ef3b38590c869de",
+   "vpSha": "3333dcf4be76d97248e38a6119f45037ceff22869663db16c4c0b81b342effc8",
    "overflow": 0,
    "nav": "إعدادات التطبيق"
   },
@@ -857,7 +857,7 @@
    "width": 768,
    "dir": "rtl",
    "vp": "audit/shots/campaign_light_768_rtl.png",
-   "vpSha": "bf0842b7db7e3b868140a73119ddb1641e1e6fe96255ba2a73cacdcf8e2d0cc0",
+   "vpSha": "18c2b62ed1eee008edc302be1af9f90e20eb5c5f3d5bc4a16823052712c46539",
    "overflow": 0,
    "modalBox": {
     "x": 24,
@@ -874,7 +874,7 @@
    "width": 820,
    "dir": "rtl",
    "vp": "audit/shots/autopilot_light_820_rtl.png",
-   "vpSha": "107e7c26e005b9d04dd1e1a3de25c6acf7f47899e0955fe395921a29efd32a91",
+   "vpSha": "7becf3bdf867ff77974381b7048bf55a9a600ff2478d5c42e10723a5d9bafb23",
    "overflow": 0,
    "nav": "home"
   },
@@ -884,7 +884,7 @@
    "width": 820,
    "dir": "rtl",
    "vp": "audit/shots/advanced_light_820_rtl.png",
-   "vpSha": "c8751cd9a02d2c9f4b214bbac869b460b04aa81f1f463ce5e68c20091cc4cfaf",
+   "vpSha": "c19d7e987d8034c3fba4c210dafcfbd1ded8d36fcd3302b633bcfc06c623a777",
    "overflow": 0,
    "nav": "متقدم"
   },
@@ -894,7 +894,7 @@
    "width": 820,
    "dir": "rtl",
    "vp": "audit/shots/pipeline_light_820_rtl.png",
-   "vpSha": "afc30992e8bf43c7b8ae74e502982cba8c791f47e1e9df7a1145eb39f18200dc",
+   "vpSha": "26d3f111205d25a4948f385a98fe3dfaad669f73944d392678c00864b3635d16",
    "overflow": 0,
    "nav": "مسار المبيعات"
   },
@@ -904,7 +904,7 @@
    "width": 820,
    "dir": "rtl",
    "vp": "audit/shots/analytics_light_820_rtl.png",
-   "vpSha": "b89f0b5c899e71fb6deb9bd66cf6c293ef9e0ccae40bd202e5289afc91561867",
+   "vpSha": "9b3a7da87578d6d4a974f85baed6d3e14fd4c17bb63f4390340f092e2b427e45",
    "overflow": 0,
    "nav": "التحليلات"
   },
@@ -914,7 +914,7 @@
    "width": 820,
    "dir": "rtl",
    "vp": "audit/shots/settings_light_820_rtl.png",
-   "vpSha": "95f94aa9893b2ceb8773ffe5c47422cfcd6912b223d967f87d647b39a790f3f0",
+   "vpSha": "814584f07a0f9c4dbc890697967c930abbfc7b5652a7fca2fa0454f9b82b8140",
    "overflow": 0,
    "nav": "إعدادات التطبيق"
   },
@@ -924,7 +924,7 @@
    "width": 820,
    "dir": "rtl",
    "vp": "audit/shots/campaign_light_820_rtl.png",
-   "vpSha": "a57695c3cd3748843bfecd365ab747926712d12c6b9362434968d2f4e3e79583",
+   "vpSha": "af5bef16184382e666668d401bf5bb817ae67598454d8407653147b7b3896102",
    "overflow": 0,
    "modalBox": {
     "x": 24,
@@ -941,7 +941,7 @@
    "width": 980,
    "dir": "rtl",
    "vp": "audit/shots/autopilot_light_980_rtl.png",
-   "vpSha": "96fdf46c88a9f4e68406d26bb8aa56b0324a8d92d054cb240c326c5cbcf56dd6",
+   "vpSha": "97cdd6624c39c8eb1a87a8af9933ff9224d90881ec203d5ec8f7da3539ddbb91",
    "overflow": 0,
    "nav": "home"
   },
@@ -951,7 +951,7 @@
    "width": 980,
    "dir": "rtl",
    "vp": "audit/shots/advanced_light_980_rtl.png",
-   "vpSha": "ef473073fb90341f040d4db7b986dd4556a805c76e52d7fac3819f3067d66733",
+   "vpSha": "3e3690baeb0a67f77fbe24ca3899059fbcf26a7a4084f40eb15865ded746733b",
    "overflow": 0,
    "nav": "متقدم"
   },
@@ -961,7 +961,7 @@
    "width": 980,
    "dir": "rtl",
    "vp": "audit/shots/pipeline_light_980_rtl.png",
-   "vpSha": "d8573ca37ce46c5e1c795b98ed0a8a87822d5f8a8010a065ba26230d5e5449d9",
+   "vpSha": "8e54cc1571108ef56188caf01462f9774d23e8d31c193835ffa68d8e92c81b19",
    "overflow": 0,
    "nav": "مسار المبيعات"
   },
@@ -971,7 +971,7 @@
    "width": 980,
    "dir": "rtl",
    "vp": "audit/shots/analytics_light_980_rtl.png",
-   "vpSha": "c8f6a152233e175b9167f6cf4a71172a60baf3d7e5d62f078c7a8f9dd3d06c68",
+   "vpSha": "a02844fd73f652cb740a17713e46a08ddcb5b9748c802a4f611560b09e27bbb5",
    "overflow": 0,
    "nav": "التحليلات"
   },
@@ -981,7 +981,7 @@
    "width": 980,
    "dir": "rtl",
    "vp": "audit/shots/settings_light_980_rtl.png",
-   "vpSha": "ccfb088b8108404813966195ff080befa2bec115555549fe92102f1bf592455b",
+   "vpSha": "cc6301f3115dd4faf8c0675fc36f14234e9e248af165100fb31def775d5b0805",
    "overflow": 0,
    "nav": "إعدادات التطبيق"
   },
@@ -991,7 +991,7 @@
    "width": 980,
    "dir": "rtl",
    "vp": "audit/shots/campaign_light_980_rtl.png",
-   "vpSha": "4827d8655c414a2b8d08d6e185ec6c69bacf7c176693e4ee3dedbd6153024954",
+   "vpSha": "9a61c3ab56662e0909b5c890141213e8e01a9aab7b2dc48ffbfff16dc3b64104",
    "overflow": 0,
    "modalBox": {
     "x": 24,
@@ -1008,7 +1008,7 @@
    "width": 1024,
    "dir": "rtl",
    "vp": "audit/shots/autopilot_light_1024_rtl.png",
-   "vpSha": "0b724c98a23891add7188eaf3bd5f3cbe23043f44c08709d43275876845163ec",
+   "vpSha": "8dba41b73d05a3ffc27ae77ea0483b320b189c6a87d2c664b6baeccbc06535aa",
    "overflow": 0,
    "nav": "home"
   },
@@ -1018,7 +1018,7 @@
    "width": 1024,
    "dir": "rtl",
    "vp": "audit/shots/advanced_light_1024_rtl.png",
-   "vpSha": "a8cd52270dd3c5c0c53e498fa4cc591d0ebd9a40c1e390248fe848798ef40276",
+   "vpSha": "74d25d0a1652dc848e33f9d8c605b1a73a37a9ba1b51f91498dfdf50f2410889",
    "overflow": 0,
    "nav": "متقدم"
   },
@@ -1028,7 +1028,7 @@
    "width": 1024,
    "dir": "rtl",
    "vp": "audit/shots/pipeline_light_1024_rtl.png",
-   "vpSha": "e7060cec2c5da04115b8ad274c5d36069c080e3e1bd542a3bcdddde6d85f791a",
+   "vpSha": "eaf2216080d4a81a3089f3f6a7611aba2efaab8b5ac36419d33c45d9781b14ea",
    "overflow": 0,
    "nav": "مسار المبيعات"
   },
@@ -1038,7 +1038,7 @@
    "width": 1024,
    "dir": "rtl",
    "vp": "audit/shots/analytics_light_1024_rtl.png",
-   "vpSha": "8b0304a9d652acbc41039de632bc684f264e438e66a83f12dc676ccba09189d4",
+   "vpSha": "d6dd95ec3193c6c3500910726533960950df3ca2dc9997a17c3679bf3a5e8122",
    "overflow": 0,
    "nav": "التحليلات"
   },
@@ -1048,7 +1048,7 @@
    "width": 1024,
    "dir": "rtl",
    "vp": "audit/shots/settings_light_1024_rtl.png",
-   "vpSha": "c19a05904c42c3d475ae0e2c074008af61a7b2736aae1f8031b7e101b29325d6",
+   "vpSha": "ce2c1373369a1dd5a68a9a499f925143520422a4dd6548d875625242cc43351b",
    "overflow": 0,
    "nav": "إعدادات التطبيق"
   },
@@ -1058,7 +1058,7 @@
    "width": 1024,
    "dir": "rtl",
    "vp": "audit/shots/campaign_light_1024_rtl.png",
-   "vpSha": "5bc523a95d1527b3e08a174f377161946ac90e57a9ea5689c8f3ffadfd8b8cef",
+   "vpSha": "0e0b4c0499651a24421e1f6bd4e3434e94a657357d5d78a7f2987ddcd13bae2b",
    "overflow": 0,
    "modalBox": {
     "x": 24,
@@ -1075,7 +1075,7 @@
    "width": 1280,
    "dir": "rtl",
    "vp": "audit/shots/autopilot_light_1280_rtl.png",
-   "vpSha": "ec02880419d7c9daef784e043d88746c5083f04e83cadc4223042bd924007ec8",
+   "vpSha": "6b51ffadab9b362ac13ccf5b13b76dfc6bba3e2d64c0036e2a870bc6fa8f540f",
    "overflow": 0,
    "nav": "home"
   },
@@ -1085,7 +1085,7 @@
    "width": 1280,
    "dir": "rtl",
    "vp": "audit/shots/advanced_light_1280_rtl.png",
-   "vpSha": "e1ab39f11985de91f1636cc165f49833323f1398583bbbaf527636a5c9e6753f",
+   "vpSha": "3775c115d50e7af0c816b03fc9ce21faf22927ab1b0c8ed8365109000b554c20",
    "overflow": 0,
    "nav": "متقدم"
   },
@@ -1095,7 +1095,7 @@
    "width": 1280,
    "dir": "rtl",
    "vp": "audit/shots/pipeline_light_1280_rtl.png",
-   "vpSha": "76b41905cf4e922e30442937608967da49aebb63394e7ca40edfcb8c8deca694",
+   "vpSha": "4eb864be064a20503b7e1c1cd11c3a0b4de672cff8850f5b0aa257e91e7e7d9b",
    "overflow": 0,
    "nav": "مسار المبيعات"
   },
@@ -1105,7 +1105,7 @@
    "width": 1280,
    "dir": "rtl",
    "vp": "audit/shots/analytics_light_1280_rtl.png",
-   "vpSha": "9681282dffa7c52116e8f6b3e83e73ecece0f66b42b7ca6dd1bb86e14ed5e84a",
+   "vpSha": "206d06e590bc2b1f0dec450850c42357e52c27a9f1409667b5c6e081a8edfca2",
    "overflow": 0,
    "nav": "التحليلات"
   },
@@ -1115,7 +1115,7 @@
    "width": 1280,
    "dir": "rtl",
    "vp": "audit/shots/settings_light_1280_rtl.png",
-   "vpSha": "8c229125e82b4a8fa87dee6074f684da858365d37e2f57e00b9725ee310f6a79",
+   "vpSha": "20c3d0c5c32e9b0b21a77c3df4bd46725957c126ae4af2bb13b7fc2600c3ce12",
    "overflow": 0,
    "nav": "إعدادات التطبيق"
   },
@@ -1125,7 +1125,7 @@
    "width": 1280,
    "dir": "rtl",
    "vp": "audit/shots/campaign_light_1280_rtl.png",
-   "vpSha": "c293486b107d558d522b621031d46d60ba19cf9fd945387767a0562e21da3419",
+   "vpSha": "d279e7b84a5c1025bf35c540e50434304cdb26520866372bb138b8a4178066d7",
    "overflow": 0,
    "modalBox": {
     "x": 24,
@@ -1142,7 +1142,7 @@
    "width": 1920,
    "dir": "rtl",
    "vp": "audit/shots/autopilot_light_1920_rtl.png",
-   "vpSha": "4e31c3254cf76798e47393676741a7d41c2d627fdb0291f5503b5ae418a2c1ae",
+   "vpSha": "680c8a788c00f4bc938ed5d3a0454b543aae038021f8c7a7d3d3ffe613990fd9",
    "overflow": 0,
    "nav": "home"
   },
@@ -1152,7 +1152,7 @@
    "width": 1920,
    "dir": "rtl",
    "vp": "audit/shots/advanced_light_1920_rtl.png",
-   "vpSha": "eb7adf106d6fdfaac196f3f8044ee9e635449ac1c3bfbf0e3bf04d52002f8d07",
+   "vpSha": "35d669ea4e58c996f1f150b15538b84f6668004d644814df588e49d6f84cf98b",
    "overflow": 0,
    "nav": "متقدم"
   },
@@ -1162,7 +1162,7 @@
    "width": 1920,
    "dir": "rtl",
    "vp": "audit/shots/pipeline_light_1920_rtl.png",
-   "vpSha": "4f2705e77e559de276e401f25ab83c6d5a55246ced0233f1d6b8b2fa6f74e65b",
+   "vpSha": "19451163143151640b38455e7bf1b4acb95153a2c9697b2ce96a29fc7a4b8148",
    "overflow": 0,
    "nav": "مسار المبيعات"
   },
@@ -1172,7 +1172,7 @@
    "width": 1920,
    "dir": "rtl",
    "vp": "audit/shots/analytics_light_1920_rtl.png",
-   "vpSha": "4ac41b3b1c05bd78c2b3fc0c8b388934f1b7e7b5816ddb658728dbb906aceac3",
+   "vpSha": "80d037cf7815ff271f48fdc36103007fa928ff533d6805cf5b26d85917b8cab7",
    "overflow": 0,
    "nav": "التحليلات"
   },
@@ -1182,7 +1182,7 @@
    "width": 1920,
    "dir": "rtl",
    "vp": "audit/shots/settings_light_1920_rtl.png",
-   "vpSha": "0ad99aa8b3536cf8bc732941c63302a74514b654b82642eef72c6c3c7edd8a94",
+   "vpSha": "d32516c453357f19da0b5f7ccd50886aaad6cfed1699e07379e75a06e047ab2b",
    "overflow": 0,
    "nav": "إعدادات التطبيق"
   },
@@ -1192,7 +1192,7 @@
    "width": 1920,
    "dir": "rtl",
    "vp": "audit/shots/campaign_light_1920_rtl.png",
-   "vpSha": "71eefcc48a57b2e90807dc1002837293d0d2bf6f391c23b5fb2e035e8ab4751f",
+   "vpSha": "a37ef8ec01a229edeb1103a1c1347442cb9ff862fbb115c905a93c70d9dd855f",
    "overflow": 0,
    "modalBox": {
     "x": 24,
@@ -1239,7 +1239,7 @@
    "width": 375,
    "dir": "ltr",
    "vp": "audit/shots/pipeline_dark_375_ltr.png",
-   "vpSha": "061eb6f39312407c44091a6aecd9c0570d0bb6b1ff8851cf9302f8927832e239",
+   "vpSha": "769371dec7383ccf80ba4434470c6ff90d0511ceb95f29732da88ab09123bf1c",
    "overflow": 0,
    "nav": "Pipeline"
   },
@@ -1249,7 +1249,7 @@
    "width": 375,
    "dir": "ltr",
    "vp": "audit/shots/analytics_dark_375_ltr.png",
-   "vpSha": "b289956fe63d220f465096acf49af2d666464da3d4666f1a618ef4ea220ef3dc",
+   "vpSha": "9428b33c4d85dd74eec65429ec8c024245f73e5daecb7d7cd0911357cca3ad2f",
    "overflow": 0,
    "nav": "Analytics"
   },
@@ -1269,7 +1269,7 @@
    "width": 375,
    "dir": "ltr",
    "vp": "audit/shots/campaign_dark_375_ltr.png",
-   "vpSha": "3e7a7f13c720bce33505e246ebb3f6dca80bacfed81a7087feccad8ae8179d99",
+   "vpSha": "5668c97f3c6c56fc1513a9194f934e4e3591a3db3442aa65266ae25a2743e0bf",
    "overflow": 0,
    "modalBox": {
     "x": 12,
@@ -1286,7 +1286,7 @@
    "width": 375,
    "dir": "ltr",
    "vp": "audit/shots/drawer_dark_375_ltr.png",
-   "vpSha": "ca7a8a0e0580012ea7381ae72035ae1f9d3763f28a1364dae798f1725d7a265d",
+   "vpSha": "40530c421b17e3cff05b9d768f3f13e93c895dc6c1177730bec29b8ec6656015",
    "overflow": 0,
    "nav": "dialog"
   },
@@ -1316,7 +1316,7 @@
    "width": 390,
    "dir": "ltr",
    "vp": "audit/shots/harvest_dark_390_ltr.png",
-   "vpSha": "62d48b6e70df09347a422cde0ab1b839769a1198e03c250a37d1c87a85ccd154",
+   "vpSha": "d01b2e9a098243207f4c3c747094609a3ae4076a4989075e039b3e542809ca12",
    "overflow": 0,
    "nav": "Harvest"
   },
@@ -1326,7 +1326,7 @@
    "width": 390,
    "dir": "ltr",
    "vp": "audit/shots/pipeline_dark_390_ltr.png",
-   "vpSha": "447f2322ae2c555db383ebb839b0dee9c0600df816893b3384f707d9ced87a32",
+   "vpSha": "743f63170d6ecaac7e71d32458a489e9f6ede63403838af4d376d2798a1d4086",
    "overflow": 0,
    "nav": "Pipeline"
   },
@@ -1336,7 +1336,7 @@
    "width": 390,
    "dir": "ltr",
    "vp": "audit/shots/analytics_dark_390_ltr.png",
-   "vpSha": "04febc701f985d271f517c96d9887f8b6f9958cddf5a69dde17290c1862fede6",
+   "vpSha": "6c01aae953c602b260c9838948f88d97ea47422dd6aabbf48fc184ee3374146d",
    "overflow": 0,
    "nav": "Analytics"
   },
@@ -1356,7 +1356,7 @@
    "width": 390,
    "dir": "ltr",
    "vp": "audit/shots/campaign_dark_390_ltr.png",
-   "vpSha": "38b4b7221e92c7d0e8b13f33ad216342dcbbf2c4d82b90d6aefa73316024da90",
+   "vpSha": "7909e00560738b901e52afbad28916ec537a26d0ff4d54e3344b4a4eddfd97d6",
    "overflow": 0,
    "modalBox": {
     "x": 12,
@@ -1373,7 +1373,7 @@
    "width": 390,
    "dir": "ltr",
    "vp": "audit/shots/drawer_dark_390_ltr.png",
-   "vpSha": "6b4f190d9d18c737b3500dd52a775a3734c0d028378a1341dfae6fb4e6f739a6",
+   "vpSha": "aea4ad90bb187ea43277ae5fc6f69e87f73c94f1519976614ad45a25d060af26",
    "overflow": 0,
    "nav": "dialog"
   },
@@ -1383,7 +1383,7 @@
    "width": 768,
    "dir": "ltr",
    "vp": "audit/shots/autopilot_dark_768_ltr.png",
-   "vpSha": "00a4ae502392b047a20761cdd528a17f78e4014b079a847923af721429c3b7ce",
+   "vpSha": "0f84cb86a1a240bbe1c3f1ccc5d2063174ed945eb1781aeb8e12d641db9a5793",
    "overflow": 0,
    "nav": "home"
   },
@@ -1393,7 +1393,7 @@
    "width": 768,
    "dir": "ltr",
    "vp": "audit/shots/advanced_dark_768_ltr.png",
-   "vpSha": "00ff551753d5b804389c6af46354a984fc0781a76234cacb1efc70e2a753c9a2",
+   "vpSha": "2b23e1cfb5672a16bf6e8dd7ae3783ae00db7b8193a5fcd46c8e53fbf1ccd95c",
    "overflow": 0,
    "nav": "Advanced"
   },
@@ -1403,7 +1403,7 @@
    "width": 768,
    "dir": "ltr",
    "vp": "audit/shots/harvest_dark_768_ltr.png",
-   "vpSha": "05a7f51cd5b71ff3e170478b280c84bc033e2fb9469b9f7b964c65538e4fb0c3",
+   "vpSha": "ea8d71e21ebe88d213e8c232ff63b195598a2abcb10a6407e48a49d7f8e1b6d9",
    "overflow": 0,
    "nav": "Harvest"
   },
@@ -1413,7 +1413,7 @@
    "width": 768,
    "dir": "ltr",
    "vp": "audit/shots/pipeline_dark_768_ltr.png",
-   "vpSha": "d575745bb53ccd9f59b466fc96c899ebd311d75a5aa17a338aa3993342ef548d",
+   "vpSha": "97d5e451e49640f39a56cd98b27b6967f64006443cb9d9bc09ea6607468534f9",
    "overflow": 0,
    "nav": "Pipeline"
   },
@@ -1423,7 +1423,7 @@
    "width": 768,
    "dir": "ltr",
    "vp": "audit/shots/analytics_dark_768_ltr.png",
-   "vpSha": "49c8554e6dcae0cfec45d5b30524ecf3058a92619677c5652262df7b2390a534",
+   "vpSha": "2e3f2f033c16122a22e503f422c0ddae68ab40c1feda6e768a57912cc92980e5",
    "overflow": 0,
    "nav": "Analytics"
   },
@@ -1433,7 +1433,7 @@
    "width": 768,
    "dir": "ltr",
    "vp": "audit/shots/settings_dark_768_ltr.png",
-   "vpSha": "246c783da0501b928ead1a43ce39ccbb5dfdd8a1391a6ccbcc8d2d9a016908f6",
+   "vpSha": "8c993ab5f8ec30d731fc6a99c848d28d91d5dc6e2282d12e7fb108990efa1cb8",
    "overflow": 0,
    "nav": "Application Settings"
   },
@@ -1443,7 +1443,7 @@
    "width": 768,
    "dir": "ltr",
    "vp": "audit/shots/campaign_dark_768_ltr.png",
-   "vpSha": "0a0deb7ad428ef7bc1e1bc520666656e81117714251c263a8fa4340cdcc7f08b",
+   "vpSha": "9dba0ff16cdcd3d4dd83dca69c33fad5c281943be978f5a38aa63f8f0fb05b54",
    "overflow": 0,
    "modalBox": {
     "x": 24,
@@ -1460,7 +1460,7 @@
    "width": 820,
    "dir": "ltr",
    "vp": "audit/shots/autopilot_dark_820_ltr.png",
-   "vpSha": "5f9eb64990a1dcd1f3a80a6163d96e22331c53b48f8d7e49a5e1bc6ed62b94dc",
+   "vpSha": "3c6d447812f5788e1fd1966af665be3c35269beaf87d45a9529060c0f332d97d",
    "overflow": 0,
    "nav": "home"
   },
@@ -1470,7 +1470,7 @@
    "width": 820,
    "dir": "ltr",
    "vp": "audit/shots/advanced_dark_820_ltr.png",
-   "vpSha": "d79ea951fd4c8181b61f2d155b76a75bef4d1bd445852717c2804f503223cd7b",
+   "vpSha": "e73903fc4c623069f9e6c2c4da61ea582a61e2a5a9b7c862cf6312a8aa3b1faa",
    "overflow": 0,
    "nav": "Advanced"
   },
@@ -1480,7 +1480,7 @@
    "width": 820,
    "dir": "ltr",
    "vp": "audit/shots/harvest_dark_820_ltr.png",
-   "vpSha": "fc7308d31f8551c9a64dd336ba05fa3c725d9592d515937d2734042cb8b7e93c",
+   "vpSha": "de2d2a34cbebe1562dcc3b7bbc32314c7d9dbe28b493a4b50e063723f7d6fcf7",
    "overflow": 0,
    "nav": "Harvest"
   },
@@ -1490,7 +1490,7 @@
    "width": 820,
    "dir": "ltr",
    "vp": "audit/shots/pipeline_dark_820_ltr.png",
-   "vpSha": "793e6dfc352a37e36acc00e10e864d42afaafba21966a7c468d578c8892ef16d",
+   "vpSha": "2cbc50f1193266ecb8dc808316d641e784d15932dad7e0d5443e655add20d670",
    "overflow": 0,
    "nav": "Pipeline"
   },
@@ -1500,7 +1500,7 @@
    "width": 820,
    "dir": "ltr",
    "vp": "audit/shots/analytics_dark_820_ltr.png",
-   "vpSha": "d274a6d03a0fbf05268b199c3e49c6ccaef5dc97ca3ce4d1797d408a71622231",
+   "vpSha": "d1b77f60597ae21d15154425a7bfe210155c0d853b8272c1c9960a7766a61446",
    "overflow": 0,
    "nav": "Analytics"
   },
@@ -1510,7 +1510,7 @@
    "width": 820,
    "dir": "ltr",
    "vp": "audit/shots/settings_dark_820_ltr.png",
-   "vpSha": "5f283f82c6a08e20423208d77eb779331b5ec64b65677870cd66e91f709b19b4",
+   "vpSha": "eb31da6fe3cc244454c9a6ab0f66543696df659ed5092ff2de9b55955ed0d7bd",
    "overflow": 0,
    "nav": "Application Settings"
   },
@@ -1520,7 +1520,7 @@
    "width": 820,
    "dir": "ltr",
    "vp": "audit/shots/campaign_dark_820_ltr.png",
-   "vpSha": "adefa5727704c2cd2015c37dc99274c4964fd49857bc9177915a6021734a1c61",
+   "vpSha": "e5133a507a97e61684b17a9cec19997bab2778ffe6cad2d14ad8a5822ebbfa90",
    "overflow": 0,
    "modalBox": {
     "x": 24,
@@ -1537,7 +1537,7 @@
    "width": 980,
    "dir": "ltr",
    "vp": "audit/shots/autopilot_dark_980_ltr.png",
-   "vpSha": "75623734903715b3283bd412db2ef6fd38db773ad62c04ee4bc1f56d8a0a07fb",
+   "vpSha": "caa5762e4923371d26f2ef6b5a0fed8a68428039673aec6d2e9eee19f033ebd1",
    "overflow": 0,
    "nav": "home"
   },
@@ -1547,7 +1547,7 @@
    "width": 980,
    "dir": "ltr",
    "vp": "audit/shots/advanced_dark_980_ltr.png",
-   "vpSha": "e7df22452cd2998d8c042d66dcf0099563a61a0e1a76146fd133c03f67a861b2",
+   "vpSha": "8adbd5b045aca7b487b49f35023a42145fc5776761253d9826e3e327ae4c83bc",
    "overflow": 0,
    "nav": "Advanced"
   },
@@ -1557,7 +1557,7 @@
    "width": 980,
    "dir": "ltr",
    "vp": "audit/shots/harvest_dark_980_ltr.png",
-   "vpSha": "7e52f1f0e541aa417db2da2cd197666667609fe2a8fbbcba51ea7df34846d18d",
+   "vpSha": "d175daf0021148dbfa92a1b95381010fa1de2f86252633614e070147a4c034e8",
    "overflow": 0,
    "nav": "Harvest"
   },
@@ -1567,7 +1567,7 @@
    "width": 980,
    "dir": "ltr",
    "vp": "audit/shots/pipeline_dark_980_ltr.png",
-   "vpSha": "c08572d47f0ad595b385c7a53fc40aabd0a5db428f7ddf2d048b5f53f074c230",
+   "vpSha": "ce225ad840623bdda5c753e5c34ea5e013481c566aa306a19ca66e6d030c5ac9",
    "overflow": 0,
    "nav": "Pipeline"
   },
@@ -1577,7 +1577,7 @@
    "width": 980,
    "dir": "ltr",
    "vp": "audit/shots/analytics_dark_980_ltr.png",
-   "vpSha": "c05179e3aaf7867f46125ddf432ef4fa254a3cb8d6607be97571de5bc55eb987",
+   "vpSha": "1c8e0e474f52a75d6719edd469786ddf559bfdeec3618c1db3c766f80187ca30",
    "overflow": 0,
    "nav": "Analytics"
   },
@@ -1587,7 +1587,7 @@
    "width": 980,
    "dir": "ltr",
    "vp": "audit/shots/settings_dark_980_ltr.png",
-   "vpSha": "4ab0449c6502a4325f239c9bd4529a181f6f53b8025d96454a6e6865dabd0999",
+   "vpSha": "36f12f0430cc8346ceab6bbb32d6a999d2483844115aef6092a5623cb2d7ebdd",
    "overflow": 0,
    "nav": "Application Settings"
   },
@@ -1597,7 +1597,7 @@
    "width": 980,
    "dir": "ltr",
    "vp": "audit/shots/campaign_dark_980_ltr.png",
-   "vpSha": "bcdf81680b8adf87bb07a2a68ca863f144ad44ae88d6136000cf17a4e11ef905",
+   "vpSha": "7b3e9ba087f7b05b89781d9ec27fa46b201f851ddeb00df3933b48c1455d1d0c",
    "overflow": 0,
    "modalBox": {
     "x": 24,
@@ -1614,7 +1614,7 @@
    "width": 1024,
    "dir": "ltr",
    "vp": "audit/shots/autopilot_dark_1024_ltr.png",
-   "vpSha": "0b4c87071edd8c8a47223856cccce1bcfaa891153e76d55e3c39f713ad5e0435",
+   "vpSha": "7c0a38a41e430e12a2742ba1b39c479bc5586132708adbd0baba9676ceca3ba4",
    "overflow": 0,
    "nav": "home"
   },
@@ -1624,7 +1624,7 @@
    "width": 1024,
    "dir": "ltr",
    "vp": "audit/shots/advanced_dark_1024_ltr.png",
-   "vpSha": "892ca2361976a0de5041edfd19be432bf57f549d4ec0ce39d24407ba78384c7b",
+   "vpSha": "d8c19d8ef2415109dd7c1253c532bdcf0729c81b771e32d699141e39ff8a523d",
    "overflow": 0,
    "nav": "Advanced"
   },
@@ -1634,7 +1634,7 @@
    "width": 1024,
    "dir": "ltr",
    "vp": "audit/shots/harvest_dark_1024_ltr.png",
-   "vpSha": "69ab5cd106a2315e6d6e963592cb50dd17eb4b0311cb45793071601933d7a24d",
+   "vpSha": "9619a09c5d4ae79a7135e0579fae0c62fa0844f9442a4b3f93b194f08d539a9f",
    "overflow": 0,
    "nav": "Harvest"
   },
@@ -1644,7 +1644,7 @@
    "width": 1024,
    "dir": "ltr",
    "vp": "audit/shots/pipeline_dark_1024_ltr.png",
-   "vpSha": "c77c5f4267966c8b9c9f920918cfd5a4047d53720ac88158b04e6993d4828fc2",
+   "vpSha": "062db62049abcf08cb70c65d1ec676b46a46ff8e33cd1b2bae85fc345d960ca3",
    "overflow": 0,
    "nav": "Pipeline"
   },
@@ -1654,7 +1654,7 @@
    "width": 1024,
    "dir": "ltr",
    "vp": "audit/shots/analytics_dark_1024_ltr.png",
-   "vpSha": "63aa3fe0fdfaf7192a3c40bc0337d87f2a6ab44c9f5f76717f2783761498c40b",
+   "vpSha": "953221ed585a5dc6161390702f6e078e9cdfbd89d12cb5aa5f4103b3206cdd19",
    "overflow": 0,
    "nav": "Analytics"
   },
@@ -1664,7 +1664,7 @@
    "width": 1024,
    "dir": "ltr",
    "vp": "audit/shots/settings_dark_1024_ltr.png",
-   "vpSha": "1cdb64c09f4891fc30db85c01e2c253ff3eca18a428b6e7d66c2a6d30b172454",
+   "vpSha": "07c9a6f93bad17d4c25194ddd2864ecf91b17dae233bc47e6a7776cc7dbf5012",
    "overflow": 0,
    "nav": "Application Settings"
   },
@@ -1674,7 +1674,7 @@
    "width": 1024,
    "dir": "ltr",
    "vp": "audit/shots/campaign_dark_1024_ltr.png",
-   "vpSha": "c2599397c326b24671844373ee782df2d31d014524cdee44512e3981e61f2b8c",
+   "vpSha": "710136c7090f55dd78008b1a832cb4e03540c1134512b0a0af73515b27d1e2f3",
    "overflow": 0,
    "modalBox": {
     "x": 24,
@@ -1691,7 +1691,7 @@
    "width": 1280,
    "dir": "ltr",
    "vp": "audit/shots/autopilot_dark_1280_ltr.png",
-   "vpSha": "468ef44fa95c8ecf3b34f5c1cb00727376ad960fdf1fb2386bb3a1ddd5c5cf60",
+   "vpSha": "171d0b4f4e3c47f0f54d3635d4d2295f189760d07605b07eb3c65ddc5952e49e",
    "overflow": 0,
    "nav": "home"
   },
@@ -1701,7 +1701,7 @@
    "width": 1280,
    "dir": "ltr",
    "vp": "audit/shots/advanced_dark_1280_ltr.png",
-   "vpSha": "99e6ff4eb4ccad015a1a6660c08f0b0b1dbfa5ec38663c64d3a7d436e344a0c6",
+   "vpSha": "14792cc524ae0035ad2105126736f524ae1699600d208bbdba5f5fadb6d5017d",
    "overflow": 0,
    "nav": "Advanced"
   },
@@ -1711,7 +1711,7 @@
    "width": 1280,
    "dir": "ltr",
    "vp": "audit/shots/harvest_dark_1280_ltr.png",
-   "vpSha": "7d6b158e0574e37120351f23aac8e9245ef9560555b91def181356afc7a4694e",
+   "vpSha": "4a58f52c73f3271a34d9cd59eae0a2c769e40a01aed46289901bdac245709a8b",
    "overflow": 0,
    "nav": "Harvest"
   },
@@ -1721,7 +1721,7 @@
    "width": 1280,
    "dir": "ltr",
    "vp": "audit/shots/pipeline_dark_1280_ltr.png",
-   "vpSha": "a8da2d04b454c493df30aaf0f867b7e96c2fc23f7525ce9542505597e7dec95f",
+   "vpSha": "1bcb05abae7e8e23ade6e5c6032b206a1d3d6580689b5c81328017ac2c03bd49",
    "overflow": 0,
    "nav": "Pipeline"
   },
@@ -1731,7 +1731,7 @@
    "width": 1280,
    "dir": "ltr",
    "vp": "audit/shots/analytics_dark_1280_ltr.png",
-   "vpSha": "1e2da6dbd49a94368dbec1f95ef11e54ae70460bc8caaa54db34f80c433d39ab",
+   "vpSha": "bac3f4c42ca2099df1ca9915ecbbf643e50765855fbfda0b0ba6f2b0549295ed",
    "overflow": 0,
    "nav": "Analytics"
   },
@@ -1741,7 +1741,7 @@
    "width": 1280,
    "dir": "ltr",
    "vp": "audit/shots/settings_dark_1280_ltr.png",
-   "vpSha": "dd86a30cf5efd0202c7ba781a62a9391f5dd3b137a8a7ae118ff566555ed25da",
+   "vpSha": "f777992c0d68f29616ea6171ffc23b3fafce95f34932f328954ec2728fc51bec",
    "overflow": 0,
    "nav": "Application Settings"
   },
@@ -1751,7 +1751,7 @@
    "width": 1280,
    "dir": "ltr",
    "vp": "audit/shots/campaign_dark_1280_ltr.png",
-   "vpSha": "02e3fcf593af2865a0b6c47e0096a4640e88b817cf86eccdad4e10cf20e5c072",
+   "vpSha": "83f3d597f012bd7eb84226516f75d91a860b3c5bf2f02b95e8f1448939f048ad",
    "overflow": 0,
    "modalBox": {
     "x": 24,
@@ -1768,7 +1768,7 @@
    "width": 1920,
    "dir": "ltr",
    "vp": "audit/shots/autopilot_dark_1920_ltr.png",
-   "vpSha": "694a64a1bb1797a55afe6196757af8055e6752bed6f377df0a9b1d4de970103f",
+   "vpSha": "1f77c8d8b13df41dbfb23a72dee44d342f9fe2e1032e012b51dfda50d4b86fd8",
    "overflow": 0,
    "nav": "home"
   },
@@ -1778,7 +1778,7 @@
    "width": 1920,
    "dir": "ltr",
    "vp": "audit/shots/advanced_dark_1920_ltr.png",
-   "vpSha": "937bf522bca396ec0f7ee16233714276c5d97344372d44a67c1743e262707d25",
+   "vpSha": "80c63519984cbb850c85f415375402a7e7f88cbcccabdd9ce3bfa356df72d474",
    "overflow": 0,
    "nav": "Advanced"
   },
@@ -1788,7 +1788,7 @@
    "width": 1920,
    "dir": "ltr",
    "vp": "audit/shots/harvest_dark_1920_ltr.png",
-   "vpSha": "f8c8c81702c8c7436ff96e511dff2965368fcee3f29c23522b53bbaf2b8db69c",
+   "vpSha": "5c89341037946ac5ffde0b8fde62339cb9ed4099beecf442b37dc912b9d860a6",
    "overflow": 0,
    "nav": "Harvest"
   },
@@ -1798,7 +1798,7 @@
    "width": 1920,
    "dir": "ltr",
    "vp": "audit/shots/pipeline_dark_1920_ltr.png",
-   "vpSha": "bf5688e38b1e532e2fefb3bd54ca4e3e67dfa8153397d1d4d4d6ae6e73febf0a",
+   "vpSha": "306c43938d30862c51f91f6e43b27d22e4f8c718265130a67e7c4567732555f4",
    "overflow": 0,
    "nav": "Pipeline"
   },
@@ -1808,7 +1808,7 @@
    "width": 1920,
    "dir": "ltr",
    "vp": "audit/shots/analytics_dark_1920_ltr.png",
-   "vpSha": "3c5ce5e2b542ba8a5ed1518cec2e3e202af17261e0d7ab13fe8b5fdf58f1b45a",
+   "vpSha": "07e27bdf9a5730d89590b9047d82661a623a37fa4dc385fc868639f9b5c8f5a7",
    "overflow": 0,
    "nav": "Analytics"
   },
@@ -1818,7 +1818,7 @@
    "width": 1920,
    "dir": "ltr",
    "vp": "audit/shots/settings_dark_1920_ltr.png",
-   "vpSha": "9f884194dc5c4024bbd6eed04c17abec1e4c923c779e3020f3d9d0a1a125dfbf",
+   "vpSha": "005287bd3ef22e335f7972fbafbfa90cf745dddb4e35b1fb3b10cbb97c1207fa",
    "overflow": 0,
    "nav": "Application Settings"
   },
@@ -1828,7 +1828,7 @@
    "width": 1920,
    "dir": "ltr",
    "vp": "audit/shots/campaign_dark_1920_ltr.png",
-   "vpSha": "b2df2209a5c4dd9382df61c35a6fa9427450c3650c5bb4fff36be95bb634ee40",
+   "vpSha": "98a8af1c7ca236295ac84dc1bda05f5bb65cb961c7f3f2acc8523e7e12b486d3",
    "overflow": 0,
    "modalBox": {
     "x": 24,
@@ -1865,7 +1865,7 @@
    "width": 375,
    "dir": "rtl",
    "vp": "audit/shots/pipeline_dark_375_rtl.png",
-   "vpSha": "22c17e8b58d2207cd9c4171145b009ede81bdc1c52a527a35d94bae3c99ae1d4",
+   "vpSha": "896805112567e908daf4a7608c1c397b2f6e696f8020c0d2811fc0b58b4760d3",
    "overflow": 0,
    "nav": "مسار المبيعات"
   },
@@ -1875,7 +1875,7 @@
    "width": 375,
    "dir": "rtl",
    "vp": "audit/shots/analytics_dark_375_rtl.png",
-   "vpSha": "a3636a752a435650f92c2cf7e8899a10d1797fa1a9ada1acc20c441d4058acd4",
+   "vpSha": "6351ba7f489cbf1bc8e6b1fc1b6ef56e0f4d4dda3cea4c7840a14e479d392a8d",
    "overflow": 0,
    "nav": "التحليلات"
   },
@@ -1895,7 +1895,7 @@
    "width": 375,
    "dir": "rtl",
    "vp": "audit/shots/campaign_dark_375_rtl.png",
-   "vpSha": "2a3b0e73d36977b9526296bf4a7b2e8be21cc082347f370ee8998382e2339e6b",
+   "vpSha": "0b268a49eba9398b3ac3354e026433a90c79b7241eff79049857076edf38c081",
    "overflow": 0,
    "modalBox": {
     "x": 12,
@@ -1912,7 +1912,7 @@
    "width": 375,
    "dir": "rtl",
    "vp": "audit/shots/drawer_dark_375_rtl.png",
-   "vpSha": "fdfd33a609423bf5bc0e601de7fbf528c9918516c69defadd5d248c7be8b1067",
+   "vpSha": "7dae942ec12883e4aafd98ed8dc2c9f10ff814af7c3dcd2d6609419bd6b56701",
    "overflow": 0,
    "nav": "dialog"
   },
@@ -1942,7 +1942,7 @@
    "width": 390,
    "dir": "rtl",
    "vp": "audit/shots/pipeline_dark_390_rtl.png",
-   "vpSha": "e0fb2782642ea42d30dad4e964ee60d2fd9caaed8124a5e88eb6718a532318ce",
+   "vpSha": "58327b1c1b3bf3a10ef9d9b2be32d8f1e1f1ef35f42d0521dcd6eee94597edd3",
    "overflow": 0,
    "nav": "مسار المبيعات"
   },
@@ -1952,7 +1952,7 @@
    "width": 390,
    "dir": "rtl",
    "vp": "audit/shots/analytics_dark_390_rtl.png",
-   "vpSha": "0c4292d9e55b573378630e43fafb0fdf1bea64ad58d6edaf77e0e1ab5dc43d64",
+   "vpSha": "51f7e4e918bf61d9422bd462e22361a60895c570c1e3d05d63dee54e0ffe51c7",
    "overflow": 0,
    "nav": "التحليلات"
   },
@@ -1972,7 +1972,7 @@
    "width": 390,
    "dir": "rtl",
    "vp": "audit/shots/campaign_dark_390_rtl.png",
-   "vpSha": "aeee6d830e194367b6ff5392aee0cdb5c5793e9640288259d3867421cf1b1c0d",
+   "vpSha": "9e344cadec782bb2131865b020c15ff3c8da775f4570a0a32d6d638043342815",
    "overflow": 0,
    "modalBox": {
     "x": 12,
@@ -1989,7 +1989,7 @@
    "width": 390,
    "dir": "rtl",
    "vp": "audit/shots/drawer_dark_390_rtl.png",
-   "vpSha": "a1985c400c571db972a22e435698c25ac8992a5f58b33180fdf24d7e12dd9423",
+   "vpSha": "b8fb90c81f950efc21f5316daf450323646c7c05060a670f6aece98269b3e851",
    "overflow": 0,
    "nav": "dialog"
   },
@@ -1999,7 +1999,7 @@
    "width": 768,
    "dir": "rtl",
    "vp": "audit/shots/autopilot_dark_768_rtl.png",
-   "vpSha": "4ba1dfcc21dcb6f69acd81a3b528f5d61d31b0f17ca91eb5a355f436d673d76c",
+   "vpSha": "21ca4613d96daca4a73c6280e44f353d61edcf76731ee578c11a71f13ccecec1",
    "overflow": 0,
    "nav": "home"
   },
@@ -2009,7 +2009,7 @@
    "width": 768,
    "dir": "rtl",
    "vp": "audit/shots/advanced_dark_768_rtl.png",
-   "vpSha": "f9b91d9da32adf0266f600948d2c180b13a381763a9366905d487d47256ed0a6",
+   "vpSha": "7746c75b35b01956cccdf98f52f6f3b2f45a9de9bdb860347a94971d318aaec8",
    "overflow": 0,
    "nav": "متقدم"
   },
@@ -2019,7 +2019,7 @@
    "width": 768,
    "dir": "rtl",
    "vp": "audit/shots/pipeline_dark_768_rtl.png",
-   "vpSha": "f9685af3ed3d11793ca4792b0dc3c2ea24aeb94548926064dd9ce0e66e36f346",
+   "vpSha": "2c0e30735563c2daf4f0e809791e7c7e80ef1dc712f247b20e15bce1542d5b6a",
    "overflow": 0,
    "nav": "مسار المبيعات"
   },
@@ -2029,7 +2029,7 @@
    "width": 768,
    "dir": "rtl",
    "vp": "audit/shots/analytics_dark_768_rtl.png",
-   "vpSha": "047f8b36d491f0604cd62c8c5887142033442a914de2fecbbc393d0fa098a496",
+   "vpSha": "d262c71b2a969fddbd28d8d13de919ce07f4329904a8cfeec2108abe75b7e4ba",
    "overflow": 0,
    "nav": "التحليلات"
   },
@@ -2039,7 +2039,7 @@
    "width": 768,
    "dir": "rtl",
    "vp": "audit/shots/settings_dark_768_rtl.png",
-   "vpSha": "53d00fd40e7de8da07fd9e600b574496b3316b6515a1efc3699e7e3cf902b51f",
+   "vpSha": "3b1b7f37289469d779bee401c82f3ae678e6580ca1257eb512d0268e35f43903",
    "overflow": 0,
    "nav": "إعدادات التطبيق"
   },
@@ -2049,7 +2049,7 @@
    "width": 768,
    "dir": "rtl",
    "vp": "audit/shots/campaign_dark_768_rtl.png",
-   "vpSha": "3180075722a0728ab5f5bada4802fbe77540dedbb3e795fdf4f612859757c412",
+   "vpSha": "9089607f513610997be107d4208bbd1a1e6f914488ecdda0133bef1c0f50ac87",
    "overflow": 0,
    "modalBox": {
     "x": 24,
@@ -2066,7 +2066,7 @@
    "width": 820,
    "dir": "rtl",
    "vp": "audit/shots/autopilot_dark_820_rtl.png",
-   "vpSha": "f2b67e650fe56f7e48a7344d1b6192005b43216da1d11230c761df441e0f7a39",
+   "vpSha": "8ef914da85ccd930a8de862499cea38f711603f85b303064733b46cac4bdab8b",
    "overflow": 0,
    "nav": "home"
   },
@@ -2076,7 +2076,7 @@
    "width": 820,
    "dir": "rtl",
    "vp": "audit/shots/advanced_dark_820_rtl.png",
-   "vpSha": "9bb602edff36c51a587d1a1d4251da3342baabb963be5e9af381407cd3a5f495",
+   "vpSha": "d97ab6049160099bb1890c6eba5f95a48275142cb981dada863afc313660c77d",
    "overflow": 0,
    "nav": "متقدم"
   },
@@ -2086,7 +2086,7 @@
    "width": 820,
    "dir": "rtl",
    "vp": "audit/shots/pipeline_dark_820_rtl.png",
-   "vpSha": "8c71e535a4b4162aeba6f4436d956dc7b2e6a27c457068cdd3b6286eb5d6c563",
+   "vpSha": "7e00dfc90ec824d6fe6f863693f6731acdc16c80a2ced2d13c9e7560e45ab727",
    "overflow": 0,
    "nav": "مسار المبيعات"
   },
@@ -2096,7 +2096,7 @@
    "width": 820,
    "dir": "rtl",
    "vp": "audit/shots/analytics_dark_820_rtl.png",
-   "vpSha": "3fe69a87972d123f280e7ea449cf427ee7c774d94c6bb0e7ddddc1bc6d5390b2",
+   "vpSha": "f1340eadf1d90891412de8d4e151f4f7ec945d06c15409e60a26c1f1278f61eb",
    "overflow": 0,
    "nav": "التحليلات"
   },
@@ -2106,7 +2106,7 @@
    "width": 820,
    "dir": "rtl",
    "vp": "audit/shots/settings_dark_820_rtl.png",
-   "vpSha": "d33f1a0b2456fbaaf6d45a3e6d2d02fdf405dd94c21553e56b3157caf05bbe20",
+   "vpSha": "803e50ee8132fdae63df724ba8b362f891fb472553e25d2cffa5cbe9746d7bae",
    "overflow": 0,
    "nav": "إعدادات التطبيق"
   },
@@ -2116,7 +2116,7 @@
    "width": 820,
    "dir": "rtl",
    "vp": "audit/shots/campaign_dark_820_rtl.png",
-   "vpSha": "4c895357f864b022dde4e605f9a7e9930375cce9f358764d6f41175b41f366e2",
+   "vpSha": "ee7160801bea43f8fab40c1e1409360a03ddc18c76ffbc45ae3eb640659922b6",
    "overflow": 0,
    "modalBox": {
     "x": 24,
@@ -2133,7 +2133,7 @@
    "width": 980,
    "dir": "rtl",
    "vp": "audit/shots/autopilot_dark_980_rtl.png",
-   "vpSha": "00a4dcb8e31a4225210c18eba6f75c96b62d1408dbd3e297400e2265d8e74aa1",
+   "vpSha": "95885c2b30b8947d01a13696cf7ea96821bd389813caa9310866463c6e90ccd0",
    "overflow": 0,
    "nav": "home"
   },
@@ -2143,7 +2143,7 @@
    "width": 980,
    "dir": "rtl",
    "vp": "audit/shots/advanced_dark_980_rtl.png",
-   "vpSha": "8145ef39a6f8ea9dc08f586fa6e3980a5ce4731cb4f669e8998a8c757c09eae9",
+   "vpSha": "16dc598cc0915f2705e66482960f734d42cde61d16f85e7dee993727464f5058",
    "overflow": 0,
    "nav": "متقدم"
   },
@@ -2153,7 +2153,7 @@
    "width": 980,
    "dir": "rtl",
    "vp": "audit/shots/pipeline_dark_980_rtl.png",
-   "vpSha": "08d456d0904a8c9a8b334278fbd20a9a3d53988750533bf4d85df93588237838",
+   "vpSha": "1fc88d211ceb59826297649510942956326448bc25ad7e619978e9bb844380e9",
    "overflow": 0,
    "nav": "مسار المبيعات"
   },
@@ -2163,7 +2163,7 @@
    "width": 980,
    "dir": "rtl",
    "vp": "audit/shots/analytics_dark_980_rtl.png",
-   "vpSha": "6aa4910e6599f4f76884b6128f61d0627d5871250c39774ad581a0898d2e407e",
+   "vpSha": "f00ddeae0cef13417b01eee7028c95524dc0d3e5ec5643861a594aa04e615148",
    "overflow": 0,
    "nav": "التحليلات"
   },
@@ -2173,7 +2173,7 @@
    "width": 980,
    "dir": "rtl",
    "vp": "audit/shots/settings_dark_980_rtl.png",
-   "vpSha": "5526690f0fc2aa8dbc60424e8bfb75e3321554bbd760fdff484cd55e2572e284",
+   "vpSha": "e7f54ceae5554d8e36673bc1ce1493760b5b80e07e2b43c943e2b602d08a7d14",
    "overflow": 0,
    "nav": "إعدادات التطبيق"
   },
@@ -2183,7 +2183,7 @@
    "width": 980,
    "dir": "rtl",
    "vp": "audit/shots/campaign_dark_980_rtl.png",
-   "vpSha": "3e087c2f826436f27b98fc1d05c1bb32e94a3bca905431bcee7520ff5557f306",
+   "vpSha": "0017735aff53c52d407e12d2cb50bfaa05a6b14603edef0a5f4184319d7361aa",
    "overflow": 0,
    "modalBox": {
     "x": 24,
@@ -2200,7 +2200,7 @@
    "width": 1024,
    "dir": "rtl",
    "vp": "audit/shots/autopilot_dark_1024_rtl.png",
-   "vpSha": "0e6bf1239fcbf040e14d35f306437580492a605a8bae5781a43841ccf0c63c14",
+   "vpSha": "677bf691d9a02749fd5099e69cf20cdff6ddd6011edff43649507a19d78000e8",
    "overflow": 0,
    "nav": "home"
   },
@@ -2210,7 +2210,7 @@
    "width": 1024,
    "dir": "rtl",
    "vp": "audit/shots/advanced_dark_1024_rtl.png",
-   "vpSha": "fb9c648281fe03158d4843be4672975cf1a0b1c28e34961d38e0294c6dad5b6b",
+   "vpSha": "425450c452aee750cdcfbb0e5c3c8435e72fb42a50f8ab558ecfcb85bc6ee450",
    "overflow": 0,
    "nav": "متقدم"
   },
@@ -2220,7 +2220,7 @@
    "width": 1024,
    "dir": "rtl",
    "vp": "audit/shots/pipeline_dark_1024_rtl.png",
-   "vpSha": "be65f8a81e6a004a51fbb5fd5fffb37f79d3ab8a4fe01b84c6fd5a6625354063",
+   "vpSha": "8f30f57af0acea81f1fd2fc6101ad2fbf4951a5f62fb12ad14d24c2aa96c5569",
    "overflow": 0,
    "nav": "مسار المبيعات"
   },
@@ -2230,7 +2230,7 @@
    "width": 1024,
    "dir": "rtl",
    "vp": "audit/shots/analytics_dark_1024_rtl.png",
-   "vpSha": "4508a9f2a376e04128bd45fd428376ad05d95205fe4afe5aa44aa1da8bd40536",
+   "vpSha": "40420f685ee948145f8161989088b71b961ab9d789c4b10c8aa3b4360dd5d1b8",
    "overflow": 0,
    "nav": "التحليلات"
   },
@@ -2240,7 +2240,7 @@
    "width": 1024,
    "dir": "rtl",
    "vp": "audit/shots/settings_dark_1024_rtl.png",
-   "vpSha": "e7311fafc459d57f4fc6f2bb9f50dbd391c3e6212e20b1e1dbcde9e3bf0ff811",
+   "vpSha": "28614b861979a5a8feaf22b47a0fd417dcb98beda21cf98311de2cbc9d08aefb",
    "overflow": 0,
    "nav": "إعدادات التطبيق"
   },
@@ -2250,7 +2250,7 @@
    "width": 1024,
    "dir": "rtl",
    "vp": "audit/shots/campaign_dark_1024_rtl.png",
-   "vpSha": "d39495b1ad52485de7cd448fa660277dee86094bf248375571e93ea3b7d0ee10",
+   "vpSha": "a43bc604cbc38fee16f49b05d3e2e6493f1ba66ccd25240db1985ae1b3492266",
    "overflow": 0,
    "modalBox": {
     "x": 24,
@@ -2267,7 +2267,7 @@
    "width": 1280,
    "dir": "rtl",
    "vp": "audit/shots/autopilot_dark_1280_rtl.png",
-   "vpSha": "8acd1364eaf4b722421222e97cf04e4657e2d757f60fafbb42ea8ba9c10eaabb",
+   "vpSha": "2e3eb00a490e1e8f7f95e90499f180addaf972fb930ce0bb922f38df34c29e90",
    "overflow": 0,
    "nav": "home"
   },
@@ -2277,7 +2277,7 @@
    "width": 1280,
    "dir": "rtl",
    "vp": "audit/shots/advanced_dark_1280_rtl.png",
-   "vpSha": "c62b84d2c5e691b383e0db133fa02d6af67b18e3e63ea657ccc6379ce3b0799b",
+   "vpSha": "b249b56cc523e8a4c03f038765af26e3cddf7f3184560b9a0dd5222424303ba2",
    "overflow": 0,
    "nav": "متقدم"
   },
@@ -2287,7 +2287,7 @@
    "width": 1280,
    "dir": "rtl",
    "vp": "audit/shots/pipeline_dark_1280_rtl.png",
-   "vpSha": "e5f94564758b25e85dc531ba888735f858d480533555671823b6170857869755",
+   "vpSha": "c1182786e273d9ac4bcf161e9daae8ce0fce8e313203561a11c07c3ffbc24809",
    "overflow": 0,
    "nav": "مسار المبيعات"
   },
@@ -2297,7 +2297,7 @@
    "width": 1280,
    "dir": "rtl",
    "vp": "audit/shots/analytics_dark_1280_rtl.png",
-   "vpSha": "87ad58881bbd267e0b941fba9c24392943c999acc7f4b56697fe29a8f3718292",
+   "vpSha": "bd08601a11031329c0e8a28119fa723bdd1886409aacd0a087872caf704cd528",
    "overflow": 0,
    "nav": "التحليلات"
   },
@@ -2307,7 +2307,7 @@
    "width": 1280,
    "dir": "rtl",
    "vp": "audit/shots/settings_dark_1280_rtl.png",
-   "vpSha": "f792ae648caf8dfafff986feeda5d3aee1a195442ec21e511dae82efce92c617",
+   "vpSha": "10f6b1163fd9b6e14b7ae9d12ab96442bbfc45399aa9be095ba2dea042398c25",
    "overflow": 0,
    "nav": "إعدادات التطبيق"
   },
@@ -2317,7 +2317,7 @@
    "width": 1280,
    "dir": "rtl",
    "vp": "audit/shots/campaign_dark_1280_rtl.png",
-   "vpSha": "1925cc94d18203554874ccad6f16b105445fd282420d43c3389b74d5553cf901",
+   "vpSha": "21fdf0e50e1ab4b9c56b3b7e4c5f8a70416391deb83a32e5e1fc08854a8d383f",
    "overflow": 0,
    "modalBox": {
     "x": 24,
@@ -2334,7 +2334,7 @@
    "width": 1920,
    "dir": "rtl",
    "vp": "audit/shots/autopilot_dark_1920_rtl.png",
-   "vpSha": "c66810d2fb0c5141a315c40020fd62a2ce3d99807aba6e388cf2c9b78f9fd228",
+   "vpSha": "de351e639dbc53845614c147eb18f827e953b55f7e2613942bd0be85deb1b0c9",
    "overflow": 0,
    "nav": "home"
   },
@@ -2344,7 +2344,7 @@
    "width": 1920,
    "dir": "rtl",
    "vp": "audit/shots/advanced_dark_1920_rtl.png",
-   "vpSha": "7be7531e7b8506ef04139c724224d235cf637326404ef36aa94283d47ab1e730",
+   "vpSha": "a26da1efa5d1565803cf505c686275cd8de57231e00d893d03a95323c513a925",
    "overflow": 0,
    "nav": "متقدم"
   },
@@ -2354,7 +2354,7 @@
    "width": 1920,
    "dir": "rtl",
    "vp": "audit/shots/pipeline_dark_1920_rtl.png",
-   "vpSha": "933b7b64635867cc1ad89f24214c8653b4b7eb214b3d89e80a31f37b446ee021",
+   "vpSha": "782009fab45ffe2401492954d9462c8ab7e8ba7281635904372666901e692dae",
    "overflow": 0,
    "nav": "مسار المبيعات"
   },
@@ -2364,7 +2364,7 @@
    "width": 1920,
    "dir": "rtl",
    "vp": "audit/shots/analytics_dark_1920_rtl.png",
-   "vpSha": "462b9397f35365be8cb0dedef442b4cf7786e232ced6af38de5bcae57155ecbf",
+   "vpSha": "4cead40f9a8dd383daa7f6f06d715095ad5816dbe3dead5ed9c679213e0e5764",
    "overflow": 0,
    "nav": "التحليلات"
   },
@@ -2374,7 +2374,7 @@
    "width": 1920,
    "dir": "rtl",
    "vp": "audit/shots/settings_dark_1920_rtl.png",
-   "vpSha": "97f86c1d43f1392d2cde69718edc8e29b7ac32c0e62d10aa44255f91a7d07541",
+   "vpSha": "1368ce95bf402f88be4becf134bf451098c5b5c0015644a96414419e74def2e1",
    "overflow": 0,
    "nav": "إعدادات التطبيق"
   },
@@ -2384,7 +2384,7 @@
    "width": 1920,
    "dir": "rtl",
    "vp": "audit/shots/campaign_dark_1920_rtl.png",
-   "vpSha": "a8eab46c47479f2d242c11780c3955f32268933eb2a198d94745383f39b71b80",
+   "vpSha": "2aa23f233aa0a130c32e8dbf8d7a246bd574c2572b123b74126c0838bb02f092",
    "overflow": 0,
    "modalBox": {
     "x": 24,
@@ -2411,7 +2411,7 @@
    "width": 390,
    "dir": "rtl",
    "vp": "audit/shots/harvest_light_390_rtl.png",
-   "vpSha": "779a4ae2ab1c70107409615c7d4cbed6e98f88da1ff215e75af4939f6640345c",
+   "vpSha": "b7a46df84ee0fdafcc3a004245fcbff4670d7b92e38d271ae23d145fca61e87a",
    "overflow": 0,
    "nav": "اكتشف العملاء"
   },
@@ -2421,7 +2421,7 @@
    "width": 768,
    "dir": "rtl",
    "vp": "audit/shots/harvest_light_768_rtl.png",
-   "vpSha": "9c7a393966ea0289bd9c044ef8e63f25fa0e4da9260c1dbcbf4677cf44e79530",
+   "vpSha": "aa4d835895d7b3912eff503021f172f64b915c8e59dcb3b40666909f2e94e835",
    "overflow": 0,
    "nav": "اكتشف العملاء"
   },
@@ -2431,7 +2431,7 @@
    "width": 820,
    "dir": "rtl",
    "vp": "audit/shots/harvest_light_820_rtl.png",
-   "vpSha": "bf145b55c948b3e1d8d0259459cd8958529e1a39a41fa1b09bcc3aaae92bc87f",
+   "vpSha": "31e7240e5b8fd520ecc5288d6585e6d6a6ac89cba68bc5798d8a71f807610d64",
    "overflow": 0,
    "nav": "اكتشف العملاء"
   },
@@ -2441,7 +2441,7 @@
    "width": 980,
    "dir": "rtl",
    "vp": "audit/shots/harvest_light_980_rtl.png",
-   "vpSha": "b3555be9b18e1cd3023c463e883b6fb3df8d045cd35e916f393df44164d7b4a3",
+   "vpSha": "01b62d82f0b3beebbd2c36b3574751d780d96a6a411ccb0a7b569d10f2a56028",
    "overflow": 0,
    "nav": "اكتشف العملاء"
   },
@@ -2451,7 +2451,7 @@
    "width": 1024,
    "dir": "rtl",
    "vp": "audit/shots/harvest_light_1024_rtl.png",
-   "vpSha": "d5e7f8c9dd2d2ff4e9fa3cedd05827043d05e06b3fc65694fef8a634290b9939",
+   "vpSha": "0713f7ea8a2a4eb019e299a3023c8bbd41b926da1c57eece5a55602298fb5029",
    "overflow": 0,
    "nav": "اكتشف العملاء"
   },
@@ -2461,7 +2461,7 @@
    "width": 1280,
    "dir": "rtl",
    "vp": "audit/shots/harvest_light_1280_rtl.png",
-   "vpSha": "ed50d4b5e4cf893dd78754ce7104b15170552b7755ee6e530873f81bb17c35c6",
+   "vpSha": "89834839a0aba42801d2dcc230287b395c2fe0a6f78bf4a40724084b5b551fab",
    "overflow": 0,
    "nav": "اكتشف العملاء"
   },
@@ -2471,7 +2471,7 @@
    "width": 1920,
    "dir": "rtl",
    "vp": "audit/shots/harvest_light_1920_rtl.png",
-   "vpSha": "bbeab5bf87638b363aeb78423f7b3af3fb1863b2eab5a7ec3a7fe4b467bc5e15",
+   "vpSha": "ad7be01f6b4b2a266f5c7b31e98fad15ed819b4e8cd520cc57de12e942bcf452",
    "overflow": 0,
    "nav": "اكتشف العملاء"
   },
@@ -2481,7 +2481,7 @@
    "width": 375,
    "dir": "rtl",
    "vp": "audit/shots/harvest_dark_375_rtl.png",
-   "vpSha": "ef4498874fb9b47f6344c28772eac72a09595a6bb2c576a3b775d87c9e41c9de",
+   "vpSha": "e9b3dd5001b7a5bdf249b1a1dbecd91e4a29ba615bc61a17b7e8af94d3d89a5c",
    "overflow": 0,
    "nav": "اكتشف العملاء"
   },
@@ -2501,7 +2501,7 @@
    "width": 768,
    "dir": "rtl",
    "vp": "audit/shots/harvest_dark_768_rtl.png",
-   "vpSha": "de23607afb26ac0870b0190575dae0c4270d8dee0fd36893239112e9ee74077b",
+   "vpSha": "d24b9f3150bb5fc4032a823f3548cb949af63ffebac1b281ce42dafbe13a4793",
    "overflow": 0,
    "nav": "اكتشف العملاء"
   },
@@ -2511,7 +2511,7 @@
    "width": 820,
    "dir": "rtl",
    "vp": "audit/shots/harvest_dark_820_rtl.png",
-   "vpSha": "a325495aba21f00fcd5a4d2899a61256b3467fca943341fd99ce6225981588e3",
+   "vpSha": "3bbac41f9bb2ef1fac65743dae944110558590019b54d6715ce31533b6638166",
    "overflow": 0,
    "nav": "اكتشف العملاء"
   },
@@ -2521,7 +2521,7 @@
    "width": 980,
    "dir": "rtl",
    "vp": "audit/shots/harvest_dark_980_rtl.png",
-   "vpSha": "d0051e565bcc544b21a0fa3cb643163f3612ccf2b37cb5710ab36248e211dbb6",
+   "vpSha": "a3a222c8cf5de1ff1f5b73e53ec0b7a099743ffb64c5c574523564e04924ac1a",
    "overflow": 0,
    "nav": "اكتشف العملاء"
   },
@@ -2531,7 +2531,7 @@
    "width": 1024,
    "dir": "rtl",
    "vp": "audit/shots/harvest_dark_1024_rtl.png",
-   "vpSha": "67f6f1c3a28ac97ea0b90bfae6ed4cab286160ad3885a4b064ecfc4b3fba747c",
+   "vpSha": "db0c553dbfc43a21a75297f93fbd4c40403d059e4168b4bcaadb76012965a721",
    "overflow": 0,
    "nav": "اكتشف العملاء"
   },
@@ -2541,7 +2541,7 @@
    "width": 1280,
    "dir": "rtl",
    "vp": "audit/shots/harvest_dark_1280_rtl.png",
-   "vpSha": "a45b871a21b04a7e46db36cb14efee246869b3c7ef43f024a8eead6421488096",
+   "vpSha": "9af5eeafecfe1a6e4ffdf32f3cbb0ba8de1dab53ac5a73549e817ff98278b453",
    "overflow": 0,
    "nav": "اكتشف العملاء"
   },
@@ -2551,7 +2551,7 @@
    "width": 1920,
    "dir": "rtl",
    "vp": "audit/shots/harvest_dark_1920_rtl.png",
-   "vpSha": "ae15523647756e49534784c2297afb1e6b124bbe3c8722d4b2384d6ff81c47f7",
+   "vpSha": "1c481832f016cd71ae3dcbe42c259a6d96ac6f5545c53f561a10e8edfa1c2aa1",
    "overflow": 0,
    "nav": "اكتشف العملاء"
   }

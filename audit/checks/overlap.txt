@@ -31,4 +31,3 @@ clear dark rtl 1024 fixed elements 3
 clear dark rtl 1280 fixed elements 3
 clear dark rtl 1920 fixed elements 3
 TOTAL_OVERLAPS 0 CELLS 32
-OVERLAP_EXIT:0

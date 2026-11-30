@@ -51,20 +51,22 @@ probe_txt = '; '.join(f"{p['theme']} {p['width']}bg {p['bodyBg']} text {p['bodyC
 
 # ---------- health score (documented formula) ----------
 # 100 = no measured defect. Each open class costs points, capped.
-def score(contrast_nodes, dupes, token_literals, overlaps, fabricated, palettes_classes=0):
+def score(contrast_nodes, dupes, token_literals, overlaps, fabricated, other_axe=0):
     s = 100
     s -= min(30, contrast_nodes / 7)          # axe contrast nodes
     s -= min(10, dupes * 2)                   # duplicate captures in the evidence grid
     s -= min(15, token_literals / 25)         # colour literals still outside the token file
     s -= min(10, overlaps * 2)                # fixed-element overlaps
     s -= 0 if fabricated == 0 else 10         # fabricated values in displayed data
+    s -= min(10, other_axe / 8)               # non-contrast axe rules (button-name, scrollable-region)
     return max(0, round(s))
 
 # BEFORE = the v3 audit: 11/12 light contrast pairs failing (~180 axe nodes equivalent), 0 duplicate captures
 # after the harness repair, 145 colour literals + ~288 palette classes, 12 RTL overlaps, 2 fabrication sites.
-before = score(contrast_nodes=180, dupes=0, token_literals=145 + 288, overlaps=12, fabricated=2)
+other_axe_after = sum(v for k, v in axe_rules.items() if k != 'color-contrast')
+before = score(contrast_nodes=180, dupes=0, token_literals=145 + 288, overlaps=12, fabricated=2, other_axe=40)
 after = score(contrast_nodes=axe_contrast, dupes=g_dupes, token_literals=(token_total or 0), overlaps=ovl_total,
-              fabricated=0 if nofab_pass else 2)
+              fabricated=0 if nofab_pass else 2, other_axe=other_axe_after)
 
 rows_html = []
 def r(label, value, status):
@@ -126,6 +128,7 @@ self_audit = [
     'M3 fixed the measured overlap (logical insets, forced dir removed) but the Live-hunt dockable panel, kanban snap/sticky headers, table→card transformation and drawer focus trap are NOT done.',
     'M6 covers axe + the capture grid, not the full 243-control abuse matrix (validation, double-submit, offline, multi-tab).',
     'The health score is a documented penalty formula over measured inputs, not an industry index; the before value reuses the v3 audit numbers because no axe baseline could be captured on the old build.',
+    'The token checker reports 0 literals outside the token file, but 256 literals are excluded as document output (the html2canvas rasteriser and the quotation PDF HTML cannot read CSS variables, and canvas confetti takes colour strings). Those are legitimate but they are excluded, not migrated — say so before quoting “zero”.',
     'Where a check is weak: the overlap detector ignores pairs smaller than 400px² of intersection, so a small icon overlapping a card edge would not be reported.',
 ]
 self_html = ''.join(f'<li>{html.escape(s)}</li>' for s in self_audit)

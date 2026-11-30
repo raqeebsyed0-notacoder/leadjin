@@ -1,0 +1,5 @@
+token check — colour literals / palette classes outside the token file
+scanned: 119 files | offenders: 0 | total: 0
+excluded as document output (email HTML, variables impossible): 256 literals
+RESULT: PASS
+wrote /home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/checks/token-check.json

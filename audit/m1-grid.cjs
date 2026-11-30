@@ -98,7 +98,7 @@ const L = {
 
     for (const name of ['advanced', 'harvest', 'pipeline', 'analytics', 'settings']) {
       await openNav(page);
-      const used = await clickLabel(page, name === 'advanced' ? ['Advanced', 'متقدم'] : name === 'harvest' ? ['Harvest', 'اكتشاف'] : L[name]);
+      const used = await clickLabel(page, name === 'advanced' ? ['Advanced', 'متقدم'] : name === 'harvest' ? ['Harvest', 'اكتشف العملاء'] : L[name]);
       await page.waitForTimeout(1300);
       if (!used) { results.push({ page: name, theme, width, dir, err: 'nav-not-found' }); continue; }
       const h = await textHash(page);
