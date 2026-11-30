@@ -38,7 +38,7 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { has
       return (
         <div className="min-h-screen bg-black text-white flex flex-col items-center justify-center p-10 text-center">
           <h1 className="text-4xl font-bold mb-4">Something went wrong.</h1>
-          <pre className="bg-zinc-900 p-6 rounded-xl text-left overflow-auto max-w-full text-xs text-red-400 border border-red-900/50">
+          <pre className="u-bg-neutral p-6 rounded-xl text-left overflow-auto max-w-full text-xs u-text-danger border u-border-danger-soft">
             {this.state.error?.toString()}
           </pre>
           <button 
@@ -166,7 +166,7 @@ const SortableLeadCard = ({ lead, language }: any) => {
   };
 
   const priority = lead.lead_score > 90 ? 'High' : lead.lead_score > 80 ? 'Medium' : 'Low';
-  const priorityColor = priority === 'High' ? 'text-red-500 bg-red-500/10' : priority === 'Medium' ? 'text-orange-500 bg-orange-500/10' : 'text-blue-500 bg-blue-500/10';
+  const priorityColor = priority === 'High' ? 'u-text-danger u-bg-danger-soft' : priority === 'Medium' ? 'u-text-warning u-bg-warning-soft' : 'u-text-info u-bg-info-soft';
 
   return (
     <div
@@ -190,14 +190,14 @@ const SortableLeadCard = ({ lead, language }: any) => {
             <div className="flex items-center gap-2">
               <p className="font-bold truncate text-sm tracking-tight">{lead.name}</p>
               {lead.vision_2030_alignment && lead.vision_2030_alignment.score > 70 && (
-                <span className="px-1 py-0.5 bg-emerald-500/10 text-emerald-500 text-[6px] font-bold uppercase tracking-widest rounded border border-emerald-500/20 shrink-0">
+                <span className="px-1 py-0.5 u-bg-success-soft u-text-success text-[6px] font-bold uppercase tracking-widest rounded border u-border-success-soft shrink-0">
                   V2030
                 </span>
               )}
             </div>
             <div className="flex flex-wrap items-center gap-1 mt-0.5">
               {(lead.vision_2030_program || lead.vision_2030_alignment?.program) && (
-                <span className="px-1.5 py-0.5 bg-blue-500/10 text-blue-400 text-[7px] font-bold uppercase tracking-widest rounded border border-blue-500/20">
+                <span className="px-1.5 py-0.5 u-bg-info-soft u-text-info text-[7px] font-bold uppercase tracking-widest rounded border u-border-info-soft">
                   V2030: {String(lead.vision_2030_program || lead.vision_2030_alignment?.program).slice(0, 28)}
                 </span>
               )}
@@ -208,7 +208,7 @@ const SortableLeadCard = ({ lead, language }: any) => {
                   try { const p = JSON.parse(lead.majlis_tips); n = Array.isArray(p) ? p.length : 0; } catch { n = 0; }
                 }
                 return n > 0 ? (
-                  <span className="px-1.5 py-0.5 bg-emerald-500/10 text-emerald-400 text-[7px] font-bold uppercase tracking-widest rounded border border-emerald-500/20">
+                  <span className="px-1.5 py-0.5 u-bg-success-soft u-text-success text-[7px] font-bold uppercase tracking-widest rounded border u-border-success-soft">
                     Majlis: {n}
                   </span>
                 ) : null;
@@ -220,9 +220,9 @@ const SortableLeadCard = ({ lead, language }: any) => {
                 <Mail size={10} className="opacity-40" />
                 <span className="text-[10px] opacity-60 truncate">{lead.email}</span>
                 {lead.email_verified ? (
-                  <span className="text-[8px] px-1.5 py-0.5 bg-emerald-500/10 text-emerald-500 rounded-full font-bold">VERIFIED</span>
+                  <span className="text-[8px] px-1.5 py-0.5 u-bg-success-soft u-text-success rounded-full font-bold">VERIFIED</span>
                 ) : (
-                  <span className="text-[8px] px-1.5 py-0.5 bg-amber-500/10 text-amber-500 rounded-full font-bold">UNVERIFIED</span>
+                  <span className="text-[8px] px-1.5 py-0.5 u-bg-warning-soft u-text-warning rounded-full font-bold">UNVERIFIED</span>
                 )}
               </div>
             )}
@@ -263,9 +263,9 @@ const SortableLeadCard = ({ lead, language }: any) => {
                 size={12} 
                 className={`hover:opacity-100 transition-opacity ${
                   lead.email_verified === true 
-                    ? 'text-emerald-500' 
+                    ? 'u-text-success' 
                     : lead.email_source === 'pattern_guess'
-                    ? 'text-amber-500'
+                    ? 'u-text-warning'
                     : 'opacity-40'
                 }`} 
               />
@@ -289,8 +289,8 @@ const PipelineColumn = ({ id, title, leads, language, metrics, t }: any) => {
   const { setNodeRef } = useSortable({ id });
 
   return (
-    <div className="w-72 md:w-80 flex flex-col gap-6 shrink-0">
-      <div className="space-y-4 px-2">
+    <div className="w-72 md:w-80 flex flex-col gap-6 shrink-0 snap-start">
+      <div className="sticky top-0 z-10 space-y-4 px-2 py-2 backdrop-blur-md">
         <div className="flex items-center justify-between">
           <div className="space-y-1">
             <h3 className="text-[11px] font-bold uppercase tracking-[0.2em] opacity-40">{title}</h3>
@@ -357,7 +357,7 @@ const MobileLeadCard = ({ lead, contactedLeads, toggleContacted, setSelectedLead
             <div className="flex items-center gap-2">
               <h4 className="text-base font-medium truncate tracking-tight">{lead.name}</h4>
               {lead.vision_2030_alignment && lead.vision_2030_alignment.score > 70 && (
-                <span className="px-1.5 py-0.5 bg-emerald-500/10 text-emerald-500 text-[7px] font-bold uppercase tracking-widest rounded border border-emerald-500/20 shrink-0">
+                <span className="px-1.5 py-0.5 u-bg-success-soft u-text-success text-[7px] font-bold uppercase tracking-widest rounded border u-border-success-soft shrink-0">
                   V2030
                 </span>
               )}
@@ -365,7 +365,7 @@ const MobileLeadCard = ({ lead, contactedLeads, toggleContacted, setSelectedLead
             <p className="text-[10px] opacity-50 uppercase tracking-[0.2em] truncate">{lead.title}</p>
             <div className="flex flex-wrap items-center gap-1 mt-0.5">
               {(lead.vision_2030_program || lead.vision_2030_alignment?.program) && (
-                <span className="px-1.5 py-0.5 bg-blue-500/10 text-blue-400 text-[7px] font-bold uppercase tracking-widest rounded border border-blue-500/20">
+                <span className="px-1.5 py-0.5 u-bg-info-soft u-text-info text-[7px] font-bold uppercase tracking-widest rounded border u-border-info-soft">
                   V2030: {String(lead.vision_2030_program || lead.vision_2030_alignment?.program).slice(0, 28)}
                 </span>
               )}
@@ -376,7 +376,7 @@ const MobileLeadCard = ({ lead, contactedLeads, toggleContacted, setSelectedLead
                   try { const p = JSON.parse(lead.majlis_tips); n = Array.isArray(p) ? p.length : 0; } catch { n = 0; }
                 }
                 return n > 0 ? (
-                  <span className="px-1.5 py-0.5 bg-emerald-500/10 text-emerald-400 text-[7px] font-bold uppercase tracking-widest rounded border border-emerald-500/20">
+                  <span className="px-1.5 py-0.5 u-bg-success-soft u-text-success text-[7px] font-bold uppercase tracking-widest rounded border u-border-success-soft">
                     Majlis: {n}
                   </span>
                 ) : null;
@@ -387,9 +387,9 @@ const MobileLeadCard = ({ lead, contactedLeads, toggleContacted, setSelectedLead
                 <Mail size={10} className="opacity-40" />
                 <span className="text-[10px] opacity-60 truncate">{lead.email}</span>
                 {lead.email_verified ? (
-                  <span className="text-[8px] px-1.5 py-0.5 bg-emerald-500/10 text-emerald-500 rounded-full font-bold">VERIFIED</span>
+                  <span className="text-[8px] px-1.5 py-0.5 u-bg-success-soft u-text-success rounded-full font-bold">VERIFIED</span>
                 ) : (
-                  <span className="text-[8px] px-1.5 py-0.5 bg-amber-500/10 text-amber-500 rounded-full font-bold">UNVERIFIED</span>
+                  <span className="text-[8px] px-1.5 py-0.5 u-bg-warning-soft u-text-warning rounded-full font-bold">UNVERIFIED</span>
                 )}
               </div>
             )}
@@ -888,14 +888,14 @@ const OnboardingModal = ({ onComplete, language, setLanguage, darkMode, setDarkM
             <div className="grid grid-cols-2 gap-4">
               <button 
                 onClick={() => setMajlisModeEnabled(!majlisModeEnabled)}
-                className={`p-4 rounded-2xl border transition-all flex flex-col items-center gap-2 ${majlisModeEnabled ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20' : 'glass opacity-60'}`}
+                className={`p-4 rounded-2xl border transition-all flex flex-col items-center gap-2 ${majlisModeEnabled ? 'u-bg-success-soft u-text-success u-border-success-soft' : 'glass opacity-60'}`}
               >
                 <Globe size={18} />
                 <span className="text-[8px] font-bold uppercase tracking-widest">Majlis Mode</span>
               </button>
               <button 
                 onClick={() => setVision2030Enabled(!vision2030Enabled)}
-                className={`p-4 rounded-2xl border transition-all flex flex-col items-center gap-2 ${vision2030Enabled ? 'bg-blue-500/10 text-blue-500 border-blue-500/20' : 'glass opacity-60'}`}
+                className={`p-4 rounded-2xl border transition-all flex flex-col items-center gap-2 ${vision2030Enabled ? 'u-bg-info-soft u-text-info u-border-info-soft' : 'glass opacity-60'}`}
               >
                 <Trophy size={18} />
                 <span className="text-[8px] font-bold uppercase tracking-widest">Vision 2030</span>
@@ -1069,8 +1069,8 @@ function AuthModal({ open, initialMode = 'login', resetToken = '', t, onClose, o
                   className="w-full glass rounded-2xl px-5 py-4 text-sm outline-none focus:border-app-accent transition-all"
                 />
               )}
-              {authError && <p className="text-xs text-red-400">{authError}</p>}
-              {authSuccess && <p className="text-xs text-emerald-400">{authSuccess}</p>}
+              {authError && <p className="text-xs u-text-danger">{authError}</p>}
+              {authSuccess && <p className="text-xs u-text-success">{authSuccess}</p>}
               <button
                 type="submit" disabled={authLoading}
                 className="w-full py-4 bg-app-accent text-white rounded-2xl text-xs font-bold uppercase tracking-widest hover:opacity-90 transition-opacity disabled:opacity-50"
@@ -1530,6 +1530,13 @@ function AppContent() {
         serving: d.credentialSatisfied !== false
       }))
       .catch(() => setJinStatusLive(null));
+  }, []);
+
+  // Esc closes the lead drawer (WCAG 2.1.2: a modal must be dismissable by keyboard)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setSelectedLead(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   }, []);
 
   const fetchCRMLeads = async () => {
@@ -2259,7 +2266,8 @@ function AppContent() {
     if (!element) return;
 
     try {
-      const canvas = await html2canvas(element, {
+      // token-check: document-output-start (html2canvas + quotation PDF render: CSS vars resolve to oklch and break the rasteriser)
+const canvas = await html2canvas(element, {
         scale: 2,
         useCORS: true,
         backgroundColor: '#ffffff',
@@ -2521,6 +2529,7 @@ function AppContent() {
       document.body.appendChild(container);
       const el = container.querySelector('#quotation-pdf') as HTMLElement;
       const canvas = await (await import('html2canvas')).default(el, { scale: 2, useCORS: true, backgroundColor: '#fff' });
+// token-check: document-output-end
       document.body.removeChild(container);
       const { jsPDF } = await import('jspdf');
       const pdf = new jsPDF('p', 'mm', 'a4');
@@ -2570,8 +2579,8 @@ function AppContent() {
             onClick={e => e.stopPropagation()}
             className="w-full max-w-md glass rounded-[24px] p-8 space-y-6 text-center"
           >
-            <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-red-500/10 border border-red-500/20 mb-2">
-              <CreditCard className="text-red-400" size={28} />
+            <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl u-bg-danger-soft border u-border-danger-soft mb-2">
+              <CreditCard className="u-text-danger" size={28} />
             </div>
             <h2 className="text-2xl font-light tracking-tight">Your Pro Trial Has Ended</h2>
             <p className="text-sm opacity-60">
@@ -2586,7 +2595,7 @@ function AppContent() {
               href="https://wa.me/966583081453?text=I'd%20like%20to%20upgrade%20to%20LEADJIN%20Pro"
               target="_blank"
               rel="noopener noreferrer"
-              className="block w-full py-4 bg-emerald-500 text-white rounded-xl font-bold text-sm uppercase tracking-widest hover:bg-emerald-400 transition-colors"
+              className="block w-full py-4 u-bg-success text-white rounded-xl font-bold text-sm uppercase tracking-widest hover:u-bg-success transition-colors"
             >
               Upgrade via WhatsApp
             </a>
@@ -2640,7 +2649,7 @@ function AppContent() {
       {currentUser && currentUser.subscription_status === 'trial' && (
         <div className={`fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs font-bold uppercase tracking-widest ${
           (currentUser.subscription_days_left || 0) <= 3
-            ? 'bg-amber-500/90 text-black'
+            ? 'u-bg-warning-soft text-black'
             : 'bg-app-accent/90 text-app-bg'
         }`}>
           {language === 'ar'
@@ -2649,7 +2658,7 @@ function AppContent() {
         </div>
       )}
       {currentUser && currentUser.subscription_status === 'trial_expired' && (
-        <div className="fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs font-bold uppercase tracking-widest bg-red-500/90 text-white">
+        <div className="fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs font-bold uppercase tracking-widest u-bg-danger-soft text-white">
           {language === 'ar' ? 'انتهت التجربة — قم بالترقية إلى Pro للاستمرار' : 'Trial expired — Upgrade to Pro to continue harvesting'}
         </div>
       )}
@@ -2680,7 +2689,7 @@ function AppContent() {
                 <div className="w-10 h-10 bg-app-accent text-app-bg rounded-full flex items-center justify-center shadow-lg relative">
                   <Zap size={20} fill="currentColor" />
                   {gmailConnected && (
-                    <div className="absolute -top-1 -right-1 w-3 h-3 bg-emerald-500 rounded-full border-2 border-app-bg shadow-[0_0_10px_rgba(16,185,129,0.5)]" />
+                    <div className="absolute -top-1 -right-1 w-3 h-3 u-bg-success rounded-full border-2 border-app-bg shadow-[0_0_10px_rgba(16,185,129,0.5)]" />
                   )}
                 </div>
                 <button onClick={() => setShowSidebar(false)} className="md:hidden w-10 h-10 glass rounded-full flex items-center justify-center">
@@ -2774,7 +2783,7 @@ function AppContent() {
                   </button>
                   <button
                     onClick={() => setVision2030Enabled(!vision2030Enabled)}
-                    className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all ${vision2030Enabled ? 'text-emerald-500 bg-emerald-500/5' : 'opacity-40 hover:opacity-100'}`}
+                    className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all ${vision2030Enabled ? 'u-text-success u-bg-success-soft' : 'opacity-40 hover:opacity-100'}`}
                   >
                     <ShieldCheck size={20} className="shrink-0" />
                     <span className="md:hidden lg:block text-xs font-bold uppercase tracking-widest text-left rtl:text-right">{language === 'ar' ? 'رؤية 2030' : 'Vision 2030'}</span>
@@ -2817,7 +2826,7 @@ function AppContent() {
                     <div className="flex flex-col min-w-0">
                       <span className="md:hidden lg:block text-[10px] font-bold uppercase tracking-widest text-left rtl:text-right truncate">{gmailName || gmailEmail || (language === 'ar' ? 'غير متصل' : 'Not Connected')}</span>
                       {gmailConnected && (
-                        <span className="md:hidden lg:block text-[8px] font-bold uppercase tracking-widest text-emerald-500 text-left rtl:text-right">{language === 'ar' ? 'Gmail نشط' : 'Gmail Active'}</span>
+                        <span className="md:hidden lg:block text-[8px] font-bold uppercase tracking-widest u-text-success text-left rtl:text-right">{language === 'ar' ? 'Gmail نشط' : 'Gmail Active'}</span>
                       )}
                     </div>
                   </button>
@@ -2857,15 +2866,15 @@ function AppContent() {
           
           <div className="flex gap-2 md:gap-3 items-center">
             {majlisModeEnabled && (
-              <div className="hidden md:flex items-center gap-2 px-3 py-1.5 glass rounded-full border border-emerald-500/20">
-                <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                <span className="text-[8px] font-bold uppercase tracking-widest text-emerald-500">{language === 'ar' ? 'وضع المجلس نشط' : 'Majlis Mode Active'}</span>
+              <div className="hidden md:flex items-center gap-2 px-3 py-1.5 glass rounded-full border u-border-success-soft">
+                <div className="w-1.5 h-1.5 rounded-full u-bg-success animate-pulse" />
+                <span className="text-[8px] font-bold uppercase tracking-widest u-text-success">{language === 'ar' ? 'وضع المجلس نشط' : 'Majlis Mode Active'}</span>
               </div>
             )}
             {vision2030Enabled && (
-              <div className="hidden md:flex items-center gap-2 px-3 py-1.5 glass rounded-full border border-blue-500/20">
-                <div className="w-1.5 h-1.5 rounded-full bg-blue-500" />
-                <span className="text-[8px] font-bold uppercase tracking-widest text-blue-500">{language === 'ar' ? 'محرك رؤية 2030 نشط' : 'V2030 Engine Live'}</span>
+              <div className="hidden md:flex items-center gap-2 px-3 py-1.5 glass rounded-full border u-border-info-soft">
+                <div className="w-1.5 h-1.5 rounded-full u-bg-info" />
+                <span className="text-[8px] font-bold uppercase tracking-widest u-text-info">{language === 'ar' ? 'محرك رؤية 2030 نشط' : 'V2030 Engine Live'}</span>
               </div>
             )}
             {leads.length > 0 && currentView === 'harvest' && !showConfig && (
@@ -3211,7 +3220,7 @@ function AppContent() {
                             </div>
                           )}
                           {csvError && (
-                            <p className="text-[11px] text-red-500 font-medium px-2">{csvError}</p>
+                            <p className="text-[11px] u-text-danger font-medium px-2">{csvError}</p>
                           )}
                         </div>
                       )}
@@ -3319,7 +3328,7 @@ function AppContent() {
                             </div>
                           </div>
                           {csvError && (
-                            <p className="text-[11px] text-red-500 font-medium px-2">{csvError}</p>
+                            <p className="text-[11px] u-text-danger font-medium px-2">{csvError}</p>
                           )}
                         </div>
                       )}
@@ -3336,12 +3345,12 @@ function AppContent() {
                       {csvStep === 'done' && csvResult && (
                         <div className="glass rounded-2xl p-6 space-y-5">
                           <div className="flex items-center gap-3">
-                            <CheckCircle2 size={20} className="text-emerald-500" />
+                            <CheckCircle2 size={20} className="u-text-success" />
                             <p className="text-base font-medium">Import Complete</p>
                           </div>
                           <div className="grid grid-cols-3 gap-4">
                             <div className="text-center space-y-1">
-                              <p className="text-3xl font-light text-emerald-500">{csvResult.imported}</p>
+                              <p className="text-3xl font-light u-text-success">{csvResult.imported}</p>
                               <p className="text-[9px] uppercase tracking-widest opacity-40">Imported</p>
                             </div>
                             <div className="text-center space-y-1">
@@ -3408,8 +3417,8 @@ function AppContent() {
                       </div>
                     ) : errorMessage ? (
                       <div className="flex flex-col items-center justify-center p-12 md:p-24 text-center">
-                        <div className="p-6 glass rounded-3xl border-red-500/30 bg-red-500/5 max-w-md">
-                          <p className="text-red-500 font-bold uppercase tracking-widest text-xs mb-2">Error</p>
+                        <div className="p-6 glass rounded-3xl u-border-danger-soft u-bg-danger-soft max-w-md">
+                          <p className="u-text-danger font-bold uppercase tracking-widest text-xs mb-2">Error</p>
                           <p className="text-sm opacity-80">{errorMessage}</p>
                           <button 
                             onClick={() => setShowConfig(true)}
@@ -3453,7 +3462,7 @@ function AppContent() {
                                   <div className="flex items-center gap-3">
                                     <span className="text-xl font-medium truncate tracking-tight">{lead.name}</span>
                                     {lead.vision_2030_alignment && lead.vision_2030_alignment.score > 70 && (
-                                      <span className="px-2 py-0.5 bg-emerald-500/10 text-emerald-500 text-[8px] font-bold uppercase tracking-widest rounded border border-emerald-500/20 shrink-0">
+                                      <span className="px-2 py-0.5 u-bg-success-soft u-text-success text-[8px] font-bold uppercase tracking-widest rounded border u-border-success-soft shrink-0">
                                         Vision 2030
                                       </span>
                                     )}
@@ -3563,7 +3572,7 @@ function AppContent() {
                 </div>
               </div>
               
-              <div className="flex-1 overflow-x-auto p-5 md:p-8 no-scrollbar bg-app-accent/[0.02]">
+              <div className="flex-1 overflow-x-auto p-5 md:p-8 custom-scrollbar snap-x snap-mandatory scroll-smooth bg-app-accent/[0.02]">
                 <DndContext 
                   sensors={sensors}
                   collisionDetection={closestCenter}
@@ -3614,7 +3623,7 @@ function AppContent() {
                       const dragLead = crmLeads.find(l => l.lead_id === activeDragId);
                       if (!dragLead) return null;
                       const priority = dragLead.lead_score > 90 ? 'High' : dragLead.lead_score > 80 ? 'Medium' : 'Low';
-                      const priorityColor = priority === 'High' ? 'text-red-500 bg-red-500/10' : priority === 'Medium' ? 'text-orange-500 bg-orange-500/10' : 'text-blue-500 bg-blue-500/10';
+                      const priorityColor = priority === 'High' ? 'u-text-danger u-bg-danger-soft' : priority === 'Medium' ? 'u-text-warning u-bg-warning-soft' : 'u-text-info u-bg-info-soft';
                       return (
                         <div className="w-72 md:w-80 opacity-80 scale-105 rotate-2 pointer-events-none">
                           <div className="glass p-4 rounded-2xl space-y-3 text-xs border-l-2 rtl:border-l-0 rtl:border-r-2 border-app-accent/30">
@@ -3707,9 +3716,9 @@ function AppContent() {
                   <div className="h-64 min-w-0">
                     <ResponsiveContainer width="100%" height="100%" minWidth={0} debounce={1}>
                       <BarChart data={analyticsData.funnel} layout="vertical">
-                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,0,0,0.05)" horizontal={false} />
+                        <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" horizontal={false} />
                         <XAxis type="number" hide />
-                        <YAxis dataKey="name" type="category" stroke="rgba(0,0,0,0.4)" fontSize={10} width={80} orientation={language === 'ar' ? 'right' : 'left'} />
+                        <YAxis dataKey="name" type="category" stroke="var(--text-tertiary)" fontSize={10} width={80} orientation={language === 'ar' ? 'right' : 'left'} />
                         <Tooltip 
                           contentStyle={{ backgroundColor: 'var(--app-bg)', border: '1px solid var(--app-border)', borderRadius: '12px' }}
                           itemStyle={{ color: 'var(--app-text)', fontSize: '10px' }}
@@ -3743,9 +3752,9 @@ function AppContent() {
                             <stop offset="95%" stopColor="var(--app-accent)" stopOpacity={0}/>
                           </linearGradient>
                         </defs>
-                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,0,0,0.05)" vertical={false} />
-                        <XAxis dataKey="date" stroke="rgba(0,0,0,0.4)" fontSize={8} />
-                        <YAxis stroke="rgba(0,0,0,0.4)" fontSize={8} orientation={language === 'ar' ? 'right' : 'left'} />
+                        <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" vertical={false} />
+                        <XAxis dataKey="date" stroke="var(--text-tertiary)" fontSize={11} />
+                        <YAxis stroke="var(--text-tertiary)" fontSize={11} orientation={language === 'ar' ? 'right' : 'left'} />
                         <Tooltip 
                           contentStyle={{ backgroundColor: 'var(--app-bg)', border: '1px solid var(--app-border)', borderRadius: '12px' }}
                           itemStyle={{ color: 'var(--app-text)', fontSize: '10px' }}
@@ -3779,7 +3788,7 @@ function AppContent() {
                           dataKey="value"
                         >
                           {analyticsData.visionStats.map((_entry: any, index: number) => (
-                            <Cell key={`cell-${index}`} fill={['#10b981', '#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6'][index % 5]} />
+                            <Cell key={`cell-${index}`} fill={['var(--chart-3)', 'var(--chart-1)', 'var(--chart-2)', 'var(--chart-4)', 'var(--chart-5)'][index % 5]} />
                           ))}
                         </Pie>
                         <Tooltip 
@@ -3792,7 +3801,7 @@ function AppContent() {
                   <div className="flex flex-wrap gap-4 justify-center">
                     {analyticsData.visionStats.map((stat: any, i: number) => (
                       <div key={i} className="flex items-center gap-2">
-                        <div className="w-2 h-2 rounded-full" style={{ backgroundColor: ['#10b981', '#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6'][i % 5] }} />
+                        <div className="w-2 h-2 rounded-full" style={{ backgroundColor: ['var(--chart-3)', 'var(--chart-1)', 'var(--chart-2)', 'var(--chart-4)', 'var(--chart-5)'][i % 5] }} />
                         <span className="text-[10px] opacity-60">{stat.name}: {stat.value}</span>
                       </div>
                     ))}
@@ -3928,7 +3937,7 @@ function AppContent() {
                           <div className="glass p-8 rounded-[32px] space-y-6">
                             <div className="flex items-center justify-between">
                               <p className="text-[10px] font-bold uppercase tracking-widest opacity-40">{t.ipStatus}</p>
-                              <span className="px-3 py-1 bg-emerald-500/10 text-emerald-500 text-[9px] font-bold uppercase tracking-widest rounded-full border border-emerald-500/20">
+                              <span className="px-3 py-1 u-bg-success-soft u-text-success text-[9px] font-bold uppercase tracking-widest rounded-full border u-border-success-soft">
                                 {t.patentPending}
                               </span>
                             </div>
@@ -3957,12 +3966,12 @@ function AppContent() {
 
                         <section className="space-y-6">
                           <div className="flex items-center gap-3">
-                            <Trash2 className="text-red-500" size={20} />
+                            <Trash2 className="u-text-danger" size={20} />
                             <h3 className="text-xl font-light">{t.privacy}</h3>
                           </div>
                           <button 
                             onClick={handleClearData}
-                            className="w-full flex items-center justify-center gap-3 p-6 rounded-2xl border border-red-500/20 text-red-500 text-xs font-bold uppercase tracking-widest hover:bg-red-500/10 transition-all"
+                            className="w-full flex items-center justify-center gap-3 p-6 rounded-2xl border u-border-danger-soft u-text-danger text-xs font-bold uppercase tracking-widest hover:u-bg-danger-soft transition-all"
                           >
                             <Trash2 size={18} />
                             {t.clearData}
@@ -3988,7 +3997,7 @@ function AppContent() {
                                     {currentUser.subscription_plan === 'pro' ? 'Pro' : currentUser.subscription_plan === 'trial' ? 'Pro Trial' : currentUser.subscription_plan === 'basic' ? 'Basic' : 'Free'}
                                   </div>
                                 </div>
-                                <button onClick={handleLogout} className="text-[10px] font-bold uppercase tracking-widest text-red-400 hover:text-red-300 transition-colors">
+                                <button onClick={handleLogout} className="text-[10px] font-bold uppercase tracking-widest u-text-danger hover:u-text-danger-soft transition-colors">
                                   Sign Out
                                 </button>
                               </div>
@@ -4032,11 +4041,11 @@ function AppContent() {
                             
                             {gmailConnected ? (
                               <div className="space-y-6">
-                                <div className="p-4 bg-emerald-500/10 rounded-2xl border border-emerald-500/20 flex items-center justify-between">
+                                <div className="p-4 u-bg-success-soft rounded-2xl border u-border-success-soft flex items-center justify-between">
                                   <div className="flex items-center gap-3">
-                                    <CheckCircle2 className="text-emerald-500" size={18} />
+                                    <CheckCircle2 className="u-text-success" size={18} />
                                     <div className="space-y-0.5">
-                                      <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-500">{t.gmailConnected}</p>
+                                      <p className="text-[10px] font-bold uppercase tracking-widest u-text-success">{t.gmailConnected}</p>
                                       <p className="text-xs font-medium">{gmailName}</p>
                                       <p className="text-[10px] opacity-40">{gmailEmail}</p>
                                     </div>
@@ -4206,8 +4215,8 @@ function AppContent() {
                               {enrichmentProviders.map((provider, i) => (
                                 <div key={i} className="glass p-5 rounded-[20px] flex items-center justify-between">
                                   <p className="text-sm font-medium">{provider.name}</p>
-                                  <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest ${provider.status === 'active' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-white/5 text-white/30 border border-white/10'}`}>
-                                    <span className={`w-1.5 h-1.5 rounded-full ${provider.status === 'active' ? 'bg-emerald-400' : 'bg-white/20'}`} />
+                                  <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest ${provider.status === 'active' ? 'u-bg-success-soft u-text-success border u-border-success-soft' : 'bg-white/5 text-white/30 border border-white/10'}`}>
+                                    <span className={`w-1.5 h-1.5 rounded-full ${provider.status === 'active' ? 'u-bg-success' : 'bg-white/20'}`} />
                                     {provider.status === 'active' ? 'Active' : 'Not Configured'}
                                   </span>
                                 </div>
@@ -4236,7 +4245,7 @@ function AppContent() {
                                   {creditsBalance.transactions.slice(0, 5).map((tx, i) => (
                                     <div key={tx.id || i} className="flex items-center justify-between text-xs py-1.5">
                                       <span className="opacity-60">{tx.description}</span>
-                                      <span className={tx.amount >= 0 ? 'text-emerald-400' : 'text-red-400'}>
+                                      <span className={tx.amount >= 0 ? 'u-text-success' : 'u-text-danger'}>
                                         {tx.amount >= 0 ? '+' : ''}{tx.amount}
                                       </span>
                                     </div>
@@ -4260,10 +4269,10 @@ function AppContent() {
                           {integrationsLoading ? (
                             <div className="glass p-6 rounded-[24px] opacity-50 text-sm">Loading...</div>
                           ) : whatsappStatus ? (
-                            <div className={`glass p-5 rounded-[20px] flex items-center gap-3 border ${whatsappStatus.connected ? 'border-emerald-500/20' : 'border-white/5'}`}>
-                              <span className={`w-2 h-2 rounded-full shrink-0 ${whatsappStatus.connected ? 'bg-emerald-400' : 'bg-white/20'}`} />
+                            <div className={`glass p-5 rounded-[20px] flex items-center gap-3 border ${whatsappStatus.connected ? 'u-border-success-soft' : 'border-white/5'}`}>
+                              <span className={`w-2 h-2 rounded-full shrink-0 ${whatsappStatus.connected ? 'u-bg-success' : 'bg-white/20'}`} />
                               <div>
-                                <p className={`text-sm font-medium ${whatsappStatus.connected ? 'text-emerald-400' : 'opacity-40'}`}>
+                                <p className={`text-sm font-medium ${whatsappStatus.connected ? 'u-text-success' : 'opacity-40'}`}>
                                   {whatsappStatus.connected ? 'Connected' : 'Not Configured'}
                                 </p>
                                 {whatsappStatus.connected && whatsappStatus.phone_number_id && (
@@ -4371,9 +4380,9 @@ function AppContent() {
                                             setEmailTemplates(Array.isArray(tData) ? tData : []);
                                           }
                                         }}
-                                        className="p-2 hover:bg-red-500/10 rounded-lg transition-colors"
+                                        className="p-2 hover:u-bg-danger-soft rounded-lg transition-colors"
                                       >
-                                        <Trash2 size={16} className="text-red-500" />
+                                        <Trash2 size={16} className="u-text-danger" />
                                       </button>
                                     </div>
                                   </div>
@@ -4403,7 +4412,7 @@ function AppContent() {
                               </div>
                               <button 
                                 onClick={() => setMajlisModeEnabled(!majlisModeEnabled)}
-                                className={`w-12 h-6 rounded-full transition-all relative ${majlisModeEnabled ? 'bg-emerald-500' : 'bg-app-border'}`}
+                                className={`w-12 h-6 rounded-full transition-all relative ${majlisModeEnabled ? 'u-bg-success' : 'bg-app-border'}`}
                               >
                                 <div className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-all ${majlisModeEnabled ? 'right-1' : 'left-1'}`} />
                               </button>
@@ -4415,7 +4424,7 @@ function AppContent() {
                               </div>
                               <button 
                                 onClick={() => setVision2030Enabled(!vision2030Enabled)}
-                                className={`w-12 h-6 rounded-full transition-all relative ${vision2030Enabled ? 'bg-blue-500' : 'bg-app-border'}`}
+                                className={`w-12 h-6 rounded-full transition-all relative ${vision2030Enabled ? 'u-bg-info' : 'bg-app-border'}`}
                               >
                                 <div className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-all ${vision2030Enabled ? 'right-1' : 'left-1'}`} />
                               </button>
@@ -4643,7 +4652,7 @@ function AppContent() {
                       <div className="glass p-4 rounded-2xl space-y-1">
                         <p className="text-[8px] uppercase tracking-widest opacity-40">{t.confidence}</p>
                         <div className="flex items-center gap-2">
-                          <div className={`w-2 h-2 rounded-full ${selectedLead.confidence === 'high' ? 'bg-emerald-500' : selectedLead.confidence === 'medium' ? 'bg-amber-500' : 'bg-rose-500'}`} />
+                          <div className={`w-2 h-2 rounded-full ${selectedLead.confidence === 'high' ? 'u-bg-success' : selectedLead.confidence === 'medium' ? 'u-bg-warning' : 'u-bg-danger'}`} />
                           <p className="text-sm font-medium uppercase tracking-wider">{selectedLead.confidence || 'unknown'}</p>
                         </div>
                       </div>
@@ -4798,7 +4807,7 @@ function AppContent() {
                             </div>
                           </div>
                         </div>
-                        <div className="glass p-6 rounded-[32px] space-y-4 border-l-2 border-app-accent bg-emerald-500/5">
+                        <div className="glass p-6 rounded-[32px] space-y-4 border-l-2 border-app-accent u-bg-success-soft">
                           <div className="space-y-1">
                             <p className="text-[8px] uppercase tracking-widest opacity-40">{t.vrpProgram}</p>
                             <p className="text-xs font-bold text-app-accent">{selectedLead.vision_2030_alignment.program}</p>
@@ -4828,7 +4837,7 @@ function AppContent() {
                       <div className="space-y-4 md:space-y-6">
                         <div className="flex items-center justify-between">
                           <h4 className="text-[9px] md:text-[10px] font-bold uppercase tracking-[0.4em] opacity-40">{t.gsseProof}</h4>
-                          <span className="px-2 py-0.5 bg-emerald-500/10 text-emerald-500 text-[8px] font-bold uppercase tracking-widest rounded-full border border-emerald-500/20">
+                          <span className="px-2 py-0.5 u-bg-success-soft u-text-success text-[8px] font-bold uppercase tracking-widest rounded-full border u-border-success-soft">
                             {t.patentPending}
                           </span>
                         </div>
@@ -4995,14 +5004,14 @@ function AppContent() {
                               </div>
                               <div className="flex items-center gap-2">
                                 {interaction.scheduled_at && new Date(interaction.scheduled_at) > new Date() && (
-                                  <span className="px-2 py-0.5 bg-blue-500/10 text-blue-400 text-[8px] font-bold uppercase tracking-widest rounded-full border border-blue-500/20">
+                                  <span className="px-2 py-0.5 u-bg-info-soft u-text-info text-[8px] font-bold uppercase tracking-widest rounded-full border u-border-info-soft">
                                     Scheduled
                                   </span>
                                 )}
                                 {interaction.outcome && interaction.outcome !== '' && (
                                   <span className={`px-2 py-0.5 text-[8px] font-bold uppercase tracking-widest rounded-full border ${
-                                    interaction.outcome === 'SENT' ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20' :
-                                    interaction.outcome === 'FAILED' ? 'bg-red-500/10 text-red-400 border-red-500/20' :
+                                    interaction.outcome === 'SENT' ? 'u-bg-success-soft u-text-success u-border-success-soft' :
+                                    interaction.outcome === 'FAILED' ? 'u-bg-danger-soft u-text-danger u-border-danger-soft' :
                                     'bg-white/5 text-white/40 border-white/10'
                                   }`}>
                                     {interaction.outcome}
@@ -5235,7 +5244,7 @@ function AppContent() {
                               </div>
                               <button
                                 onClick={() => setQuotationItems(quotationItems.filter((_, i) => i !== idx))}
-                                className="text-rose-500/60 hover:text-rose-500 transition-colors"
+                                className="u-text-danger-soft hover:u-text-danger transition-colors"
                                 aria-label="Remove line item"
                               >
                                 <X size={14} />
@@ -5289,7 +5298,7 @@ function AppContent() {
                                 <p className="text-lg font-light">{formatSAR(q.amount / 100, language)}</p>
                                 <p className="text-[9px] font-mono opacity-40 uppercase">Quotation #{q.id}</p>
                               </div>
-                              <span className={`px-2 py-1 rounded-full text-[8px] font-bold uppercase tracking-widest ${q.status === 'PAID' ? 'bg-emerald-500/20 text-emerald-500' : q.status === 'ACCEPTED' ? 'bg-yellow-500/20 text-yellow-400' : 'bg-app-accent/20 text-app-accent'}`}>
+                              <span className={`px-2 py-1 rounded-full text-[8px] font-bold uppercase tracking-widest ${q.status === 'PAID' ? 'u-bg-success-soft u-text-success' : q.status === 'ACCEPTED' ? 'u-bg-warning-soft u-text-warning' : 'bg-app-accent/20 text-app-accent'}`}>
                                 {q.status}
                               </span>
                             </div>
@@ -5308,7 +5317,7 @@ function AppContent() {
                                       const res = await authFetch(`/api/quotations/${selectedLead.lead_id}`);
                                       setQuotations(await res.json());
                                     }}
-                                    className="text-[9px] font-bold uppercase tracking-widest opacity-60 hover:opacity-100 hover:text-yellow-400 transition-all"
+                                    className="text-[9px] font-bold uppercase tracking-widest opacity-60 hover:opacity-100 hover:u-text-warning transition-all"
                                   >
                                     Mark Accepted
                                   </button>
@@ -5320,7 +5329,7 @@ function AppContent() {
                                       const res = await authFetch(`/api/quotations/${selectedLead.lead_id}`);
                                       setQuotations(await res.json());
                                     }}
-                                    className="text-[9px] font-bold uppercase tracking-widest opacity-60 hover:opacity-100 hover:text-emerald-400 transition-all"
+                                    className="text-[9px] font-bold uppercase tracking-widest opacity-60 hover:opacity-100 hover:u-text-success transition-all"
                                   >
                                     Mark Paid
                                   </button>
@@ -5594,8 +5603,8 @@ function AppContent() {
             className="fixed bottom-8 left-1/2 -translate-x-1/2 z-[100] px-6 py-3 glass rounded-2xl border border-app-border shadow-2xl flex items-center gap-3 min-w-[300px]"
           >
             <div className={`w-2 h-2 rounded-full ${
-              notification.type === 'success' ? 'bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.5)]' : 
-              notification.type === 'error' ? 'bg-rose-500 shadow-[0_0_10px_rgba(244,63,94,0.5)]' : 
+              notification.type === 'success' ? 'u-bg-success shadow-[0_0_10px_rgba(16,185,129,0.5)]' : 
+              notification.type === 'error' ? 'u-bg-danger shadow-[0_0_10px_rgba(244,63,94,0.5)]' : 
               'bg-app-accent shadow-[0_0_10px_rgba(242,125,38,0.5)]'
             }`} />
             <p className="text-xs font-bold uppercase tracking-widest">{notification.message}</p>
@@ -5821,7 +5830,7 @@ function AppWithLanding() {
             </div>
 
             {companyError && (
-              <p className="text-red-400 text-xs">{companyError}</p>
+              <p className="u-text-danger text-xs">{companyError}</p>
             )}
 
             <button

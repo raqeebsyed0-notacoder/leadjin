@@ -32,7 +32,7 @@ export const SortableLeadCard = ({ lead, arabicCardMode, setSelectedLead }: Sort
   };
 
   const priority = lead.lead_score > 90 ? 'High' : lead.lead_score > 80 ? 'Medium' : 'Low';
-  const priorityColor = priority === 'High' ? 'text-red-500 bg-red-500/10' : priority === 'Medium' ? 'text-orange-500 bg-orange-500/10' : 'text-blue-500 bg-blue-500/10';
+  const priorityColor = priority === 'High' ? 'u-text-danger u-bg-danger-soft' : priority === 'Medium' ? 'u-text-warning u-bg-warning-soft' : 'u-text-info u-bg-info-soft';
 
   const handleClick = () => {
     if (!wasDragging && setSelectedLead) {
@@ -73,7 +73,7 @@ export const SortableLeadCard = ({ lead, arabicCardMode, setSelectedLead }: Sort
             <div className="flex items-center gap-2">
               <p className="font-bold truncate text-sm tracking-tight">{lead.name}</p>
               {lead.vision_2030_alignment && lead.vision_2030_alignment.score > 70 && (
-                <span className="px-1 py-0.5 bg-emerald-500/10 text-emerald-500 text-[6px] font-bold uppercase tracking-widest rounded border border-emerald-500/20 shrink-0">
+                <span className="px-1 py-0.5 u-bg-success-soft u-text-success text-[6px] font-bold uppercase tracking-widest rounded border u-border-success-soft shrink-0">
                   V2030
                 </span>
               )}
@@ -91,14 +91,14 @@ export const SortableLeadCard = ({ lead, arabicCardMode, setSelectedLead }: Sort
           </span>
           {/* N2: Watan Score badge - GCC national priority metric */}
           {(lead as any).watan_score > 0 && (
-            <span className="text-[8px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-md bg-gradient-to-r from-amber-500/20 to-blue-500/20 text-amber-600 border border-amber-500/30" title="Watan Score: National priority alignment">
+            <span className="text-[8px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-md bg-gradient-to-r u-grad-warning u-grad-info u-text-warning-strong border u-border-warning-soft" title="Watan Score: National priority alignment">
               🏛️ Watan {(lead as any).watan_score}
             </span>
           )}
           {/* Stuck lead alert: highlight if in stage > 7 days */}
           <span className={`text-[8px] font-medium uppercase tracking-widest flex items-center gap-1 px-2 py-0.5 rounded-md ${
             ((lead as any).days_in_stage || (lead as any).daysInStage) > 7 
-              ? 'bg-rose-500/10 text-rose-500 border border-rose-500/20' 
+              ? 'u-bg-danger-soft u-text-danger border u-border-danger-soft' 
               : 'opacity-40'
           }`}>
             <Clock size={8} />

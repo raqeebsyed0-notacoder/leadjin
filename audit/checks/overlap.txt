@@ -1,0 +1,34 @@
+clear light ltr 375 fixed elements 3
+clear light ltr 390 fixed elements 3
+clear light ltr 768 fixed elements 3
+clear light ltr 820 fixed elements 3
+clear light ltr 980 fixed elements 3
+clear light ltr 1024 fixed elements 3
+clear light ltr 1280 fixed elements 3
+clear light ltr 1920 fixed elements 3
+clear light rtl 375 fixed elements 3
+clear light rtl 390 fixed elements 3
+clear light rtl 768 fixed elements 3
+clear light rtl 820 fixed elements 3
+clear light rtl 980 fixed elements 3
+clear light rtl 1024 fixed elements 3
+clear light rtl 1280 fixed elements 3
+clear light rtl 1920 fixed elements 3
+clear dark ltr 375 fixed elements 3
+clear dark ltr 390 fixed elements 3
+clear dark ltr 768 fixed elements 3
+clear dark ltr 820 fixed elements 3
+clear dark ltr 980 fixed elements 3
+clear dark ltr 1024 fixed elements 3
+clear dark ltr 1280 fixed elements 3
+clear dark ltr 1920 fixed elements 3
+clear dark rtl 375 fixed elements 3
+clear dark rtl 390 fixed elements 3
+clear dark rtl 768 fixed elements 3
+clear dark rtl 820 fixed elements 3
+clear dark rtl 980 fixed elements 3
+clear dark rtl 1024 fixed elements 3
+clear dark rtl 1280 fixed elements 3
+clear dark rtl 1920 fixed elements 3
+TOTAL_OVERLAPS 0 CELLS 32
+OVERLAP_EXIT:0

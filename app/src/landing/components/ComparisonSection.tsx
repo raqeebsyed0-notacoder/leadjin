@@ -55,7 +55,7 @@ export const ComparisonSection: React.FC<ComparisonSectionProps> = ({ t }) => {
               <div className="text-sm opacity-55 text-app-text pr-4">{row[0]}</div>
               <div className="flex justify-center">
                 {row[1] ? (
-                  <span className="text-emerald-500 text-sm font-semibold flex items-center gap-1">
+                  <span className="u-text-success text-sm font-semibold flex items-center gap-1">
                     <Check size={16} />
                   </span>
                 ) : (
@@ -64,7 +64,7 @@ export const ComparisonSection: React.FC<ComparisonSectionProps> = ({ t }) => {
               </div>
               <div className="flex justify-center">
                 {row[2] ? (
-                  <span className="text-emerald-500 text-sm font-semibold flex items-center gap-1">
+                  <span className="u-text-success text-sm font-semibold flex items-center gap-1">
                     <Check size={16} />
                   </span>
                 ) : (

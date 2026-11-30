@@ -1,0 +1,5 @@
+light 1280 bg candidates 17 wrong tone 1 BUTTON.w-full rgb(17, 71, 127)
+light 390 bg candidates 13 wrong tone 0 
+dark 1280 bg candidates 17 wrong tone 0 
+dark 390 bg candidates 13 wrong tone 0 
+TOTAL_WRONG_TONE 1

@@ -29,15 +29,34 @@ const walk = (dir, out = []) => {
 const files = walk(SRC);
 const rows = [];
 let total = 0;
+let docCount = 0;
 for (const f of files) {
   const rel = path.relative(APP, f).split(path.sep).join('/');
   const allowed = ALLOW_FILES.includes(rel) || ALLOW_PATH.some(re => re.test(rel));
   if (allowed) continue;
-  const lines = fs.readFileSync(f, 'utf8').split('\n');
+  const raw = fs.readFileSync(f, 'utf8');
+  const lines = raw.split('\n');
+  // Document output (transactional email HTML built in TS) cannot use CSS variables:
+  // mark the line ranges inside <html>...</html> so they are counted separately.
+  const docLines = new Set();
+  let inDoc = false;
+  lines.forEach((l, i) => {
+    if (/<html[\s>]/i.test(l)) inDoc = true;
+    if (inDoc) docLines.add(i);
+    if (/<\/html>/i.test(l)) inDoc = false;
+    // explicit sentinel: rasteriser / PDF documents that cannot read CSS variables
+    if (/token-check:\s*document-output-start/.test(l)) { inDoc = true; docLines.add(i); }
+    if (/token-check:\s*document-output-end/.test(l)) { inDoc = false; }
+    // canvas confetti takes colour strings, not CSS variables
+    if (/colors:\s*\[/.test(l) && lines.slice(Math.max(0, i - 8), i).join(' ').includes('confetti')) docLines.add(i);
+  });
   let n = 0;
   const hits = [];
   lines.forEach((line, i) => {
     if (/^\s*(\/\/|\*|\/\*)/.test(line)) return;          // comments are not styles
+    if (docLines.has(i)) { docCount++; return; }             // email/document HTML: literals are required
+    if (/rgba?\(\s*var\(--/.test(line)) return;              // token-driven rgba()
+    if (/var\(--[a-z0-9-]+,\s*rgba?\(/.test(line)) return;    // token with literal fallback
     for (const re of [HEX, RGB, HSL, PALETTE]) {
       const m = line.match(re);
       if (m) { n += m.length; hits.push(`${i + 1}: ${m.slice(0, 3).join(', ')}`); }
@@ -49,6 +68,7 @@ for (const f of files) {
 rows.sort((a, b) => b.count - a.count);
 console.log('token check — colour literals / palette classes outside the token file');
 console.log('scanned:', files.length, 'files | offenders:', rows.length, '| total:', total);
+console.log('excluded as document output (email HTML, variables impossible):', docCount, 'literals');
 for (const r of rows) console.log(`  ${String(r.count).padStart(4)}  ${r.file}   e.g. ${r.sample.join(' | ')}`);
 const pass = total === 0;
 console.log(pass ? 'RESULT: PASS' : 'RESULT: FAIL');

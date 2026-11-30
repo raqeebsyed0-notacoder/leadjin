@@ -35,7 +35,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
       return (
         <div className="min-h-screen bg-black text-white flex flex-col items-center justify-center p-10 text-center">
           <h1 className="text-4xl font-bold mb-4">{i18n.t('errorSomethingWrong')}</h1>
-          <pre className="bg-zinc-900 p-6 rounded-xl text-left overflow-auto max-w-full text-xs text-red-400 border border-red-900/50">
+          <pre className="u-bg-neutral p-6 rounded-xl text-left overflow-auto max-w-full text-xs u-text-danger border u-border-danger-soft">
             {this.state.error?.toString()}
           </pre>
           <button 

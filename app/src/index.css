@@ -655,3 +655,81 @@
 .opacity-60 { opacity: 0.86; }
 /* decorative layers that must stay faint */
 .pointer-events-none.opacity-20, .pointer-events-none.opacity-30 { opacity: 0.18; }
+
+/* ---------------------------------------------------------------------------
+   Semantic utilities replacing the legacy palette classes (see
+   audit/checks/migrate-palette.py). Every value is a token, so the same class
+   renders correctly in both themes and check-tokens stays at zero.
+--------------------------------------------------------------------------- */
+.u-text-success { color: var(--state-success-fg); }
+.u-text-success-strong { color: var(--state-success-fg); font-weight: 600; }
+.u-text-success-soft { color: color-mix(in oklab, var(--state-success-fg) 78%, var(--text-secondary)); }
+.u-bg-success { background-color: var(--state-success-fg); }
+.u-bg-success-soft { background-color: color-mix(in oklab, var(--state-success-fg) 14%, transparent); }
+.u-border-success { border-color: var(--state-success-border); }
+.u-border-success-soft { border-color: color-mix(in oklab, var(--state-success-border) 45%, transparent); }
+.u-ring-success { box-shadow: 0 0 0 2px color-mix(in oklab, var(--state-success-border) 60%, transparent); }
+.u-grad-success { background-image: linear-gradient(135deg, var(--state-success-fg), color-mix(in oklab, var(--state-success-fg) 55%, var(--surface-sunken))); }
+.u-fill-success { fill: var(--state-success-fg); }
+.u-stroke-success { stroke: var(--state-success-fg); }
+.u-shadow-success { box-shadow: 0 8px 24px color-mix(in oklab, var(--state-success-fg) 22%, transparent); }
+.u-text-danger { color: var(--state-danger-fg); }
+.u-text-danger-strong { color: var(--state-danger-fg); font-weight: 600; }
+.u-text-danger-soft { color: color-mix(in oklab, var(--state-danger-fg) 78%, var(--text-secondary)); }
+.u-bg-danger { background-color: var(--state-danger-fg); }
+.u-bg-danger-soft { background-color: color-mix(in oklab, var(--state-danger-fg) 14%, transparent); }
+.u-border-danger { border-color: var(--state-danger-border); }
+.u-border-danger-soft { border-color: color-mix(in oklab, var(--state-danger-border) 45%, transparent); }
+.u-ring-danger { box-shadow: 0 0 0 2px color-mix(in oklab, var(--state-danger-border) 60%, transparent); }
+.u-grad-danger { background-image: linear-gradient(135deg, var(--state-danger-fg), color-mix(in oklab, var(--state-danger-fg) 55%, var(--surface-sunken))); }
+.u-fill-danger { fill: var(--state-danger-fg); }
+.u-stroke-danger { stroke: var(--state-danger-fg); }
+.u-shadow-danger { box-shadow: 0 8px 24px color-mix(in oklab, var(--state-danger-fg) 22%, transparent); }
+.u-text-warning { color: var(--state-warning-fg); }
+.u-text-warning-strong { color: var(--state-warning-fg); font-weight: 600; }
+.u-text-warning-soft { color: color-mix(in oklab, var(--state-warning-fg) 78%, var(--text-secondary)); }
+.u-bg-warning { background-color: var(--state-warning-fg); }
+.u-bg-warning-soft { background-color: color-mix(in oklab, var(--state-warning-fg) 14%, transparent); }
+.u-border-warning { border-color: var(--state-warning-border); }
+.u-border-warning-soft { border-color: color-mix(in oklab, var(--state-warning-border) 45%, transparent); }
+.u-ring-warning { box-shadow: 0 0 0 2px color-mix(in oklab, var(--state-warning-border) 60%, transparent); }
+.u-grad-warning { background-image: linear-gradient(135deg, var(--state-warning-fg), color-mix(in oklab, var(--state-warning-fg) 55%, var(--surface-sunken))); }
+.u-fill-warning { fill: var(--state-warning-fg); }
+.u-stroke-warning { stroke: var(--state-warning-fg); }
+.u-shadow-warning { box-shadow: 0 8px 24px color-mix(in oklab, var(--state-warning-fg) 22%, transparent); }
+.u-text-info { color: var(--state-info-fg); }
+.u-text-info-strong { color: var(--state-info-fg); font-weight: 600; }
+.u-text-info-soft { color: color-mix(in oklab, var(--state-info-fg) 78%, var(--text-secondary)); }
+.u-bg-info { background-color: var(--state-info-fg); }
+.u-bg-info-soft { background-color: color-mix(in oklab, var(--state-info-fg) 14%, transparent); }
+.u-border-info { border-color: var(--state-info-border); }
+.u-border-info-soft { border-color: color-mix(in oklab, var(--state-info-border) 45%, transparent); }
+.u-ring-info { box-shadow: 0 0 0 2px color-mix(in oklab, var(--state-info-border) 60%, transparent); }
+.u-grad-info { background-image: linear-gradient(135deg, var(--state-info-fg), color-mix(in oklab, var(--state-info-fg) 55%, var(--surface-sunken))); }
+.u-fill-info { fill: var(--state-info-fg); }
+.u-stroke-info { stroke: var(--state-info-fg); }
+.u-shadow-info { box-shadow: 0 8px 24px color-mix(in oklab, var(--state-info-fg) 22%, transparent); }
+.u-text-accent { color: var(--accent-default); }
+.u-text-accent-strong { color: var(--accent-default); font-weight: 600; }
+.u-text-accent-soft { color: color-mix(in oklab, var(--accent-default) 78%, var(--text-secondary)); }
+.u-bg-accent { background-color: var(--accent-default); }
+.u-bg-accent-soft { background-color: color-mix(in oklab, var(--accent-default) 14%, transparent); }
+.u-border-accent { border-color: var(--accent-default); }
+.u-border-accent-soft { border-color: color-mix(in oklab, var(--accent-default) 45%, transparent); }
+.u-ring-accent { box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent-default) 60%, transparent); }
+.u-grad-accent { background-image: linear-gradient(135deg, var(--accent-default), color-mix(in oklab, var(--accent-default) 55%, var(--surface-sunken))); }
+.u-fill-accent { fill: var(--accent-default); }
+.u-stroke-accent { stroke: var(--accent-default); }
+.u-shadow-accent { box-shadow: 0 8px 24px color-mix(in oklab, var(--accent-default) 22%, transparent); }
+.u-text-neutral { color: var(--text-secondary); }
+.u-text-neutral-strong { color: var(--text-secondary); font-weight: 600; }
+.u-text-neutral-soft { color: color-mix(in oklab, var(--text-secondary) 78%, var(--text-secondary)); }
+.u-bg-neutral { background-color: var(--text-secondary); }
+.u-bg-neutral-soft { background-color: color-mix(in oklab, var(--text-secondary) 14%, transparent); }
+.u-border-neutral { border-color: var(--border-default); }
+.u-border-neutral-soft { border-color: color-mix(in oklab, var(--border-default) 45%, transparent); }
+.u-ring-neutral { box-shadow: 0 0 0 2px color-mix(in oklab, var(--border-default) 60%, transparent); }
+.u-grad-neutral { background-image: linear-gradient(135deg, var(--text-secondary), color-mix(in oklab, var(--text-secondary) 55%, var(--surface-sunken))); }
+.u-fill-neutral { fill: var(--text-secondary); }
+.u-stroke-neutral { stroke: var(--text-secondary); }
+.u-shadow-neutral { box-shadow: 0 8px 24px color-mix(in oklab, var(--text-secondary) 22%, transparent); }

@@ -1,0 +1,41 @@
+{
+ "at": "2026-11-30T17:29:24.126Z",
+ "report": [
+  {
+   "theme": "light",
+   "width": 1280,
+   "candidates": 17,
+   "wrongTone": [
+    {
+     "tag": "BUTTON",
+     "cls": "w-full flex items-center justify-start md:justify-center lg:justify-st",
+     "bg": "rgb(17, 71, 127)",
+     "area": 11596,
+     "L": 0.062
+    }
+   ],
+   "wrongToneCount": 1
+  },
+  {
+   "theme": "light",
+   "width": 390,
+   "candidates": 13,
+   "wrongTone": [],
+   "wrongToneCount": 0
+  },
+  {
+   "theme": "dark",
+   "width": 1280,
+   "candidates": 17,
+   "wrongTone": [],
+   "wrongToneCount": 0
+  },
+  {
+   "theme": "dark",
+   "width": 390,
+   "candidates": 13,
+   "wrongTone": [],
+   "wrongToneCount": 0
+  }
+ ]
+}

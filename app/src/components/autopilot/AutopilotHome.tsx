@@ -199,14 +199,14 @@ export const AutopilotHome: React.FC<AutopilotHomeProps> = ({
                       <button
                         type="button"
                         onClick={() => onResolveDecision(decision.id, 'approve')}
-                        className="glass rounded-xl px-3 py-1.5 text-xs font-bold uppercase tracking-widest transition-colors hover:bg-emerald-500/10 hover:text-emerald-500"
+                        className="glass rounded-xl px-3 py-1.5 text-xs font-bold uppercase tracking-widest transition-colors hover:u-bg-success-soft hover:u-text-success"
                       >
                         {t('autopilot.approve')}
                       </button>
                       <button
                         type="button"
                         onClick={() => onResolveDecision(decision.id, 'reject')}
-                        className="glass rounded-xl px-3 py-1.5 text-xs font-bold uppercase tracking-widest transition-colors hover:bg-amber-500/10 hover:text-amber-500"
+                        className="glass rounded-xl px-3 py-1.5 text-xs font-bold uppercase tracking-widest transition-colors hover:u-bg-warning-soft hover:u-text-warning"
                       >
                         {t('autopilot.reject')}
                       </button>
@@ -237,8 +237,8 @@ export const AutopilotHome: React.FC<AutopilotHomeProps> = ({
           <div
             className={`flex h-10 w-10 items-center justify-center rounded-full ${
               jinStatus.connected
-                ? 'bg-emerald-500/10 text-emerald-500'
-                : 'bg-amber-500/10 text-amber-500'
+                ? 'u-bg-success-soft u-text-success'
+                : 'u-bg-warning-soft u-text-warning'
             }`}
           >
             <Bot size={18} />

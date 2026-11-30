@@ -77,7 +77,7 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ t, onCtaClick })
                   {tier.features.map((feature: any, fidx: number) => (
                     <li key={fidx} className="flex items-start gap-2 text-sm leading-relaxed">
                       {feature.included ? (
-                        <Check size={14} className="text-emerald-500 mt-1 shrink-0" />
+                        <Check size={14} className="u-text-success mt-1 shrink-0" />
                       ) : (
                         <X size={14} className="opacity-20 mt-1 shrink-0" />
                       )}

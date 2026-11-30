@@ -212,7 +212,7 @@ export const CampaignBoard: React.FC<CampaignBoardProps> = ({ authToken }) => {
         <div className="relative p-4 md:p-6">
           {error ? (
             <div role="alert" className="glass mx-auto mt-16 max-w-md space-y-3 rounded-2xl p-6 text-center">
-              <AlertCircle className="mx-auto text-red-400" size={20} />
+              <AlertCircle className="mx-auto u-text-danger" size={20} />
               <p className="text-sm text-app-text">{i18n.t('boardCouldNotLoad')}</p>
               <p className="text-[11px] text-app-text/50">{error}</p>
               <button

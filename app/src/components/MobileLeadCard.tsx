@@ -37,7 +37,7 @@ export const MobileLeadCard = ({
             <div className="flex items-center gap-2">
               <h4 className="text-base font-medium truncate tracking-tight">{lead.name}</h4>
               {lead.vision_2030_alignment && lead.vision_2030_alignment.score > 70 && (
-                <span className="px-1.5 py-0.5 bg-emerald-500/10 text-emerald-500 text-[7px] font-bold uppercase tracking-widest rounded border border-emerald-500/20 shrink-0">
+                <span className="px-1.5 py-0.5 u-bg-success-soft u-text-success text-[7px] font-bold uppercase tracking-widest rounded border u-border-success-soft shrink-0">
                   V2030
                 </span>
               )}
