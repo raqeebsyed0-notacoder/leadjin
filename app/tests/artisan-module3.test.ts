@@ -38,9 +38,13 @@ describe('Artisan Module 3 — Vision Strategist', () => {
         contact_id: testLeadId,
         basis: 'given',
         consent_at: new Date().toISOString(),
-        evidence_ref: 'tests/artisan-module3.test.ts',
+        evidence_ref: 'https://leadjin.local/qa/artisan-module3-consent',
         sender_identity: 'LeadJin QA suite',
-        arabic_notice: 'موافقة مسجلة لاختبار المنتج'
+        arabic_notice: 'موافقة مسجلة لاختبار المنتج',
+        // The send gate checks channel membership (JSON, parsed) and the purpose
+        // that the channel implies: 'email' requires purpose 'service'.
+        permitted_channels: ['email'],
+        purpose: 'service'
       });
   });
 
