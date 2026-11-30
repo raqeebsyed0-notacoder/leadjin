@@ -2692,7 +2692,7 @@ const canvas = await html2canvas(element, {
                     <div className="absolute -top-1 -right-1 w-3 h-3 u-bg-success rounded-full border-2 border-app-bg shadow-[0_0_10px_rgba(16,185,129,0.5)]" />
                   )}
                 </div>
-                <button onClick={() => setShowSidebar(false)} className="md:hidden w-10 h-10 glass rounded-full flex items-center justify-center">
+                <button onClick={() => setShowSidebar(false)} aria-label="Close navigation" className="md:hidden w-10 h-10 glass rounded-full flex items-center justify-center">
                   <X size={20} />
                 </button>
               </div>
@@ -3553,7 +3553,7 @@ const canvas = await html2canvas(element, {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-8 overflow-x-auto no-scrollbar pb-2">
+                <div tabIndex={0} role="region" aria-label="Pipeline summary" className="flex items-center gap-8 overflow-x-auto no-scrollbar pb-2">
                   {[
                     { label: 'Total Value', value: formatSAR(crmLeads.reduce((acc, l) => acc + (l.value || 0), 0), language), icon: Banknote },
                     { label: `Avg. Score${crmLeads.length ? ` (n=${crmLeads.length})` : ''}`, value: crmLeads.length ? `${Math.round(crmLeads.reduce((acc, l) => acc + (l.lead_score || 0), 0) / crmLeads.length)}%` : '—', icon: TrendingUp },
@@ -3572,7 +3572,7 @@ const canvas = await html2canvas(element, {
                 </div>
               </div>
               
-              <div className="flex-1 overflow-x-auto p-5 md:p-8 custom-scrollbar snap-x snap-mandatory scroll-smooth bg-app-accent/[0.02]">
+              <div tabIndex={0} role="region" aria-label="Lead pipeline board, scrollable" className="flex-1 overflow-x-auto p-5 md:p-8 custom-scrollbar snap-x snap-mandatory scroll-smooth bg-app-accent/[0.02]">
                 <DndContext 
                   sensors={sensors}
                   collisionDetection={closestCenter}

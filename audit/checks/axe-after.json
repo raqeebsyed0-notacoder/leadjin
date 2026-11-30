@@ -1,5 +1,5 @@
 {
- "at": "2026-11-30T17:29:59.056Z",
+ "at": "2026-11-30T17:56:06.516Z",
  "base": "http://127.0.0.1:3463",
  "rows": [
   {
@@ -15,20 +15,10 @@
    "theme": "light",
    "width": 1280,
    "view": "pipeline",
-   "violations": 1,
-   "nodes": 1,
+   "violations": 0,
+   "nodes": 0,
    "contrast": 0,
-   "detail": [
-    {
-     "id": "scrollable-region-focusable",
-     "impact": "serious",
-     "nodes": 1,
-     "help": "Scrollable region must have keyboard access",
-     "sample": [
-      ".bg-app-accent\\/\\[0\\.02\\]"
-     ]
-    }
-   ]
+   "detail": []
   },
   {
    "theme": "light",
@@ -71,8 +61,8 @@
    "theme": "light",
    "width": 390,
    "view": "pipeline",
-   "violations": 2,
-   "nodes": 3,
+   "violations": 1,
+   "nodes": 1,
    "contrast": 0,
    "detail": [
     {
@@ -82,16 +72,6 @@
      "help": "Buttons must have discernible text",
      "sample": [
       ".md\\:hidden"
-     ]
-    },
-    {
-     "id": "scrollable-region-focusable",
-     "impact": "serious",
-     "nodes": 2,
-     "help": "Scrollable region must have keyboard access",
-     "sample": [
-      ".gap-8",
-      ".bg-app-accent\\/\\[0\\.02\\]"
      ]
     }
    ]
@@ -147,20 +127,10 @@
    "theme": "dark",
    "width": 1280,
    "view": "pipeline",
-   "violations": 1,
-   "nodes": 1,
+   "violations": 0,
+   "nodes": 0,
    "contrast": 0,
-   "detail": [
-    {
-     "id": "scrollable-region-focusable",
-     "impact": "serious",
-     "nodes": 1,
-     "help": "Scrollable region must have keyboard access",
-     "sample": [
-      ".bg-app-accent\\/\\[0\\.02\\]"
-     ]
-    }
-   ]
+   "detail": []
   },
   {
    "theme": "dark",
@@ -203,8 +173,8 @@
    "theme": "dark",
    "width": 390,
    "view": "pipeline",
-   "violations": 2,
-   "nodes": 3,
+   "violations": 1,
+   "nodes": 1,
    "contrast": 0,
    "detail": [
     {
@@ -214,16 +184,6 @@
      "help": "Buttons must have discernible text",
      "sample": [
       ".md\\:hidden"
-     ]
-    },
-    {
-     "id": "scrollable-region-focusable",
-     "impact": "serious",
-     "nodes": 2,
-     "help": "Scrollable region must have keyboard access",
-     "sample": [
-      ".gap-8",
-      ".snap-x"
      ]
     }
    ]
