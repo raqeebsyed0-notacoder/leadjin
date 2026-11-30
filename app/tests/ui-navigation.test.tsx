@@ -133,3 +133,35 @@ describe('G9 UI navigation and one Jin control', () => {
     expect(screen.queryByText('Recorded outcomes')).toBeNull();
   });
 });
+
+describe('F02/F05/F07 regression checks', () => {
+  it('exposes one Back-to-Autopilot control and names the Gmail entry', async () => {
+    localStorage.clear();
+    localStorage.setItem('leadjin_token', 'f02-token');
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: (query: string) => ({
+        matches: false, media: query, onchange: null,
+        addListener: vi.fn(), removeListener: vi.fn(),
+        addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn(),
+      }),
+    });
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      const body = url === '/api/auth/me'
+        ? { user: { id: 1, email: 'f02@example.com' } }
+        : url === '/api/user/profile'
+          ? { company_name: 'F02 Test Co' }
+          : {};
+      return { ok: true, status: 200, json: async () => body } as unknown as Response;
+    }));
+    render(<App />);
+    await waitFor(() => expect(document.querySelector('aside')).toBeTruthy());
+    const home = document.querySelector('button[aria-label="Back to Autopilot"]');
+    expect(home).toBeTruthy();
+    const gmail = document.querySelector('aside button[aria-label="Open workspace and Gmail settings"]');
+    expect(gmail).toBeTruthy();
+  });
+});

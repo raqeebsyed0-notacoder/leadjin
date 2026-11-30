@@ -1242,7 +1242,23 @@ function AppContent() {
     } catch (e) { return { name: '', tagline: '', email: '', phone: '', website: '', address: '', logo: '' }; }
   });
 
+  // F02: every view change is a history entry; the browser Back button returns
+  // to Autopilot instead of leaving the app.
+  useEffect(() => {
+    window.history.pushState({ ljView: currentView }, '');
+    const onPop = () => {
+      setCurrentView('autopilot');
+      setShowConfig(false);
+      setSelectedLead(null);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [currentView]);
+
   const isProUser = currentUser?.subscription_plan === 'pro' || (currentUser as any)?.is_founder || (currentUser as any)?.founder;
+  // F07: a Pro-only drawer tab selected by a non-Pro user renders the gate
+  // panel instead of the tab body (no toast, no silent blank tab).
+  const proTabGate = !isProUser && (activeTab === 'sequence' || activeTab === 'proposal' || activeTab === 'quotation' || activeTab === 'calendar');
   const [autonomousMode, setAutonomousMode] = useState(() => {
     try {
       return localStorage.getItem('leadjin_autonomous') === 'true';
@@ -2771,8 +2787,11 @@ function AppContent() {
                   <span className="md:hidden lg:block text-xs font-bold uppercase tracking-widest text-left rtl:text-right">{language === 'ar' ? (darkMode ? 'الوضع الفاتح' : 'الوضع الداكن') : (darkMode ? 'Light Mode' : 'Dark Mode')}</span>
                 </button>
                 <div className="pt-4">
-                  <button 
-                    className="w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl bg-app-accent/5 text-app-accent hover:bg-app-accent/10 transition-all border border-app-accent/10"
+                  <button
+                    type="button"
+                    onClick={() => { setCurrentView('settings'); setSettingsTab('integrations'); setSelectedLead(null); setShowSidebar(false); }}
+                    aria-label={language === 'ar' ? 'فتح مساحة العمل وإعدادات Gmail' : 'Open workspace and Gmail settings'}
+                    className="w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl bg-app-accent/5 text-app-accent hover:bg-app-accent/10 transition-all border border-app-accent/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent"
                   >
                     <div className="w-6 h-6 rounded-full bg-app-accent text-app-bg flex items-center justify-center text-[10px] font-bold shrink-0">
                       {gmailName ? gmailName.split(' ').map((n: string) => n[0]).join('').toUpperCase().slice(0, 2) : gmailEmail ? gmailEmail[0].toUpperCase() : '?'}
@@ -2792,6 +2811,13 @@ function AppContent() {
       </AnimatePresence>
 
       <div className="flex-1 flex flex-col min-w-0 relative h-full overflow-hidden">
+        {/* WCAG 2.4.1 — keyboard users skip the nav and land in the content */}
+        <a
+          href="#lj-main"
+          className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:start-2 focus:z-[200] focus:rounded focus:bg-app-accent focus:px-4 focus:py-2 focus:text-xs focus:font-bold focus:uppercase focus:tracking-widest focus:text-app-bg"
+        >
+          {language === 'ar' ? 'تخطَّ إلى المحتوى' : 'Skip to content'}
+        </a>
         {/* Header */}
         <header className="h-14 md:h-20 border-b border-app-border bg-app-bg/50 backdrop-blur-xl flex items-center justify-between px-3 md:px-10 shrink-0 relative z-40">
           <div className="flex items-center gap-3 md:gap-10">
@@ -2801,7 +2827,14 @@ function AppContent() {
             >
               <Menu size={20} />
             </button>
-            <h1 className="leadjin-logo text-sm md:text-2xl tracking-[0.2em] md:tracking-[0.4em]">LEADJIN</h1>
+            <button
+              type="button"
+              onClick={() => { setCurrentView('autopilot'); setShowConfig(false); setSelectedLead(null); }}
+              aria-label={language === 'ar' ? 'العودة إلى الوحدة الذكية' : 'Back to Autopilot'}
+              className="rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent"
+            >
+              <h1 className="leadjin-logo text-sm md:text-2xl tracking-[0.2em] md:tracking-[0.4em]">LEADJIN</h1>
+            </button>
           </div>
           
           <div className="flex gap-2 md:gap-3 items-center">
@@ -2839,7 +2872,7 @@ function AppContent() {
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto overflow-x-hidden relative custom-scrollbar">
+        <main id="lj-main" tabIndex={-1} className="flex-1 overflow-y-auto overflow-x-hidden relative custom-scrollbar focus:outline-none">
           <div className="max-w-[1600px] mx-auto w-full">
             {currentView === 'autopilot' && (
               <>
@@ -4528,32 +4561,47 @@ function AppContent() {
                   {t.interactions}
                 </button>
                 <button
-                  onClick={() => isProUser ? setActiveTab('sequence') : setNotification({ message: 'Pro subscription required to unlock Outreach.', type: 'info' })}
-                  className={`px-6 py-3 md:py-6 text-[9px] md:text-[10px] font-bold uppercase tracking-[0.3em] transition-all shrink-0 ${activeTab === 'sequence' ? 'bg-app-accent text-app-bg' : 'opacity-40 hover:opacity-100'} ${!isProUser ? 'cursor-default' : ''}`}
+                  onClick={() => setActiveTab('sequence')}
+                  className={`px-6 py-3 md:py-6 text-[9px] md:text-[10px] font-bold uppercase tracking-[0.3em] transition-all shrink-0 ${activeTab === 'sequence' ? 'bg-app-accent text-app-bg' : 'opacity-40 hover:opacity-100'}`}
                 >
                   Outreach {!isProUser && <span className="ml-1 opacity-40">🔒</span>}
                 </button>
                 <button
-                  onClick={() => isProUser ? setActiveTab('proposal') : setNotification({ message: 'Pro subscription required to unlock Proposals.', type: 'info' })}
-                  className={`px-6 py-3 md:py-6 text-[9px] md:text-[10px] font-bold uppercase tracking-[0.3em] transition-all shrink-0 ${activeTab === 'proposal' ? 'bg-app-accent text-app-bg' : 'opacity-40 hover:opacity-100'} ${!isProUser ? 'cursor-default' : ''}`}
+                  onClick={() => setActiveTab('proposal')}
+                  className={`px-6 py-3 md:py-6 text-[9px] md:text-[10px] font-bold uppercase tracking-[0.3em] transition-all shrink-0 ${activeTab === 'proposal' ? 'bg-app-accent text-app-bg' : 'opacity-40 hover:opacity-100'}`}
                 >
                   Proposal {!isProUser && <span className="ml-1 opacity-40">🔒</span>}
                 </button>
                 <button
-                  onClick={() => isProUser ? setActiveTab('quotation') : setNotification({ message: 'Pro subscription required to unlock Quotation Builder.', type: 'info' })}
-                  className={`px-6 py-3 md:py-6 text-[9px] md:text-[10px] font-bold uppercase tracking-[0.3em] transition-all shrink-0 ${activeTab === 'quotation' ? 'bg-app-accent text-app-bg' : 'opacity-40 hover:opacity-100'} ${!isProUser ? 'cursor-default' : ''}`}
+                  onClick={() => setActiveTab('quotation')}
+                  className={`px-6 py-3 md:py-6 text-[9px] md:text-[10px] font-bold uppercase tracking-[0.3em] transition-all shrink-0 ${activeTab === 'quotation' ? 'bg-app-accent text-app-bg' : 'opacity-40 hover:opacity-100'}`}
                 >
                   Quotation {!isProUser && <span className="ml-1 opacity-40">🔒</span>}
                 </button>
                 <button
-                  onClick={() => isProUser ? setActiveTab('calendar') : setNotification({ message: 'Pro subscription required to unlock Calendar.', type: 'info' })}
-                  className={`px-6 py-3 md:py-6 text-[9px] md:text-[10px] font-bold uppercase tracking-[0.3em] transition-all shrink-0 ${activeTab === 'calendar' ? 'bg-app-accent text-app-bg' : 'opacity-40 hover:opacity-100'} ${!isProUser ? 'cursor-default' : ''}`}
+                  onClick={() => setActiveTab('calendar')}
+                  className={`px-6 py-3 md:py-6 text-[9px] md:text-[10px] font-bold uppercase tracking-[0.3em] transition-all shrink-0 ${activeTab === 'calendar' ? 'bg-app-accent text-app-bg' : 'opacity-40 hover:opacity-100'}`}
                 >
                   Calendar {!isProUser && <span className="ml-1 opacity-40">🔒</span>}
                 </button>
               </div>
 
               <div className="flex-1 overflow-y-auto px-5 pt-5 md:px-10 md:pt-10 pb-32 md:pb-40 space-y-8 md:space-y-12">
+                {proTabGate && (
+                  <div className="glass p-8 md:p-12 rounded-[32px] border border-app-accent/20 space-y-4 text-center" data-testid="pro-gate-panel">
+                    <ShieldCheck size={28} className="mx-auto text-app-accent" aria-hidden="true" />
+                    <p className="text-sm font-bold uppercase tracking-widest">{language === 'ar' ? 'هذه الميزة تتطلب خطة Pro' : 'This feature requires a Pro plan'}</p>
+                    <p className="text-xs opacity-60 leading-relaxed">{language === 'ar' ? 'قم بالترقية لفتح التسلسل والعروض وعروض الأسعار والتقويم لهذا العميل.' : 'Upgrade to unlock outreach sequences, proposals, quotations and the calendar for this lead.'}</p>
+                    <button
+                      type="button"
+                      onClick={() => setShowUpgradeModal(true)}
+                      className="px-6 py-3 bg-app-accent text-app-bg rounded-2xl text-[10px] font-bold uppercase tracking-widest focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent"
+                    >
+                      {language === 'ar' ? 'الترقية إلى Pro' : 'Upgrade to Pro'}
+                    </button>
+                  </div>
+                )}
+                {!proTabGate && (<>
                 {activeTab === 'details' ? (
                   <>
                     <div className="grid grid-cols-2 gap-4">
@@ -4791,7 +4839,12 @@ function AppContent() {
                               <ShieldCheck size={12} />
                               <span className="text-[9px] font-bold uppercase tracking-widest">{t.auditTrail}</span>
                             </div>
-                            <button className="text-[9px] font-bold uppercase tracking-widest text-app-accent hover:underline">
+                            <button
+                              type="button"
+                              onClick={() => setShowWhitepaper(true)}
+                              aria-label={t.whitepaper}
+                              className="text-[9px] font-bold uppercase tracking-widest text-app-accent hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent"
+                            >
                               {t.whitepaper}
                             </button>
                           </div>
@@ -5081,7 +5134,7 @@ function AppContent() {
                         <div className="pt-12 border-t border-app-border flex justify-between items-end">
                           <div className="space-y-8">
                             <div className="w-64 border-b border-app-text/20 pb-2">
-                              <p className="text-[10px] font-mono opacity-20 italic">Signature Placeholder</p>
+                              <p className="text-[10px] font-mono opacity-20 italic">{language === 'ar' ? 'التوقيع المعتمد' : 'Authorised signature'}</p>
                             </div>
                             <div className="space-y-1">
                               <p className="text-sm font-light">{selectedLead.name}</p>
@@ -5309,6 +5362,7 @@ function AppContent() {
                     </div>
                   </div>
                 )}
+                </>)}
               </div>
 
               {/* Quick Actions Bar */}
