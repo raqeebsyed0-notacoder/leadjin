@@ -19,7 +19,8 @@
     "cap:add-android": "npx cap add android",
     "cap:copy": "npx cap copy android",
     "cap:open": "npx cap open android",
-    "cap:sync": "npm run build && npx cap copy android"
+    "cap:sync": "npm run build && npx cap copy android",
+    "check:tokens": "node ../audit/checks/check-tokens.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.2.0",

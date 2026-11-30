@@ -153,6 +153,8 @@ export const CampaignBoard: React.FC<CampaignBoardProps> = ({ authToken }) => {
 
   return (
     <section
+      role="dialog"
+      aria-modal="true"
       aria-label={i18n.t('boardTitle')}
       className="fixed inset-3 z-50 flex flex-col overflow-hidden rounded-2xl border border-app-border/80 bg-[var(--surface-overlay)] text-[var(--text-primary)] shadow-2xl md:inset-6"
     >

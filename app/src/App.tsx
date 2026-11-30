@@ -3535,6 +3535,8 @@ function AppContent() {
                     </div>
                     <button 
                       onClick={fetchCRMLeads}
+                      aria-label="Refresh pipeline data"
+                      title="Refresh pipeline data"
                       className="w-10 h-10 md:w-12 md:h-12 glass rounded-full flex items-center justify-center hover:rotate-180 transition-transform duration-500 shrink-0"
                     >
                       <History size={18} />
@@ -3664,6 +3666,8 @@ function AppContent() {
                 </div>
                 <button
                   onClick={() => fetchAnalytics(analyticsDateRange)}
+                  aria-label={`Refresh statistics for ${analyticsDateRange === 'all' ? 'all time' : `the last ${analyticsDateRange} days`}`}
+                  title="Refresh statistics"
                   className="w-10 h-10 md:w-12 md:h-12 glass rounded-full flex items-center justify-center hover:rotate-180 transition-transform duration-500"
                 >
                   <History size={18} />
@@ -4540,7 +4544,10 @@ function AppContent() {
               initial={{ x: language === 'ar' ? '-100%' : '100%' }}
               animate={{ x: 0 }}
               exit={{ x: language === 'ar' ? '-100%' : '100%' }}
-              className={`fixed inset-y-0 ${language === 'ar' ? 'left-0' : 'right-0'} w-full md:w-[550px] glass shadow-2xl z-50 flex flex-col`}
+              role="dialog"
+              aria-modal="true"
+              aria-label={language === 'ar' ? 'تفاصيل العميل المحتمل' : 'Lead details'}
+              className="fixed inset-y-0 end-0 w-full md:w-[550px] glass shadow-2xl z-50 flex flex-col"
             >
               <div className="p-4 md:p-10 border-b border-app-border flex justify-between items-center">
                 <div className="flex items-center gap-3 md:gap-6 overflow-hidden">
