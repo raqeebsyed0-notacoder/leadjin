@@ -60,7 +60,21 @@ export function createJinHuntStreamRouter(
   const router = Router();
 
   router.get('/hunt/stream', (req: Request, res: Response) => {
-    const user = getUser(req);
+    // EventSource cannot carry request headers, so the client passes the
+    // session token as the `token` query param. The session resolver
+    // (server.ts getUserFromTokenCached) reads the Authorization header,
+    // so build a request object for getUser that lifts the query token
+    // into `authorization: 'Bearer <token>'` — but only when no
+    // Authorization header is already set, preserving the existing 401
+    // when neither is present.
+    const token = (req.query as { token?: string }).token;
+    const user = getUser({
+      ...req,
+      headers: {
+        ...req.headers,
+        authorization: req.headers.authorization ?? `Bearer ${token}`,
+      },
+    } as Request);
     if (!user) {
       res.status(401).json({ error: 'authentication required' });
       return;
