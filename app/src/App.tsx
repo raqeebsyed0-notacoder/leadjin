@@ -3092,6 +3092,7 @@ const canvas = await html2canvas(element, {
                           type="text" 
                           value={companySize}
                           onChange={(e) => setCompanySize(e.target.value)}
+                          aria-label="Company size range"
                           placeholder="e.g. 10-50, 50-200"
                           className="w-full glass rounded-2xl p-5 text-sm focus:border-app-accent outline-none transition-all"
                         />
@@ -3103,6 +3104,7 @@ const canvas = await html2canvas(element, {
                           type="text" 
                           value={geography}
                           onChange={(e) => setGeography(e.target.value)}
+                          aria-label="Target geography"
                           placeholder="e.g. Saudi Arabia, UAE, US"
                           className="w-full glass rounded-2xl p-5 text-sm focus:border-app-accent outline-none transition-all"
                         />
@@ -3114,6 +3116,7 @@ const canvas = await html2canvas(element, {
                           type="text" 
                           value={jobTitles}
                           onChange={(e) => setJobTitles(e.target.value)}
+                          aria-label="Target job titles"
                           placeholder="e.g. Founder, CEO, Managing Partner"
                           className="w-full glass rounded-2xl p-5 text-sm focus:border-app-accent outline-none transition-all"
                         />
@@ -3145,7 +3148,11 @@ const canvas = await html2canvas(element, {
                               key={m.id}
                               type="button"
                               onClick={() => setModel(m.id as any)}
-                              className={`p-4 text-left border rounded-2xl transition-all ${model === m.id ? 'bg-app-accent text-app-bg border-app-accent shadow-xl' : 'glass opacity-60 hover:opacity-100'}`}
+                              aria-pressed={model === m.id}
+                              aria-label={`${m.label} — ${m.desc}`}
+                              className={`p-4 text-left border rounded-2xl transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)] ${model === m.id
+                                ? 'bg-[var(--accent-default)] text-[var(--text-on-accent)] border-[var(--accent-default)] shadow-lg'
+                                : 'glass text-[var(--text-primary)] border-[var(--border-default)] hover:border-[var(--accent-default)]'}`}
                             >
                               <p className="text-xs font-bold uppercase tracking-widest">{m.label}</p>
                               <p className="text-[8px] opacity-60 mt-1">{m.desc}</p>

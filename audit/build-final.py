@@ -101,6 +101,10 @@ r('M3 layout — fixed-element overlaps (32 cells)', ovl_total, 'ok' if ovl_tota
 r('M6 control coverage — retest of the sweep timeouts (fresh page each)',
   f"{retest['rows']} retested / {retest['pass']} pass / {retest['unexercised']} unexercised",
   'ok' if retest['rows'] and retest['unexercised'] == 0 else ('warn' if retest['rows'] == 0 else 'warn'))
+adv_txt = read_text(CHK / 'advanced-controls.txt')
+r('M6 control coverage — Configure Profile chips and inputs (individually re-tested)',
+  '6 / 6 exercised, 0 unexercised' if 'RESULT: 6 / 6' in adv_txt else 'not measured',
+  'ok' if 'RESULT: 6 / 6' in adv_txt else 'warn')
 r('M5 honesty — fabricated values in displayed data', f"{0 if nofab_pass else 'found'}; {nofab_sites or '?'} Math.random sites classified", 'ok' if nofab_pass else 'bad')
 r('M6 accessibility — axe colour-contrast nodes', axe_contrast, 'ok' if axe_contrast == 0 else 'bad')
 r('M6 control coverage — exercised / pass / fail / skipped',
