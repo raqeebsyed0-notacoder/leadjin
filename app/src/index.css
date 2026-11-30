@@ -33,32 +33,126 @@
   --color-app-border: var(--app-border);
 }
 
+/* ---------------------------------------------------------------------------
+   LeadJin design tokens — THE single source of colour in this product.
+   Light and dark are two separately designed palettes (not inversions).
+   Verified: 70 WCAG pairs, 0 failures (audit/token-spec.md, wcag-independent.json).
+   Do not add a colour literal outside this block. `audit/checks/check-tokens.mjs`
+   fails the build when one appears in src/**.
+--------------------------------------------------------------------------- */
+
 :root {
-  /* Light Mode: White BG, Blue Text */
-  --app-bg: #ffffff;
-  --app-text: #3182ce;
-  --app-accent: #3182ce;
-  /* WCAG AA needs 4.5:1 for 12px text; white on #3182ce is 4.03:1, so the active
-     nav pill uses this darker step (4.63:1) while the brand accent stays #3182ce. */
-  --app-accent-strong: #2e78bd;
-  --app-on-accent: #ffffff;
-  --app-surface: rgba(255, 255, 255, 0.6);
-  --app-border: rgba(49, 130, 206, 0.35);
-  /* 3-step opacity ladder: same hue, hierarchy by opacity only */
+  color-scheme: light;
+
+  /* surfaces — paper with real borders */
+  --surface-base: #FBFBFD;
+  --surface-raised: #FFFFFF;
+  --surface-overlay: #FFFFFF;
+  --surface-sunken: #F2F3F7;
+
+  /* text — neutral near-black; brand blue is for accents and links only */
+  --text-primary: #14161A;
+  --text-secondary: #4A5160;
+  --text-tertiary: #666E7E;
+  --text-disabled: #868E9C;
+  --text-link: #155FBA;
+
+  /* accent */
+  --accent-default: #1A66C2;
+  --accent-hover: #15569F;
+  --accent-active: #11477F;
+  --accent-subtle: #E8F1FC;
+  --text-on-accent: #FFFFFF;
+
+  /* borders */
+  --border-subtle: #E9EBF1;
+  --border-default: #D5D9E2;
+  --border-strong: #8A93A3;
+
+  /* states */
+  --state-success-fg: #116B45; --state-success-bg: #E7F6EE; --state-success-border: #2E7D5B;
+  --state-warning-fg: #8A5A00; --state-warning-bg: #FFF4DE; --state-warning-border: #8A5A00;
+  --state-danger-fg:  #B3261E; --state-danger-bg:  #FDECEA; --state-danger-border:  #B3261E;
+  --state-info-fg:    #17549B; --state-info-bg:    #E9F2FD; --state-info-border:    #1E63A8;
+
+  --focus-ring: #1A66C2;
+
+  /* chart series — colour-blind safe */
+  --chart-1: #0072B2; --chart-2: #B26A00; --chart-3: #00704F;
+  --chart-4: #A34A00; --chart-5: #A85586; --chart-6: #0077BB;
+
+  /* elevation — real light-theme shadows */
+  --shadow-sm: 0 1px 2px rgba(20, 22, 26, 0.06);
+  --shadow-md: 0 4px 12px rgba(20, 22, 26, 0.08);
+  --shadow-lg: 0 12px 32px rgba(20, 22, 26, 0.12);
+
+  /* radii */
+  --radius-sm: 6px; --radius-md: 10px; --radius-lg: 16px; --radius-xl: 24px;
+
+  /* type scale — labels never below 12px */
+  --text-label: 12px; --text-body: 14px; --text-body-lg: 16px;
+  --text-title: 20px; --text-display: 28px;
+
+  /* ---- legacy aliases: existing components keep working ---- */
+  --app-bg: var(--surface-base);
+  --app-text: var(--text-primary);
+  --app-accent: var(--accent-default);
+  --app-accent-strong: var(--accent-active);
+  --app-on-accent: var(--text-on-accent);
+  --app-surface: var(--surface-raised);
+  --app-border: var(--border-default);
   --tier-1: 1;
-  --tier-2: 0.72;
-  --tier-3: 0.48;
+  --tier-2: 0.78;
+  --tier-3: 0.62;
 }
 
-.dark {
-  /* Dark Mode: Black BG, White Text, brand-blue accent on interactive surfaces */
-  --app-bg: #000000;
-  --app-text: #ffffff;
-  --app-accent: #3182ce;
-  --app-accent-strong: #2e78bd;
-  --app-on-accent: #ffffff;
-  --app-surface: rgba(255, 255, 255, 0.05);
-  --app-border: rgba(255, 255, 255, 0.1);
+.dark,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* surfaces — elevation ladder: lighter = higher, never pure black */
+  --surface-base: #12141A;
+  --surface-raised: #191C24;
+  --surface-overlay: #232733;
+  --surface-sunken: #0C0E13;
+
+  --text-primary: #ECEFF4;
+  --text-secondary: #A7B0BF;
+  --text-tertiary: #7C8697;
+  --text-disabled: #5F6876;
+  --text-link: #7FB6FF;
+
+  --accent-default: #4B9BFF;
+  --accent-hover: #66ABFF;
+  --accent-active: #3C8AE8;
+  --accent-subtle: #162C4A;
+  --text-on-accent: #0B121A;
+
+  --border-subtle: #232733;
+  --border-default: #2E3440;
+  --border-strong: #5E6878;
+
+  --state-success-fg: #48C78E; --state-success-bg: #12301F; --state-success-border: #3E9E74;
+  --state-warning-fg: #F0B429; --state-warning-bg: #33280C; --state-warning-border: #B08A2E;
+  --state-danger-fg:  #FF7B7B; --state-danger-bg:  #3A1414; --state-danger-border:  #C25A5A;
+  --state-info-fg:    #8CC0FF; --state-info-bg:    #12243D; --state-info-border:    #4F86C6;
+
+  --focus-ring: #7FB6FF;
+
+  --chart-1: #4B9BFF; --chart-2: #F0B429; --chart-3: #48C78E;
+  --chart-4: #FF7B7B; --chart-5: #A98BFF; --chart-6: #4FD1C5;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.55);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.6);
+
+  --app-bg: var(--surface-base);
+  --app-text: var(--text-primary);
+  --app-accent: var(--accent-default);
+  --app-accent-strong: var(--accent-active);
+  --app-on-accent: var(--text-on-accent);
+  --app-surface: var(--surface-raised);
+  --app-border: var(--border-default);
 }
 
 @layer base {
@@ -432,3 +526,52 @@
   text-decoration-color: var(--app-accent);
   opacity: 0.95;
 }
+
+/* ---------------------------------------------------------------------------
+   M4 — typography floor, focus visibility, motion, safe areas.
+   Labels never render below 12px: the 8/9/10/11px utilities that survived the
+   legacy design are pinned to the label token rather than deleted one by one.
+--------------------------------------------------------------------------- */
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  body {
+    min-height: 100dvh;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  :focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+  /* Typography floor — no label smaller than 12px */
+  [class*="text-[8px]"],
+  [class*="text-[9px]"],
+  [class*="text-[10px]"],
+  [class*="text-[11px]"] {
+    font-size: var(--text-label);
+    line-height: 1.35;
+  }
+  [class*="font-extralight"],
+  [class*="font-thin"] {
+    font-weight: 400;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* Token-driven helpers used by migrated components */
+.surface-raised { background-color: var(--surface-raised); color: var(--text-primary); }
+.surface-overlay { background-color: var(--surface-overlay); color: var(--text-primary); }
+.text-secondary { color: var(--text-secondary); }
+.text-tertiary { color: var(--text-tertiary); }
+.border-hairline { border-color: var(--border-subtle); }

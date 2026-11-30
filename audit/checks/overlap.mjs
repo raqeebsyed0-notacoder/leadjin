@@ -1,6 +1,8 @@
 // Fixed-element overlap detector (M3 acceptance).
 // Every position:fixed / position:sticky element gets a box; any intersecting pair is reported.
-import { chromium } from '/home/euphoria/euphoria-v2/work/leadjin/main-ci/app/node_modules/playwright/index.mjs';
+import { createRequire } from 'node:module';
+const require = createRequire('/home/euphoria/euphoria-v2/work/leadjin/main-ci/app/');
+const { chromium } = require('playwright');
 import fs from 'node:fs';
 import path from 'node:path';
 

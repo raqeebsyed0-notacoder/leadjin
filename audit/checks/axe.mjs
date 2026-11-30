@@ -1,6 +1,8 @@
 // axe accessibility sweep for LeadJin — run against the audit server.
 // usage: node audit/checks/axe.mjs --out audit/checks/axe-before.json
-import { chromium } from '/home/euphoria/euphoria-v2/work/leadjin/main-ci/app/node_modules/playwright/index.mjs';
+import { createRequire } from 'node:module';
+const require = createRequire('/home/euphoria/euphoria-v2/work/leadjin/main-ci/app/');
+const { chromium } = require('playwright');
 import fs from 'node:fs';
 import path from 'node:path';
 
