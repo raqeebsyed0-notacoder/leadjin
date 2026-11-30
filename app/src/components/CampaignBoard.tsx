@@ -138,7 +138,7 @@ export const CampaignBoard: React.FC<CampaignBoardProps> = ({ authToken }) => {
         type="button"
         onClick={toggle}
         aria-label={i18n.t('boardOpenLabel')}
-        className="fixed bottom-4 start-4 z-40 inline-flex items-center gap-2 rounded-full border border-app-border/60 glass px-4 py-2.5 text-xs font-semibold text-app-text shadow-lg transition-all hover:border-app-accent/50"
+        className="fixed bottom-4 start-4 z-40 inline-flex items-center gap-2 rounded-full border border-app-border/60 glass px-4 py-2.5 text-xs font-semibold text-app-text shadow-lg transition-all hover:border-app-accent/50 md:[inset-inline-start:17rem]"
       >
         <Target size={15} className="text-app-accent" />
         <span>{i18n.t('boardTitle')}</span>

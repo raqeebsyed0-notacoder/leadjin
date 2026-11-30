@@ -56,6 +56,16 @@ for line in ctl_txt.splitlines():
         except Exception:
             pass
 
+retest_txt = read_text(CHK / 'controls-retest.txt')
+retest = {'rows': 0, 'pass': 0, 'unexercised': 0}
+for line in retest_txt.splitlines():
+    if line.startswith('RETEST rows'):
+        parts = line.split()
+        try:
+            retest = {'rows': int(parts[2]), 'pass': int(parts[4]), 'unexercised': int(parts[6])}
+        except Exception:
+            pass
+
 probe = read_json(CHK / 'visual/probe.json', [])
 probe_txt = '; '.join(f"{p['theme']} {p['width']}bg {p['bodyBg']} text {p['bodyColor']} meta {p['themeColorMeta']}" for p in probe)
 
@@ -88,6 +98,9 @@ r('M2 tokens — colour literals outside the token file', token_total if token_t
 r('M2 tokens — dark canvas in the light theme', wrong_tones, 'ok' if wrong_tones <= 1 else 'bad')
 r('M2 tokens — theme follows saved choice / system', probe_txt[:120] or 'n/a', 'ok' if probe else 'warn')
 r('M3 layout — fixed-element overlaps (32 cells)', ovl_total, 'ok' if ovl_total == 0 else 'bad')
+r('M6 control coverage — retest of the sweep timeouts (fresh page each)',
+  f"{retest['rows']} retested / {retest['pass']} pass / {retest['unexercised']} unexercised",
+  'ok' if retest['rows'] and retest['unexercised'] == 0 else ('warn' if retest['rows'] == 0 else 'warn'))
 r('M5 honesty — fabricated values in displayed data', f"{0 if nofab_pass else 'found'}; {nofab_sites or '?'} Math.random sites classified", 'ok' if nofab_pass else 'bad')
 r('M6 accessibility — axe colour-contrast nodes', axe_contrast, 'ok' if axe_contrast == 0 else 'bad')
 r('M6 control coverage — exercised / pass / fail / skipped',
@@ -110,6 +123,7 @@ defect_rows = [
     ('D-10', 'Campaign pill vs Ask Jin overlap (RTL)', 'FRONTEND', 'fixed', 'logical start/end insets'),
     ('D-11', 'Campaign board dark inside light theme', 'FRONTEND', 'fixed', 'surface-overlay token'),
     ('D-12', 'Landing page injects a second :root', 'FRONTEND', 'fixed', 'style block deleted'),
+    ('D-13', 'Campaign pill unreachable at >=768px: the fixed sidebar covered it', 'FRONTEND', 'fixed', 'pill offset to the content edge (17rem); click proven by elementFromPoint'),
 ]
 defect_html = ''.join(
     f"<tr><td class='mono'>{d[0]}</td><td>{html.escape(d[1])}</td><td class='mono'>{d[2]}</td>"
