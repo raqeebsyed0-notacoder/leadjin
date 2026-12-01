@@ -297,7 +297,13 @@
 
 /* ---- responsive: table becomes cards ------------------------------------ */
 @media (max-width: 768px) {
-  .crm-header { padding: 8px; }
+  /* Header reflows: title + metrics on the first line, search on its own line,
+     controls stay reachable. Previously the title tile was clipped at 390px. */
+  .crm-header { padding: 8px; flex-wrap: wrap; gap: 8px; }
+  .crm-header__title { flex: 1 1 auto; order: 1; }
+  .crm-header__meta { flex: 1 1 100%; order: 3; overflow-x: auto; padding-bottom: 4px; }
+  .crm-search { order: 2; flex: 1 1 160px; min-width: 0; max-width: none; }
+  .crm-header > .crm-icon-btn, .crm-header > .crm-segment { order: 2; }
   .crm-header__meta { width: 100%; overflow-x: auto; }
   .crm-board { padding: 8px; gap: 8px; }
   .crm-col { flex-basis: 84vw; }
