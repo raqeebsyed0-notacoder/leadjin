@@ -29,7 +29,7 @@ const COLUMNS: ColumnDef[] = [
   { id: 'industry', label: 'Industry', width: 160, editable: true, field: 'industry' },
   { id: 'value', label: 'Value', width: 120, numeric: true },
   { id: 'score', label: 'Score', width: 90, numeric: true },
-  { id: 'days', label: 'Days in stage', width: 120, numeric: true },
+  { id: 'days', label: 'Days in stage', width: 140, numeric: true },
   { id: 'email', label: 'Email', width: 210, editable: true, field: 'email' },
   { id: 'owner', label: 'Owner', width: 130 },
   { id: 'created', label: 'Created', width: 130 },
@@ -53,7 +53,7 @@ interface Props {
 export const TableView: React.FC<Props> = ({ leads, selectedIds, onSelect, onOpen, onMove, onUpdate, query, onQuery }) => {
   const [sort, setSort] = useState<{ col: ColId; dir: 'asc' | 'desc' }>({ col: 'created', dir: 'desc' });
   const [widths, setWidths] = useState<Record<string, number>>(() => Object.fromEntries(COLUMNS.map((c) => [c.id, c.width])));
-  const [hidden, setHidden] = useState<ColId[]>([]);
+  const [hidden, setHidden] = useState<ColId[]>(['owner']);
   const [statuses, setStatuses] = useState<string[]>([]);
   const [industry, setIndustry] = useState('');
   const [showColumns, setShowColumns] = useState(false);
@@ -226,7 +226,7 @@ export const TableView: React.FC<Props> = ({ leads, selectedIds, onSelect, onOpe
               <input type="checkbox" aria-label="Select all rows" checked={allSelected} onChange={toggleAll} />
             </th>
             {visible.map((c) => (
-              <th key={c.id} style={{ width: widths[c.id], position: 'relative' }} aria-sort={sort.col === c.id ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+              <th key={c.id} className={c.numeric ? 'num' : undefined} style={{ width: widths[c.id], position: 'relative' }} aria-sort={sort.col === c.id ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
                 <span className="crm-th">
                   <button type="button" onClick={() => setSort((s) => ({ col: c.id, dir: s.col === c.id && s.dir === 'asc' ? 'desc' : 'asc' }))}>
                     {c.label}

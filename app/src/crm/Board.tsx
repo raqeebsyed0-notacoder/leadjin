@@ -1,11 +1,12 @@
 /**
  * Board — stage columns with real counts and totals, sticky headers, cards that
- * carry the fields we actually have, and drag that snaps into a column.
+ * carry the fields we actually have, and pointer drag that snaps into a column.
  *
- * Drag: HTML5 drag events for the pointer path; keyboard equivalent is
- * Alt+ArrowRight / Alt+ArrowLeft on a focused card (moves one stage).
+ * Drag is pointer-based (not HTML5 DnD) so it behaves the same for mouse, pen
+ * and touch and can be driven by automation. Keyboard equivalent: Alt+ArrowRight
+ * / Alt+ArrowLeft on a focused card moves it one stage.
  */
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { STAGES, daysInStage, initials, money, stageOf, text, type Lead } from './types';
 
 interface BoardProps {
@@ -18,9 +19,11 @@ interface BoardProps {
 const Card: React.FC<{
   lead: Lead;
   selected: boolean;
+  dragging: boolean;
   onOpen: (lead: Lead, el: HTMLElement | null) => void;
   onMove: (ids: string[], status: string) => void;
-}> = ({ lead, selected, onOpen, onMove }) => {
+  onPointerDown: (e: React.PointerEvent, lead: Lead) => void;
+}> = ({ lead, selected, dragging, onOpen, onMove, onPointerDown }) => {
   const ref = useRef<HTMLButtonElement>(null);
   const days = daysInStage(lead);
   const stage = stageOf(lead.status);
@@ -42,18 +45,12 @@ const Card: React.FC<{
     <button
       ref={ref}
       type="button"
-      className={`crm-card${selected ? ' is-selected' : ''}`}
-      draggable
+      className={`crm-card${selected ? ' is-selected' : ''}${dragging ? ' is-dragging' : ''}`}
       data-lead-id={lead.lead_id}
       aria-label={`${text(lead.company)} — ${text(lead.name)}, ${stage.label}, ${money(lead.value)}`}
       onClick={() => onOpen(lead, ref.current)}
       onKeyDown={onKeyDown}
-      onDragStart={(e) => {
-        e.dataTransfer.setData('text/plain', lead.lead_id);
-        e.dataTransfer.effectAllowed = 'move';
-        (e.currentTarget as HTMLElement).classList.add('is-dragging');
-      }}
-      onDragEnd={(e) => (e.currentTarget as HTMLElement).classList.remove('is-dragging')}
+      onPointerDown={(e) => onPointerDown(e, lead)}
     >
       <span className="crm-card__top">
         <span className="crm-avatar" aria-hidden="true">{initials(lead.name, lead.company)}</span>
@@ -74,7 +71,46 @@ const Card: React.FC<{
 };
 
 export const Board: React.FC<BoardProps> = ({ leads, selectedId, onOpen, onMove }) => {
+  const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const drag = useRef<{ id: string; startX: number; startY: number; active: boolean } | null>(null);
+
+  const columnAt = (x: number, y: number): string | null => {
+    const el = document.elementFromPoint(x, y) as HTMLElement | null;
+    const col = el?.closest('[data-stage]') as HTMLElement | null;
+    return col?.getAttribute('data-stage') ?? null;
+  };
+
+  useEffect(() => {
+    const move = (e: PointerEvent) => {
+      const d = drag.current;
+      if (!d) return;
+      if (!d.active) {
+        if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 5) return;
+        d.active = true;
+        setDraggingId(d.id);
+      }
+      setDropTarget(columnAt(e.clientX, e.clientY));
+    };
+    const up = (e: PointerEvent) => {
+      const d = drag.current;
+      drag.current = null;
+      if (d?.active) {
+        const stage = columnAt(e.clientX, e.clientY);
+        if (stage) onMove([d.id], stage);
+      }
+      setDraggingId(null);
+      setDropTarget(null);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    return () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+  }, [onMove]);
 
   const byStage = useMemo(() => {
     const map = new Map<string, Lead[]>();
@@ -96,15 +132,8 @@ export const Board: React.FC<BoardProps> = ({ leads, selectedId, onOpen, onMove 
           <section
             key={stage.id}
             className={`crm-col${dropTarget === stage.id ? ' is-drop-target' : ''}`}
+            data-stage={stage.id}
             aria-label={`${stage.label}: ${rows.length} leads`}
-            onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setDropTarget(stage.id); }}
-            onDragLeave={() => setDropTarget((t) => (t === stage.id ? null : t))}
-            onDrop={(e) => {
-              e.preventDefault();
-              setDropTarget(null);
-              const id = e.dataTransfer.getData('text/plain');
-              if (id) onMove([id], stage.id);
-            }}
           >
             <header className="crm-col__head">
               <span className="crm-dot" style={{ background: stage.dot }} aria-hidden="true" />
@@ -122,8 +151,10 @@ export const Board: React.FC<BoardProps> = ({ leads, selectedId, onOpen, onMove 
                   key={lead.lead_id}
                   lead={lead}
                   selected={selectedId === lead.lead_id}
+                  dragging={draggingId === lead.lead_id}
                   onOpen={onOpen}
                   onMove={onMove}
+                  onPointerDown={(e, l) => { drag.current = { id: l.lead_id, startX: e.clientX, startY: e.clientY, active: false }; }}
                 />
               ))}
             </div>

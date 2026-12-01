@@ -64,6 +64,7 @@ export const CrmWorkspace: React.FC<Props> = ({ authToken, onClose }) => {
   const [palette, setPalette] = useState(false);
   const [hunt, setHunt] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [online, setOnline] = useState<boolean>(typeof navigator === 'undefined' ? true : navigator.onLine);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -79,6 +80,14 @@ export const CrmWorkspace: React.FC<Props> = ({ authToken, onClose }) => {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [palette, open, hunt]);
+
+  useEffect(() => {
+    const up = () => setOnline(true);
+    const down = () => setOnline(false);
+    window.addEventListener('online', up);
+    window.addEventListener('offline', down);
+    return () => { window.removeEventListener('online', up); window.removeEventListener('offline', down); };
+  }, []);
 
   useEffect(() => {
     if (!toast) return;
@@ -143,6 +152,10 @@ export const CrmWorkspace: React.FC<Props> = ({ authToken, onClose }) => {
         <button type="button" className="crm-icon-btn" aria-label="Refresh" onClick={() => void crm.reload()}><RefreshCw size={16} className={crm.loading ? 'animate-spin' : ''} /></button>
         <button type="button" className="crm-icon-btn" aria-label="Close CRM" onClick={onClose}><X size={16} /></button>
       </header>
+
+      {!online && (
+        <div className="crm-offline" role="status">Offline — showing the last records loaded in this browser. Changes will not save until the connection returns.</div>
+      )}
 
       <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex' }}>
         {crm.error ? (
