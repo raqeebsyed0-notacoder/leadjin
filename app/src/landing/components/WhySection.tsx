@@ -17,7 +17,7 @@ export const WhySection: React.FC<WhySectionProps> = ({ t }) => {
           transition={{ duration: 0.6 }}
           className="mb-12"
         >
-          <div className="text-[10px] font-bold tracking-[0.15em] uppercase opacity-40 mb-3 text-app-text">
+          <div className="type-caption font-bold tracking-[0.15em] uppercase opacity-40 mb-3 text-app-text">
             {t.why.eyebrow}
           </div>
           <h2 className="text-[clamp(22px,2.8vw,38px)] font-light leading-[1.2] tracking-[-0.02em] text-app-text">
@@ -39,7 +39,7 @@ export const WhySection: React.FC<WhySectionProps> = ({ t }) => {
             className="md:col-span-2"
           >
             <TiltCard className="p-8 rounded-[32px] border border-app-border bg-app-surface backdrop-blur-xl border-l-2 md:border-l-2 rtl:border-l-0 rtl:border-r-2 rtl:md:border-r-2 border-app-accent">
-              <div className="text-[10px] font-bold tracking-[0.12em] uppercase opacity-40 mb-2.5">
+              <div className="type-caption font-bold tracking-[0.12em] uppercase opacity-40 mb-2.5">
                 {t.why.majlisMode.eyebrow}
               </div>
               <h3 className="text-base font-semibold mb-2 text-app-text">{t.why.majlisMode.title}</h3>
@@ -55,7 +55,7 @@ export const WhySection: React.FC<WhySectionProps> = ({ t }) => {
             transition={{ duration: 0.6, delay: 0.2 }}
           >
             <TiltCard className="p-8 rounded-[32px] border border-app-border bg-app-surface backdrop-blur-xl h-full hover:border-app-text/25 transition-colors">
-              <div className="text-[10px] font-bold tracking-[0.12em] uppercase opacity-40 mb-2.5">
+              <div className="type-caption font-bold tracking-[0.12em] uppercase opacity-40 mb-2.5">
                 {t.why.v2030.eyebrow}
               </div>
               <h3 className="text-base font-semibold mb-2 text-app-text">{t.why.v2030.title}</h3>
@@ -71,7 +71,7 @@ export const WhySection: React.FC<WhySectionProps> = ({ t }) => {
             transition={{ duration: 0.6, delay: 0.3 }}
           >
             <TiltCard className="p-8 rounded-[32px] border border-app-border bg-app-surface backdrop-blur-xl h-full hover:border-app-text/25 transition-colors">
-              <div className="text-[10px] font-bold tracking-[0.12em] uppercase opacity-40 mb-2.5">
+              <div className="type-caption font-bold tracking-[0.12em] uppercase opacity-40 mb-2.5">
                 {t.why.geoSemantic.eyebrow}
               </div>
               <h3 className="text-base font-semibold mb-2 text-app-text">{t.why.geoSemantic.title}</h3>

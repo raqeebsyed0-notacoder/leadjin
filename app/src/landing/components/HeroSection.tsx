@@ -50,15 +50,15 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ t, language, darkMode,
           >
             <div className="pill">
               <span className="w-1.5 h-1.5 rounded-full u-bg-success mr-1.5 rtl:mr-0 rtl:ml-1.5" />
-              <span className="text-[10px] font-bold tracking-[0.12em] uppercase">{t.hero.nowLive}</span>
+              <span className="type-caption font-bold tracking-[0.12em] uppercase">{t.hero.nowLive}</span>
             </div>
             <div className="pill">
               <span className="w-1.5 h-1.5 rounded-full u-bg-info mr-1.5 rtl:mr-0 rtl:ml-1.5" />
-              <span className="text-[10px] font-bold tracking-[0.12em] uppercase">{t.hero.majlisMode}</span>
+              <span className="type-caption font-bold tracking-[0.12em] uppercase">{t.hero.majlisMode}</span>
             </div>
             <div className="pill">
               <span className="w-1.5 h-1.5 rounded-full u-bg-info mr-1.5 rtl:mr-0 rtl:ml-1.5" />
-              <span className="text-[10px] font-bold tracking-[0.12em] uppercase">{t.hero.v2030Engine}</span>
+              <span className="type-caption font-bold tracking-[0.12em] uppercase">{t.hero.v2030Engine}</span>
             </div>
           </motion.div>
 

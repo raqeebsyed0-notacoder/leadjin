@@ -55,10 +55,10 @@ export const OnboardingModal = ({
 
         {/* Company details: name + logo */}
         <div className="space-y-4">
-          <p className="text-[10px] uppercase tracking-[0.3em] opacity-40">{t.companyStepTitle}</p>
+          <p className="type-caption uppercase tracking-[0.3em] opacity-40">{t.companyStepTitle}</p>
           <div className="grid grid-cols-2 gap-4">
             <div className="flex flex-col gap-3">
-              <label className="text-[10px] font-bold uppercase tracking-widest opacity-40">{t.companyNameLabel}</label>
+              <label className="type-caption font-bold uppercase tracking-widest opacity-40">{t.companyNameLabel}</label>
               <input
                 type="text"
                 value={companyName}
@@ -67,7 +67,7 @@ export const OnboardingModal = ({
               />
             </div>
             <div className="flex flex-col gap-3">
-              <label className="text-[10px] font-bold uppercase tracking-widest opacity-40">{t.companyLogoLabel}</label>
+              <label className="type-caption font-bold uppercase tracking-widest opacity-40">{t.companyLogoLabel}</label>
               <div className="flex items-center gap-4">
                 {logoDataUrl && (
                   <img src={logoDataUrl} alt="Company logo preview" className="max-h-12 rounded-lg border border-app-border/30" />
@@ -95,7 +95,7 @@ export const OnboardingModal = ({
                   className={`p-4 rounded-2xl border transition-all cursor-pointer flex flex-col items-center gap-2 ${logoDataUrl ? 'bg-app-accent text-app-bg border-app-accent' : 'glass opacity-60'}`}
                 >
                   <UploadCloud size={18} />
-                  <span className="text-[8px] font-bold uppercase tracking-widest">{t.companyLogoLabel}</span>
+                  <span className="type-caption font-bold uppercase tracking-widest">{t.companyLogoLabel}</span>
                 </label>
               </div>
             </div>
@@ -104,7 +104,7 @@ export const OnboardingModal = ({
 
         <div className="space-y-8">
           <div className="space-y-4">
-            <p className="text-[10px] uppercase tracking-[0.3em] opacity-40">{t.selectLang}</p>
+            <p className="type-caption uppercase tracking-[0.3em] opacity-40">{t.selectLang}</p>
             <div className="grid grid-cols-2 gap-4">
               <button 
                 onClick={() => setLanguage('en')}
@@ -122,27 +122,27 @@ export const OnboardingModal = ({
           </div>
 
           <div className="space-y-4">
-            <p className="text-[10px] uppercase tracking-[0.3em] opacity-40">{t.regionalIntelligence}</p>
+            <p className="type-caption uppercase tracking-[0.3em] opacity-40">{t.regionalIntelligence}</p>
             <div className="grid grid-cols-2 gap-4">
               <button 
                 onClick={() => setMajlisModeEnabled(!majlisModeEnabled)}
                 className={`p-4 rounded-2xl border transition-all flex flex-col items-center gap-2 ${majlisModeEnabled ? 'u-bg-success-soft u-text-success u-border-success-soft' : 'glass opacity-60'}`}
               >
                 <Globe size={18} />
-                <span className="text-[8px] font-bold uppercase tracking-widest">{t.majlisModeLabel}</span>
+                <span className="type-caption font-bold uppercase tracking-widest">{t.majlisModeLabel}</span>
               </button>
               <button 
                 onClick={() => setVision2030Enabled(!vision2030Enabled)}
                 className={`p-4 rounded-2xl border transition-all flex flex-col items-center gap-2 ${vision2030Enabled ? 'u-bg-info-soft u-text-info u-border-info-soft' : 'glass opacity-60'}`}
               >
                 <Trophy size={18} />
-                <span className="text-[8px] font-bold uppercase tracking-widest">{t.vision2030Label}</span>
+                <span className="type-caption font-bold uppercase tracking-widest">{t.vision2030Label}</span>
               </button>
             </div>
           </div>
 
           <div className="space-y-4">
-            <p className="text-[10px] uppercase tracking-[0.3em] opacity-40">{t.selectTheme}</p>
+            <p className="type-caption uppercase tracking-[0.3em] opacity-40">{t.selectTheme}</p>
             <div className="grid grid-cols-2 gap-4">
               <button 
                 onClick={() => setDarkMode(false)}

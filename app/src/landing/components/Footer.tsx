@@ -40,10 +40,10 @@ export const Footer: React.FC<FooterProps> = ({ t }) => {
           transition={{ duration: 0.5, delay: 0 }}
         >
           <div className="leadjin-logo text-sm text-app-text mb-4">LEADJIN</div>
-          <p className="text-[11px] opacity-40 leading-relaxed max-w-[200px] text-app-text">
+          <p className="type-caption opacity-40 leading-relaxed max-w-[200px] text-app-text">
             AI-native B2B lead intelligence built for the Saudi market.
           </p>
-          <p className="text-[10px] opacity-20 mt-8 text-app-text">{t.footer.copyright}</p>
+          <p className="type-caption opacity-20 mt-8 text-app-text">{t.footer.copyright}</p>
         </motion.div>
 
         {/* Col 2: Platform */}
@@ -53,7 +53,7 @@ export const Footer: React.FC<FooterProps> = ({ t }) => {
           viewport={viewportOpts}
           transition={{ duration: 0.5, delay: 0.08 }}
         >
-          <p className="text-[9px] font-semibold tracking-[0.22em] uppercase opacity-30 mb-5 text-app-text">
+          <p className="type-caption font-semibold tracking-[0.22em] uppercase opacity-30 mb-5 text-app-text">
             Platform
           </p>
           {[
@@ -65,7 +65,7 @@ export const Footer: React.FC<FooterProps> = ({ t }) => {
             <a
               key={label}
               href={href}
-              className="block text-[11px] opacity-35 hover:opacity-75 transition-opacity duration-200 mb-[10px] uppercase tracking-[0.06em] text-app-text"
+              className="block type-caption opacity-35 hover:opacity-75 transition-opacity duration-200 mb-[10px] uppercase tracking-[0.06em] text-app-text"
             >
               {label}
             </a>
@@ -79,7 +79,7 @@ export const Footer: React.FC<FooterProps> = ({ t }) => {
           viewport={viewportOpts}
           transition={{ duration: 0.5, delay: 0.16 }}
         >
-          <p className="text-[9px] font-semibold tracking-[0.22em] uppercase opacity-30 mb-5 text-app-text">
+          <p className="type-caption font-semibold tracking-[0.22em] uppercase opacity-30 mb-5 text-app-text">
             Support
           </p>
           {[
@@ -90,7 +90,7 @@ export const Footer: React.FC<FooterProps> = ({ t }) => {
             <a
               key={label}
               href={href}
-              className="block text-[11px] opacity-35 hover:opacity-75 transition-opacity duration-200 mb-[10px] uppercase tracking-[0.06em] text-app-text"
+              className="block type-caption opacity-35 hover:opacity-75 transition-opacity duration-200 mb-[10px] uppercase tracking-[0.06em] text-app-text"
             >
               {label}
             </a>
@@ -106,7 +106,7 @@ export const Footer: React.FC<FooterProps> = ({ t }) => {
         viewport={viewportOpts}
         transition={{ duration: 0.8, delay: 0.3 }}
       >
-        <p className="text-[8px] tracking-[0.38em] uppercase opacity-20 text-app-text">
+        <p className="type-caption tracking-[0.38em] uppercase opacity-20 text-app-text">
           a product by
         </p>
         <EuphoriaLogoSVG

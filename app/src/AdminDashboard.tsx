@@ -29,9 +29,9 @@ const Pill = ({ ok, label }: { ok: boolean; label: string }) => (
 
 const Stat = ({ label, value, sub }: { label: string; value: string | number; sub?: string }) => (
   <div className="p-5 rounded-2xl bg-white/5 border border-white/10 space-y-1">
-    <p className="text-[10px] uppercase tracking-widest opacity-40 font-bold">{label}</p>
+    <p className="type-caption uppercase tracking-widest opacity-40 font-bold">{label}</p>
     <p className="text-2xl font-light tabular-nums">{value}</p>
-    {sub && <p className="text-[11px] opacity-40">{sub}</p>}
+    {sub && <p className="type-caption opacity-40">{sub}</p>}
   </div>
 );
 
@@ -195,7 +195,7 @@ export default function AdminDashboard() {
           </p>
           <button
             onClick={() => { setAuthToken(''); setAdminEmail(''); setAdminPassword(''); setAdminLoginError(''); setSecret(''); setError(''); }}
-            className="text-[10px] opacity-40 hover:opacity-80 underline u-text-info-soft hover:u-text-info"
+            className="type-caption opacity-40 hover:opacity-80 underline u-text-info-soft hover:u-text-info"
           >
             {t('adminSignOutSwitch')}
           </button>
@@ -235,15 +235,15 @@ export default function AdminDashboard() {
       <div className="border-b border-white/10 px-8 py-4 flex items-center justify-between">
         <div className="flex items-center gap-4">
           <h1 className="text-sm font-bold tracking-wider">LEADJIN <span className="u-text-info">{t('adminBadgeUpper')}</span></h1>
-          <span className="text-[10px] opacity-30 font-mono">{data.env.appUrl}</span>
+          <span className="type-caption opacity-30 font-mono">{data.env.appUrl}</span>
         </div>
         <div className="flex items-center gap-4">
-          <span className="text-[10px] opacity-30">{t('adminRefreshed')} {lastRefresh} {t('adminAutoRefresh')}</span>
-          <button onClick={() => load(secret)} className="text-[10px] opacity-40 hover:opacity-80 border border-white/10 px-3 py-1.5 rounded-lg transition-opacity">
+          <span className="type-caption opacity-30">{t('adminRefreshed')} {lastRefresh} {t('adminAutoRefresh')}</span>
+          <button onClick={() => load(secret)} className="type-caption opacity-40 hover:opacity-80 border border-white/10 px-3 py-1.5 rounded-lg transition-opacity">
             {t('adminRefreshNow')}
           </button>
           <button onClick={() => { setSecret(''); setData(null); setError(''); setAuthToken(''); setAdminEmail(''); setAdminPassword(''); setAdminLoginError(''); }}
-            className="text-[10px] opacity-40 hover:opacity-80 border border-white/10 px-3 py-1.5 rounded-lg transition-opacity">
+            className="type-caption opacity-40 hover:opacity-80 border border-white/10 px-3 py-1.5 rounded-lg transition-opacity">
             {t('adminLogout')}
           </button>
         </div>
@@ -253,7 +253,7 @@ export default function AdminDashboard() {
 
         {/* Environment Config */}
         <section className="space-y-3">
-          <p className="text-[10px] uppercase tracking-widest opacity-40 font-bold">{t('adminEnvConfig')}</p>
+          <p className="type-caption uppercase tracking-widest opacity-40 font-bold">{t('adminEnvConfig')}</p>
           <div className="flex flex-wrap gap-2">
             <Pill ok={data.env.gemini} label="GEMINI_API_KEY" />
             <Pill ok={data.env.googleOAuth} label="GOOGLE_OAUTH" />
@@ -274,7 +274,7 @@ export default function AdminDashboard() {
 
         {/* Email Health */}
         <section className="space-y-3">
-          <p className="text-[10px] uppercase tracking-widest opacity-40 font-bold">{t('adminEmailHealth')}</p>
+          <p className="type-caption uppercase tracking-widest opacity-40 font-bold">{t('adminEmailHealth')}</p>
           <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
             <Stat label={t('adminTotalQueued')} value={data.email.total} />
             <Stat label={t('adminPendingNow')} value={data.email.pending} />
@@ -292,13 +292,13 @@ export default function AdminDashboard() {
 
           {/* Lead Pipeline */}
           <section className="space-y-3">
-            <p className="text-[10px] uppercase tracking-widest opacity-40 font-bold">{t('adminLeadPipelineAll')}</p>
+            <p className="type-caption uppercase tracking-widest opacity-40 font-bold">{t('adminLeadPipelineAll')}</p>
             <div className="rounded-2xl bg-white/5 border border-white/10 overflow-hidden">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-white/10">
-                    <th className="text-left p-4 text-[10px] uppercase tracking-widest opacity-40">{t('status')}</th>
-                    <th className="text-right p-4 text-[10px] uppercase tracking-widest opacity-40">{t('adminCount')}</th>
+                    <th className="text-left p-4 type-caption uppercase tracking-widest opacity-40">{t('status')}</th>
+                    <th className="text-right p-4 type-caption uppercase tracking-widest opacity-40">{t('adminCount')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5">
@@ -318,14 +318,14 @@ export default function AdminDashboard() {
 
           {/* Leads Per User */}
           <section className="space-y-3">
-            <p className="text-[10px] uppercase tracking-widest opacity-40 font-bold">{t('adminTopUsers')}</p>
+            <p className="type-caption uppercase tracking-widest opacity-40 font-bold">{t('adminTopUsers')}</p>
             <div className="rounded-2xl bg-white/5 border border-white/10 overflow-hidden">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-white/10">
-                    <th className="text-left p-4 text-[10px] uppercase tracking-widest opacity-40">{t('adminUser')}</th>
-                    <th className="text-left p-4 text-[10px] uppercase tracking-widest opacity-40">{t('adminPlan')}</th>
-                    <th className="text-right p-4 text-[10px] uppercase tracking-widest opacity-40">{t('leadsCount')}</th>
+                    <th className="text-left p-4 type-caption uppercase tracking-widest opacity-40">{t('adminUser')}</th>
+                    <th className="text-left p-4 type-caption uppercase tracking-widest opacity-40">{t('adminPlan')}</th>
+                    <th className="text-right p-4 type-caption uppercase tracking-widest opacity-40">{t('leadsCount')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5">
@@ -333,7 +333,7 @@ export default function AdminDashboard() {
                     <tr key={i}>
                       <td className="p-4 font-mono text-xs truncate max-w-[180px]">{u.email}</td>
                       <td className="p-4">
-                        <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${u.subscription_plan === 'pro' ? 'u-bg-info-soft u-text-info' : u.subscription_plan === 'basic' ? 'u-bg-accent-soft u-text-accent' : 'bg-white/10 text-white/50'}`}>
+                        <span className={`type-caption px-2 py-0.5 rounded-full font-bold ${u.subscription_plan === 'pro' ? 'u-bg-info-soft u-text-info' : u.subscription_plan === 'basic' ? 'u-bg-accent-soft u-text-accent' : 'bg-white/10 text-white/50'}`}>
                           {u.subscription_plan}
                         </span>
                       </td>
@@ -348,15 +348,15 @@ export default function AdminDashboard() {
 
         {/* Recent Users */}
         <section className="space-y-3">
-          <p className="text-[10px] uppercase tracking-widest opacity-40 font-bold">{t('adminRecentRegistrations')}</p>
+          <p className="type-caption uppercase tracking-widest opacity-40 font-bold">{t('adminRecentRegistrations')}</p>
           <div className="rounded-2xl bg-white/5 border border-white/10 overflow-hidden">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-white/10">
-                  <th className="text-left p-4 text-[10px] uppercase tracking-widest opacity-40">{t('email')}</th>
-                  <th className="text-left p-4 text-[10px] uppercase tracking-widest opacity-40">{t('adminPlan')}</th>
-                  <th className="text-right p-4 text-[10px] uppercase tracking-widest opacity-40">{t('adminSearches')}</th>
-                  <th className="text-right p-4 text-[10px] uppercase tracking-widest opacity-40">{t('adminJoined')}</th>
+                  <th className="text-left p-4 type-caption uppercase tracking-widest opacity-40">{t('email')}</th>
+                  <th className="text-left p-4 type-caption uppercase tracking-widest opacity-40">{t('adminPlan')}</th>
+                  <th className="text-right p-4 type-caption uppercase tracking-widest opacity-40">{t('adminSearches')}</th>
+                  <th className="text-right p-4 type-caption uppercase tracking-widest opacity-40">{t('adminJoined')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5">
@@ -364,7 +364,7 @@ export default function AdminDashboard() {
                   <tr key={u.id}>
                     <td className="p-4 font-mono text-xs">{u.email}</td>
                     <td className="p-4">
-                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${u.subscription_plan === 'pro' ? 'u-bg-info-soft u-text-info' : u.subscription_plan === 'basic' ? 'u-bg-accent-soft u-text-accent' : 'bg-white/10 text-white/50'}`}>
+                      <span className={`type-caption px-2 py-0.5 rounded-full font-bold ${u.subscription_plan === 'pro' ? 'u-bg-info-soft u-text-info' : u.subscription_plan === 'basic' ? 'u-bg-accent-soft u-text-accent' : 'bg-white/10 text-white/50'}`}>
                         {u.subscription_plan}
                       </span>
                     </td>
@@ -379,25 +379,25 @@ export default function AdminDashboard() {
 
         {/* Recent Activity */}
         <section className="space-y-3">
-          <p className="text-[10px] uppercase tracking-widest opacity-40 font-bold">{t('adminRecentActivity')}</p>
+          <p className="type-caption uppercase tracking-widest opacity-40 font-bold">{t('adminRecentActivity')}</p>
           <div className="rounded-2xl bg-white/5 border border-white/10 divide-y divide-white/5">
             {data.recentActivity.length === 0 && (
               <p className="p-4 text-xs opacity-30 text-center">{t('adminNoActivity')}</p>
             )}
             {data.recentActivity.map((a: any, i: number) => (
               <div key={i} className="flex items-start gap-4 p-4">
-                <span className={`mt-0.5 text-[10px] px-2 py-0.5 rounded-full font-mono font-bold shrink-0 ${a.type === 'EMAIL_SENT' ? 'u-bg-success-soft u-text-success' : a.type === 'STATUS_CHANGE' ? 'u-bg-info-soft u-text-info' : 'bg-white/10 text-white/50'}`}>
+                <span className={`mt-0.5 type-caption px-2 py-0.5 rounded-full font-mono font-bold shrink-0 ${a.type === 'EMAIL_SENT' ? 'u-bg-success-soft u-text-success' : a.type === 'STATUS_CHANGE' ? 'u-bg-info-soft u-text-info' : 'bg-white/10 text-white/50'}`}>
                   {a.type}
                 </span>
                 <p className="text-xs opacity-60 flex-1">{a.description}</p>
-                <p className="text-[10px] opacity-30 font-mono shrink-0">{new Date(a.created_at).toLocaleString()}</p>
+                <p className="type-caption opacity-30 font-mono shrink-0">{new Date(a.created_at).toLocaleString()}</p>
               </div>
             ))}
           </div>
         </section>
 
         <div className="pt-4 text-center">
-          <p className="text-[10px] opacity-20 font-mono">LEADJIN {t('adminBadge')} · {data.timestamp}</p>
+          <p className="type-caption opacity-20 font-mono">LEADJIN {t('adminBadge')} · {data.timestamp}</p>
         </div>
       </div>
     </div>

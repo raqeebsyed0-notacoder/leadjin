@@ -27,7 +27,7 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ t, onCtaClick })
           transition={{ duration: 0.6 }}
           className="text-center mb-12"
         >
-          <div className="text-[10px] font-bold tracking-[0.15em] uppercase opacity-40 mb-3 text-app-text">
+          <div className="type-caption font-bold tracking-[0.15em] uppercase opacity-40 mb-3 text-app-text">
             {t.pricing.eyebrow}
           </div>
           <h2 className="text-[clamp(22px,2.8vw,38px)] font-light leading-[1.2] tracking-[-0.02em] text-app-text">
@@ -56,13 +56,13 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ t, onCtaClick })
               } transition-colors`}>
                 {/* Featured Badge */}
                 {tier.featured && (
-                  <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-app-accent text-app-bg text-[9px] font-bold tracking-[0.12em] uppercase whitespace-nowrap">
+                  <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-app-accent text-app-bg type-caption font-bold tracking-[0.12em] uppercase whitespace-nowrap">
                     MOST POPULAR
                   </div>
                 )}
 
                 {/* Tier Info */}
-                <div className="text-[10px] font-bold tracking-[0.15em] uppercase opacity-35 mb-1">
+                <div className="type-caption font-bold tracking-[0.15em] uppercase opacity-35 mb-1">
                   {tier.tier}
                 </div>
                 <div className="text-lg font-semibold mb-4 text-app-text">{tier.name}</div>

@@ -37,12 +37,12 @@ export const MobileLeadCard = ({
             <div className="flex items-center gap-2">
               <h4 className="text-base font-medium truncate tracking-tight">{lead.name}</h4>
               {lead.vision_2030_alignment && lead.vision_2030_alignment.score > 70 && (
-                <span className="px-1.5 py-0.5 u-bg-success-soft u-text-success text-[7px] font-bold uppercase tracking-widest rounded border u-border-success-soft shrink-0">
+                <span className="px-1.5 py-0.5 u-bg-success-soft u-text-success type-caption font-bold uppercase tracking-widest rounded border u-border-success-soft shrink-0">
                   V2030
                 </span>
               )}
             </div>
-            <p className="text-[10px] opacity-50 uppercase tracking-[0.2em] truncate">{lead.title}</p>
+            <p className="type-caption opacity-50 uppercase tracking-[0.2em] truncate">{lead.title}</p>
           </div>
         </div>
         <button
@@ -53,8 +53,8 @@ export const MobileLeadCard = ({
         </button>
       </div>
       <div className="flex justify-between items-center mt-4 pt-4 border-t border-app-border/10">
-        <span className="text-[11px] font-light opacity-60 truncate max-w-[60%]">{lead.company}</span>
-        <span className={`text-[9px] font-bold px-4 py-1 rounded-full border tracking-widest uppercase ${status.color}`}>
+        <span className="type-caption font-light opacity-60 truncate max-w-[60%]">{lead.company}</span>
+        <span className={`type-caption font-bold px-4 py-1 rounded-full border tracking-widest uppercase ${status.color}`}>
           {status.label}
         </span>
       </div>

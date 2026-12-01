@@ -317,7 +317,7 @@ const JinWorkingPane: React.FC<JinWorkingPaneProps> = ({ authToken, language = '
           view.steps.map((step) => (
             <div key={step.id} className="jin-row is-assistant">
               <div className="jin-bubble">
-                <span className="text-app-accent text-[9px] font-mono uppercase tracking-widest">
+                <span className="text-app-accent type-caption font-mono uppercase tracking-widest">
                   {step.total ? `${step.step}/${step.total}` : `${copy.step} ${step.step}`}
                 </span>
                 <div className="jin-prose">{step.label}</div>

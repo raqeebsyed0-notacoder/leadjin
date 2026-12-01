@@ -1,5 +1,6 @@
 /* All @imports must come first */
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap');
+/* Fonts are bundled (fontsource) or resolve to the system stack. No runtime
+   fetch from a third-party CDN: the CSP blocks it and it delays first paint. */
 @import "@fontsource/inter/100.css";
 @import "@fontsource/inter/200.css";
 @import "@fontsource/inter/300.css";
@@ -93,9 +94,12 @@
   /* radii */
   --radius-sm: 6px; --radius-md: 10px; --radius-lg: 16px; --radius-xl: 24px;
 
-  /* type scale — labels never below 12px */
+  /* type scale — one step per rank; nothing below 12px */
   --text-label: 12px; --text-body: 14px; --text-body-lg: 16px;
   --text-title: 20px; --text-display: 28px;
+  --type-caption: 12px; --type-label: 13px; --type-body: 14px;
+  --type-body-lg: 16px; --type-title: 20px; --type-display: 28px;
+  --leading-caption: 1.45; --leading-body: 1.55; --leading-title: 1.25;
 
   /* ---- legacy aliases: existing components keep working ---- */
   --app-bg: var(--surface-base);
@@ -552,14 +556,6 @@
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
   }
-  /* Typography floor — no label smaller than 12px */
-  [class*="text-[8px]"],
-  [class*="text-[9px]"],
-  [class*="text-[10px]"],
-  [class*="text-[11px]"] {
-    font-size: var(--text-label);
-    line-height: 1.35;
-  }
   [class*="font-extralight"],
   [class*="font-thin"] {
     font-weight: 400;
@@ -575,6 +571,15 @@
     }
   }
 }
+
+/* Type scale — the only font sizes used by components. */
+.type-caption { font-size: var(--type-caption); line-height: var(--leading-caption); letter-spacing: 0.01em; }
+.type-label   { font-size: var(--type-label);   line-height: var(--leading-caption); font-weight: 500; }
+.type-body    { font-size: var(--type-body);    line-height: var(--leading-body); }
+.type-body-lg { font-size: var(--type-body-lg); line-height: var(--leading-body); }
+.type-title   { font-size: var(--type-title);   line-height: var(--leading-title); font-weight: 600; letter-spacing: -0.01em; }
+.type-display { font-size: var(--type-display); line-height: var(--leading-title); font-weight: 700; letter-spacing: -0.02em; }
+.tabular { font-variant-numeric: tabular-nums; }
 
 /* Token-driven helpers used by migrated components */
 .surface-raised { background-color: var(--surface-raised); color: var(--text-primary); }
