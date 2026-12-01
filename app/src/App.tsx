@@ -1669,12 +1669,9 @@ function AppContent() {
     const r = range || analyticsDateRange;
     setAnalyticsError(null);
     try {
-      let url = '/api/analytics/stats';
-      if (r !== 'all') {
-        const to = new Date().toISOString().split('T')[0];
-        const from = new Date(Date.now() - parseInt(r) * 86400000).toISOString().split('T')[0];
-        url = `/api/analytics/stats?from=${from}&to=${to}`;
-      }
+      // D-01: the server owns the window. Send the range explicitly, including
+      // 'all' — sending no parameter now means the 30-day default, not all time.
+      const url = `/api/analytics/stats?range=${encodeURIComponent(r)}`;
       const res = await authFetch(url);
       if (!res.ok) throw new Error(`Server error ${res.status}`);
       const data = await res.json();
