@@ -32,10 +32,10 @@ type MxProvider = 'microsoft365' | 'google' | 'zoho' | 'other';
 // ---------------------------------------------------------------------------
 
 const smtpProbeTimestamps: number[] = [];
-const MAX_SMTP_PROBES_PER_MINUTE = 10;
+const MAX_SMTP_PROBES_PER_MINUTE = 60;
 
 const catchAllProbeTimestamps: number[] = [];
-const MAX_CATCHALL_PROBES_PER_MINUTE = 5;
+const MAX_CATCHALL_PROBES_PER_MINUTE = 20;
 
 const WINDOW_MS = 60_000;
 

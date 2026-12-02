@@ -35,6 +35,24 @@ import { createArtisanRouter } from './src/services/artisanRoutes.js';
 import { assertSendable, ensureSuppressionSchema, suppress } from './src/services/suppressionGate.js';
 // Autopilot v1 producers (wiring lane). All routes below use the existing requireAuth helper.
 import { assertSendAllowed, checkSendAllowed, releaseReach, ensureConsentSchema, recordBasis, withdrawConsent, sendSiteInventory } from './src/services/pdplGate.js';
+// 20-feature wiring (2026-12-03): send guard, approval ladder, reply poller, inbound, signals, discovery.
+import { evaluateSendGate, officeHoursState } from './src/services/sendGuard.js';
+import { approvalGate, ensureApprovalTable, createDraft, listPendingApprovals, approveDraft, rejectDraft } from './src/services/draftApproval.js';
+import { createInboxPoller, ensurePollerTables, stopSequenceForCompany } from './src/services/inboxPoller.js';
+import { imapReplySourceFactory } from './src/services/imapReplySource.js';
+import { ensurePublicInboundTables, createForm, getPublicForm, submitForm, offerBookingSlots, createBookingToken, consumeBookingToken, getBooking } from './src/services/publicInbound.js';
+import { buildCohort, saveCohort, listCohorts } from './src/services/signalCohorts.js';
+import { detectHiringSignal, parseGreenhouse, parseLever, parseAshby, parseWorkable, persistHiringSignals, scanBoard, REGIONAL_PORTALS, portalsForRegion } from './src/services/jobBoardSignals.js';
+import { PRESETS as DISCOVERY_PRESETS, quoteRun as quoteDiscoveryRun, sourceStatus as discoverySourceStatus } from './src/services/discoverySources.js';
+// Wave 3 (2026-12-03): verification, mentions, CRM sync, social posting, voice, workspaces.
+import { allProviderStatus, verifyEmail as verifyEmailWithProvider, recordVerification } from './src/services/verificationProviders.js';
+import { scanMentions, listMentions } from './src/services/mentionsWatch.js';
+import { crmStatus, pushDeal, crmHistory } from './src/services/crmSync.js';
+import { publisherStatus, createPost, listPosts, publishPost } from './src/services/socialPosting.js';
+import { answerTurn as voiceTurn, listCalls } from './src/services/voiceAnswering.js';
+import { createWorkspace, resolveWorkspace, listWorkspaceLeads, workspaceSummary } from './src/services/tenantContext.js';
+// Jin's Telegram channel (settings > integrations).
+import { saveConfig as saveTelegramConfig, status as telegramStatus, testConnection as testTelegram, sendMessage as sendTelegramMessage, SETUP_STEPS as TELEGRAM_SETUP_STEPS } from './src/services/jinTelegram.js';
 import { ensureAutopilotRunsSchema, ensureDecisionInboxSchema, startRun, finishRun, listRuns, getRun, pendingDecisions, resolveDecision } from './src/services/runHistory.js';
 import { recordDelegatedRun, tickScheduler, validateGoal } from './src/services/autopilotLoop.js';
 
@@ -4187,6 +4205,40 @@ async function processEmailQueue() {
         continue;
       }
 
+      // 20-feature wiring: approval ladder (F4) then the send guard (F1 cap,
+      // F2 pacing+hours, F3 warmup, F13 SPF/DKIM/DMARC). Both fail closed: a
+      // queue row that is not approved, or a gate that refuses, is held as
+      // PENDING rather than sent, so nothing is silently dropped.
+      const draftGate = approvalGate(db, Number(email.id));
+      if (!draftGate.allowed) {
+        if (draftGate.reason === 'no_draft_recorded') {
+          createDraft(db, {
+            emailQueueId: Number(email.id),
+            leadId: email.lead_id,
+            userId: Number(email.user_id),
+            subject: email.subject,
+            body: email.body,
+          });
+        }
+        db.prepare("INSERT INTO email_events (email_queue_id, event_type, metadata) VALUES (?, 'awaiting_approval', ?)").run(
+          email.id, JSON.stringify({ reason: draftGate.reason, path: 'user_queue' })
+        );
+        console.log(`[EmailWorker] Email ${email.id} held for a person — ${draftGate.reason}`);
+        continue;
+      }
+
+      const sendGuard = await evaluateSendGate(db, {
+        userId: Number(email.user_id),
+        toEmail: String(email.to_email),
+      });
+      if (!sendGuard.allowed) {
+        db.prepare("INSERT INTO email_events (email_queue_id, event_type, metadata) VALUES (?, 'send_guard_blocked', ?)").run(
+          email.id, JSON.stringify({ reason: sendGuard.reason, blockers: sendGuard.blockers, path: 'user_queue' })
+        );
+        console.log(`[EmailWorker] Email ${email.id} held by the send guard — ${sendGuard.reason}`);
+        continue;
+      }
+
       // Update last_attempt_at only (attempt_count is incremented on failure)
       db.prepare("UPDATE email_queue SET last_attempt_at = CURRENT_TIMESTAMP WHERE id = ?").run(email.id);
 
@@ -4275,6 +4327,35 @@ setInterval(processEmailQueue, 60000);
 // Initial call on server startup
 processEmailQueue();
 console.log('[EmailWorker] Email queue processor started');
+
+// Inbox reply poller (F5 reply read, F6 company-wide stop). Starts only when a
+// mailbox credential exists; otherwise it reports imap_unconfigured once and
+// stays quiet. It never blocks the email worker.
+try {
+  ensurePollerTables(db);
+  const replyPoller = createInboxPoller({
+    db,
+    account: { address: process.env.MAIL_REPLY_TO || process.env.SMTP_FROM || process.env.SMTP_USER || 'outreach@leadjin.ai' },
+    imapFactory: imapReplySourceFactory,
+  });
+  const initialPoll = replyPoller.pollOnce();
+  initialPoll
+    .then((result) => console.log('[InboxPoller] first poll', JSON.stringify(result)))
+    .catch((error: any) => console.error('[InboxPoller] first poll failed:', error?.message));
+  setInterval(() => {
+    replyPoller
+      .pollOnce()
+      .then((result) => {
+        if (result.recorded > 0 || result.sequencesStopped > 0) {
+          console.log('[InboxPoller] poll', JSON.stringify(result));
+        }
+      })
+      .catch((error: any) => console.error('[InboxPoller] poll failed:', error?.message));
+  }, 5 * 60 * 1000);
+  console.log('[InboxPoller] reply poller scheduled every 5 minutes');
+} catch (error: any) {
+  console.error('[InboxPoller] not started:', error?.message);
+}
 
 // --- API Routes ---
 
@@ -6404,7 +6485,14 @@ app.post("/api/leads/:id/reply-received", async (req, res) => {
 
   try {
     await processReplyReceived(id, classification, replyBody);
-    replyOnce(res)(200, { status: "ok", message: "Reply processed", classification: classification.category });
+    // 20-feature wiring (F6): one reply stops the whole company's sequence on
+    // every intake path, through the same implementation the mailbox poller
+    // calls. A manually submitted reply carries no Message-ID, so it is not
+    // matched back to the poller's seen list; the poller's own dedupe still
+    // prevents the same mailbox message being read twice.
+    const stopped = stopSequenceForCompany(db, String(id));
+    if (stopped > 0) console.log(`[ReplyIntake] stopped ${stopped} enrolment(s) for lead ${id}`);
+    replyOnce(res)(200, { status: "ok", message: "Reply processed", classification: classification.category, enrollmentsStopped: stopped });
   } catch (error: any) {
     console.error('[IntelligenceHub] Reply processing error:', error.message);
     replyOnce(res)(500, { error: "Failed to process reply", });
@@ -7951,5 +8039,310 @@ async function startServer() {
     throw err;
   });
 }
+
+// --- 20-feature routes (2026-12-03) -----------------------------------------
+// Public inbound is deliberately unauthenticated (a prospect has no account);
+// every other route uses the existing requireAuth helper.
+
+app.get('/api/send/guard/status', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  const sentToday = db
+    .prepare("SELECT COUNT(*) AS c FROM email_queue WHERE user_id = ? AND status = 'SENT' AND date(sent_at) = date('now')")
+    .get(user.id) as { c: number };
+  res.json({ office_hours: officeHoursState(), sent_today: Number(sentToday?.c ?? 0), queued: null });
+});
+
+app.get('/api/drafts/pending', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  ensureApprovalTable(db);
+  res.json({ drafts: listPendingApprovals(db, Number(user.id)) });
+});
+
+app.post('/api/drafts/:id/approve', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  try {
+    const row = approveDraft(db, Number(req.params.id), String(user.email || user.id));
+    res.json({ status: 'approved', draft: row });
+  } catch (error: any) {
+    res.status(409).json({ error: error.message });
+  }
+});
+
+app.post('/api/drafts/:id/reject', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  try {
+    const row = rejectDraft(db, Number(req.params.id), String(req.body?.reason || 'rejected by reviewer'));
+    res.json({ status: 'rejected', draft: row });
+  } catch (error: any) {
+    res.status(409).json({ error: error.message });
+  }
+});
+
+app.get('/api/public/form/:slug', (req, res) => {
+  const form = getPublicForm(db, String(req.params.slug));
+  if (!form) return res.status(404).json({ error: 'form_not_found' });
+  res.json({ form });
+});
+
+app.post('/api/public/form/:slug', (req, res) => {
+  const values = (req.body?.values ?? req.body ?? {}) as Record<string, unknown>;
+  const basis = String(req.body?.consent_basis ?? req.body?.consentBasis ?? '');
+  const result = submitForm(db, String(req.params.slug), values, basis);
+  if (!result.ok) return res.status(400).json({ error: result.reason });
+  res.json(result);
+});
+
+app.get('/api/public/book/:token', (req, res) => {
+  const booking = getBooking(db, String(req.params.token));
+  if (!booking) return res.status(404).json({ error: 'unknown_token' });
+  res.json({ booking });
+});
+
+app.post('/api/public/book/:token', (req, res) => {
+  const result = consumeBookingToken(db, String(req.params.token));
+  if (!result.ok) return res.status(400).json({ error: result.reason });
+  res.json(result);
+});
+
+app.get('/api/cohorts', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  res.json({ cohorts: listCohorts(db) });
+});
+
+app.post('/api/cohorts', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  const filters = (req.body?.filters ?? {}) as Record<string, unknown>;
+  if (req.body?.name) {
+    const saved = saveCohort(db, String(req.body.name), filters as any, Number(user.id));
+    return res.json({ saved, preview: buildCohort(db, filters as any) });
+  }
+  res.json({ preview: buildCohort(db, filters as any) });
+});
+
+app.get('/api/signals/hiring', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  const rows = db
+    .prepare("SELECT id, company, title, url, confidence, detected_at FROM intent_signals WHERE signal_type = 'hiring' ORDER BY detected_at DESC LIMIT 100")
+    .all();
+  res.json({ signals: rows });
+});
+
+app.post('/api/signals/hiring/scan', async (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  const kind = String(req.body?.kind || '');
+  const handle = String(req.body?.handle || '');
+  if (!['greenhouse', 'lever', 'ashby', 'workable'].includes(kind) || !handle) {
+    return res.status(400).json({ error: 'kind and handle are required' });
+  }
+  const scan = await scanBoard(kind as any, handle, fetch);
+  if (!scan.signal) return res.json({ signal: null, reason: scan.reason ?? 'no_matching_role' });
+  const stored = persistHiringSignals(db, [scan.signal]);
+  res.json({ signal: scan.signal, stored });
+});
+
+app.get('/api/signals/hiring/portals', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  const query = String(req.query.q || 'sales');
+  const region = req.query.region ? String(req.query.region) : '';
+  const list = (region ? portalsForRegion(region as any) : REGIONAL_PORTALS).map((portal) => ({
+    key: portal.key,
+    name: portal.name,
+    region: portal.region,
+    kind: portal.kind,
+    note: portal.note,
+    search_url: portal.searchUrl(query),
+  }));
+  res.json({ query, region: region || 'all', portals: list, count: list.length });
+});
+
+app.get('/api/discovery/presets', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  res.json({ presets: DISCOVERY_PRESETS });
+});
+
+app.post('/api/discovery/quote', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  const sources = Array.isArray(req.body?.sources) ? req.body.sources.map(String) : [];
+  if (!sources.length) return res.status(400).json({ error: 'sources is required' });
+  res.json({ quote: quoteDiscoveryRun(sources), status: sources.map((s: string) => ({ source: s, status: discoverySourceStatus(s) })) });
+});
+
+// --- Wave 3 routes (2026-12-03): verification, mentions, CRM, social, voice, workspaces ---
+
+app.get('/api/verification/providers', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  res.json({ providers: allProviderStatus(process.env) });
+});
+
+app.post('/api/verification/check', async (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  const email = String(req.body?.email || '').trim();
+  const provider = String(req.body?.provider || 'reoon') as any;
+  if (!email) return res.status(400).json({ error: 'email is required' });
+  if (!['reoon', 'zerobounce', 'hunter'].includes(provider)) return res.status(400).json({ error: 'unknown provider' });
+  const result = await verifyEmailWithProvider(email, provider);
+  recordVerification(db, email, result);
+  res.json({ email, result });
+});
+
+app.get('/api/mentions', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  res.json({ mentions: listMentions(db, Number(req.query.limit || 50)) });
+});
+
+app.post('/api/mentions/scan', async (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  const brand = String(req.body?.brand || '').trim();
+  if (!brand) return res.status(400).json({ error: 'brand is required' });
+  const scan = await scanMentions(db, { brand, locale: req.body?.locale });
+  res.json(scan);
+});
+
+app.get('/api/crm/status', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  res.json({ adapters: crmStatus(process.env) });
+});
+
+app.post('/api/crm/push', async (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  const leadId = String(req.body?.lead_id || '').trim();
+  if (!leadId) return res.status(400).json({ error: 'lead_id is required' });
+  const result = await pushDeal(db, { leadId, stage: req.body?.stage, adapter: req.body?.adapter, validStages: VALID_LEAD_STATUSES });
+  res.status(result.status === 'unconfigured' ? 503 : 200).json(result);
+});
+
+app.get('/api/crm/history', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  res.json({ history: crmHistory(db, req.query.lead_id ? String(req.query.lead_id) : undefined) });
+});
+
+app.get('/api/social/posts', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  res.json({ publisher: publisherStatus(process.env), posts: listPosts(db, req.query.status as any) });
+});
+
+app.post('/api/social/posts', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  const result = createPost(db, {
+    platform: String(req.body?.platform || '') as any,
+    body: String(req.body?.body || ''),
+    mediaUrl: req.body?.media_url ?? null,
+    scheduledAt: req.body?.scheduled_at ?? null,
+    queue: Boolean(req.body?.queue),
+  });
+  if (!result.ok) return res.status(400).json({ error: result.reason });
+  res.json({ post: result.post });
+});
+
+app.post('/api/social/posts/:id/publish', async (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  const result = await publishPost(db, Number(req.params.id));
+  res.status(result.status === 'unconfigured' ? 503 : 200).json(result);
+});
+
+// A caller has no account, so the voice turn endpoint is public: it answers in
+// text, and the phone or browser widget speaks it. No TTS vendor is involved.
+app.post('/api/voice/inbound', (req, res) => {
+  const transcript = String(req.body?.transcript || '');
+  const locale = req.body?.locale === 'en' ? 'en' : 'ar';
+  const result = voiceTurn({ transcript, locale });
+  res.json({ call_id: req.body?.call_id ?? null, ...result });
+});
+
+app.get('/api/voice/calls', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  res.json({ calls: listCalls(db, Number(req.query.limit || 50)) });
+});
+
+app.get('/api/workspaces', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  res.json({ workspaces: workspaceSummary(db, Number(user.id)) });
+});
+
+app.post('/api/workspaces', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  try {
+    const workspace = createWorkspace(db, {
+      slug: String(req.body?.slug || ''),
+      name: String(req.body?.name || req.body?.slug || ''),
+      userId: Number(user.id),
+    });
+    res.json({ workspace });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+app.get('/api/workspaces/:slug/leads', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  try {
+    const workspace = resolveWorkspace(db, Number(user.id), String(req.params.slug));
+    res.json({ workspace: { id: workspace.id, slug: workspace.slug, name: workspace.name }, leads: listWorkspaceLeads(db, workspace.id) });
+  } catch (error: any) {
+    res.status(404).json({ error: error.message });
+  }
+});
+
+// --- Jin Telegram channel (settings > integrations) ---
+
+app.get('/api/jin/telegram', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  res.json({ status: telegramStatus(db), steps: TELEGRAM_SETUP_STEPS });
+});
+
+app.post('/api/jin/telegram', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  const result = saveTelegramConfig(db, {
+    token: req.body?.token,
+    allowedUsers: req.body?.allowed_users ?? req.body?.allowedUsers,
+    homeChannel: req.body?.home_channel ?? req.body?.homeChannel ?? null,
+  });
+  if (!result.ok) return res.status(400).json({ error: result.reason });
+  res.json({ status: telegramStatus(db) });
+});
+
+app.post('/api/jin/telegram/test', async (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  const result = await testTelegram(db);
+  if (result.reason === 'not_configured') return res.status(400).json({ error: 'not_configured' });
+  res.json({ result, status: telegramStatus(db) });
+});
+
+app.post('/api/jin/telegram/send', async (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  const chatId = req.body?.chat_id ?? telegramStatus(db).home_channel;
+  if (!chatId) return res.status(400).json({ error: 'chat_id is required' });
+  const result = await sendTelegramMessage(db, chatId, String(req.body?.text || ''));
+  res.status(result.ok ? 200 : 400).json(result);
+});
 
 startServer();

@@ -7,6 +7,7 @@ import React, { useState, useEffect, Suspense, lazy, useRef, useCallback } from 
 import AdminDashboard from './AdminDashboard';
 import { landingTranslations } from './landing/landingTranslations';
 import { JinWorkingPane } from './components/JinWorkingPane';
+import JinTelegramPanel from './components/JinTelegramPanel';
 import { CampaignBoard } from './components/CampaignBoard';
 // Autopilot v1 (wiring lane): default home view + persistent Ask Jin dock.
 import { AutopilotHome, type DecisionItem, type ReportSummary } from './components/autopilot/AutopilotHome';
@@ -4016,6 +4017,7 @@ const canvas = await html2canvas(element, {
 
                     {settingsTab === 'integrations' && (
                       <div className="space-y-10 animate-in fade-in slide-in-from-bottom-4 duration-500">
+                        <JinTelegramPanel authToken={authToken} isAr={language === 'ar'} />
                         <section className="space-y-6">
                           <div className="flex items-center gap-3">
                             <ShieldCheck className="text-app-accent" size={20} />
