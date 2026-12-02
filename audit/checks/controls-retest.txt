@@ -1,0 +1,25 @@
+distinct failing controls: 23
+autopilot | button[button] Open campaign board | pass | clicked on a fresh page
+autopilot | a Skip to content | pass | skip link receives focus (opens on Enter)
+advanced | button[button] Open campaign board | pass | clicked on a fresh page
+advanced | a Skip to content | pass | skip link receives focus (opens on Enter)
+advanced | input[text] e.g. 10-50, 50-200 | unexercised | no element matched by accessible name in a fresh page
+advanced | input[text] e.g. Saudi Arabia, UAE, US | unexercised | no element matched by accessible name in a fresh page
+advanced | input[text] e.g. Founder, CEO, Managing Partner | unexercised | no element matched by accessible name in a fresh page
+advanced | button[button] Rapid~5s Harvest | unexercised | no element matched by accessible name in a fresh page
+advanced | button[button] Flash~25s Deep Scan | unexercised | no element matched by accessible name in a fresh page
+advanced | button[button] Pro 2.5Max Intelligence | unexercised | no element matched by accessible name in a fresh page
+advanced | button Harvest High-Value Leads | pass | clicked on a fresh page
+advanced | button[button] Close live progress | pass | clicked on a fresh page
+advanced | button[button] Ask Jin | pass | clicked on a fresh page
+harvest | button[button] Open campaign board | pass | clicked on a fresh page
+harvest | a Skip to content | pass | skip link receives focus (opens on Enter)
+pipeline | button[button] Open campaign board | pass | clicked on a fresh page
+pipeline | a Skip to content | pass | skip link receives focus (opens on Enter)
+analytics | button[button] Open campaign board | pass | clicked on a fresh page
+analytics | a Skip to content | pass | skip link receives focus (opens on Enter)
+settings | button[button] Open campaign board | pass | clicked on a fresh page
+settings | a Skip to content | pass | skip link receives focus (opens on Enter)
+settings | button Privacy Policy | pass | clicked on a fresh page
+settings | button[button] Ask Jin | pass | clicked on a fresh page
+RETEST rows 23 pass 17 unexercised 6

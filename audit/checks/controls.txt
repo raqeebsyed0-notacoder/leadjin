@@ -1,0 +1,8 @@
+autopilot controls 22 rows so far 22
+advanced controls 35 rows so far 57
+harvest controls 21 rows so far 78
+pipeline controls 27 rows so far 105
+analytics controls 26 rows so far 131
+settings controls 37 rows so far 168
+CONTROLS 168 pass 114 fail 23 skipped 31
+rows without a result: 0

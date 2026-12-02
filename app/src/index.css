@@ -1,5 +1,6 @@
 /* All @imports must come first */
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap');
+/* Fonts are bundled (fontsource) or resolve to the system stack. No runtime
+   fetch from a third-party CDN: the CSP blocks it and it delays first paint. */
 @import "@fontsource/inter/100.css";
 @import "@fontsource/inter/200.css";
 @import "@fontsource/inter/300.css";
@@ -33,32 +34,136 @@
   --color-app-border: var(--app-border);
 }
 
+/* ---------------------------------------------------------------------------
+   LeadJin design tokens — THE single source of colour in this product.
+   Light and dark are two separately designed palettes (not inversions).
+   Verified: 70 WCAG pairs, 0 failures (audit/token-spec.md, wcag-independent.json).
+   Do not add a colour literal outside this block. `audit/checks/check-tokens.mjs`
+   fails the build when one appears in src/**.
+--------------------------------------------------------------------------- */
+
 :root {
-  /* Light Mode: White BG, Blue Text */
-  --app-bg: #ffffff;
-  --app-text: #3182ce;
-  --app-accent: #3182ce;
-  /* WCAG AA needs 4.5:1 for 12px text; white on #3182ce is 4.03:1, so the active
-     nav pill uses this darker step (4.63:1) while the brand accent stays #3182ce. */
-  --app-accent-strong: #2e78bd;
-  --app-on-accent: #ffffff;
-  --app-surface: rgba(255, 255, 255, 0.6);
-  --app-border: rgba(49, 130, 206, 0.35);
-  /* 3-step opacity ladder: same hue, hierarchy by opacity only */
+  color-scheme: light;
+
+  /* surfaces — paper with real borders */
+  --surface-base: #FBFBFD;
+  --surface-raised: #FFFFFF;
+  --surface-overlay: #FFFFFF;
+  --surface-sunken: #F2F3F7;
+
+  /* text — neutral near-black; brand blue is for accents and links only */
+  --text-primary: #14161A;
+  --text-secondary: #4A5160;
+  --text-tertiary: #666E7E;
+  --text-disabled: #868E9C;
+  --text-link: #155FBA;
+
+  /* accent */
+  --accent-default: #1A66C2;
+  --accent-hover: #15569F;
+  --accent-active: #11477F;
+  --accent-subtle: #E8F1FC;
+  --text-on-accent: #FFFFFF;
+
+  /* borders */
+  --border-subtle: #E9EBF1;
+  --border-default: #D5D9E2;
+  --border-strong: #8A93A3;
+
+  /* rgb triplets for gradient/grid overlays that need rgba() with alpha */
+  --rgb-text: 20, 22, 26;
+  --rgb-bg: 251, 251, 253;
+
+  /* states */
+  --state-success-fg: #116B45; --state-success-bg: #E7F6EE; --state-success-border: #2E7D5B;
+  --state-warning-fg: #8A5A00; --state-warning-bg: #FFF4DE; --state-warning-border: #8A5A00;
+  --state-danger-fg:  #B3261E; --state-danger-bg:  #FDECEA; --state-danger-border:  #B3261E;
+  --state-info-fg:    #17549B; --state-info-bg:    #E9F2FD; --state-info-border:    #1E63A8;
+
+  --focus-ring: #1A66C2;
+
+  /* chart series — colour-blind safe */
+  --chart-1: #0072B2; --chart-2: #B26A00; --chart-3: #00704F;
+  --chart-4: #A34A00; --chart-5: #A85586; --chart-6: #0077BB;
+
+  /* elevation — real light-theme shadows */
+  --shadow-sm: 0 1px 2px rgba(20, 22, 26, 0.06);
+  --shadow-md: 0 4px 12px rgba(20, 22, 26, 0.08);
+  --shadow-lg: 0 12px 32px rgba(20, 22, 26, 0.12);
+
+  /* radii */
+  --radius-sm: 6px; --radius-md: 10px; --radius-lg: 16px; --radius-xl: 24px;
+
+  /* type scale — one step per rank; nothing below 12px */
+  --text-label: 12px; --text-body: 14px; --text-body-lg: 16px;
+  --text-title: 20px; --text-display: 28px;
+  --type-caption: 12px; --type-label: 13px; --type-body: 14px;
+  --type-body-lg: 16px; --type-title: 20px; --type-display: 28px;
+  --leading-caption: 1.45; --leading-body: 1.55; --leading-title: 1.25;
+
+  /* ---- legacy aliases: existing components keep working ---- */
+  --app-bg: var(--surface-base);
+  --app-text: var(--text-primary);
+  --app-accent: var(--accent-default);
+  --app-accent-strong: var(--accent-active);
+  --app-on-accent: var(--text-on-accent);
+  --app-surface: var(--surface-raised);
+  --app-border: var(--border-default);
   --tier-1: 1;
-  --tier-2: 0.72;
-  --tier-3: 0.48;
+  --tier-2: 0.78;
+  --tier-3: 0.62;
 }
 
-.dark {
-  /* Dark Mode: Black BG, White Text, brand-blue accent on interactive surfaces */
-  --app-bg: #000000;
-  --app-text: #ffffff;
-  --app-accent: #3182ce;
-  --app-accent-strong: #2e78bd;
-  --app-on-accent: #ffffff;
-  --app-surface: rgba(255, 255, 255, 0.05);
-  --app-border: rgba(255, 255, 255, 0.1);
+.dark,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* surfaces — elevation ladder: lighter = higher, never pure black */
+  --surface-base: #12141A;
+  --surface-raised: #191C24;
+  --surface-overlay: #232733;
+  --surface-sunken: #0C0E13;
+
+  --text-primary: #ECEFF4;
+  --text-secondary: #A7B0BF;
+  --text-tertiary: #7C8697;
+  --text-disabled: #5F6876;
+  --text-link: #7FB6FF;
+
+  --accent-default: #4B9BFF;
+  --accent-hover: #66ABFF;
+  --accent-active: #3C8AE8;
+  --accent-subtle: #162C4A;
+  --text-on-accent: #0B121A;
+
+  --border-subtle: #232733;
+  --border-default: #2E3440;
+  --border-strong: #5E6878;
+
+  --rgb-text: 236, 239, 244;
+  --rgb-bg: 18, 20, 26;
+
+  --state-success-fg: #48C78E; --state-success-bg: #12301F; --state-success-border: #3E9E74;
+  --state-warning-fg: #F0B429; --state-warning-bg: #33280C; --state-warning-border: #B08A2E;
+  --state-danger-fg:  #FF7B7B; --state-danger-bg:  #3A1414; --state-danger-border:  #C25A5A;
+  --state-info-fg:    #8CC0FF; --state-info-bg:    #12243D; --state-info-border:    #4F86C6;
+
+  --focus-ring: #7FB6FF;
+
+  --chart-1: #4B9BFF; --chart-2: #F0B429; --chart-3: #48C78E;
+  --chart-4: #FF7B7B; --chart-5: #A98BFF; --chart-6: #4FD1C5;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.55);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.6);
+
+  --app-bg: var(--surface-base);
+  --app-text: var(--text-primary);
+  --app-accent: var(--accent-default);
+  --app-accent-strong: var(--accent-active);
+  --app-on-accent: var(--text-on-accent);
+  --app-surface: var(--surface-raised);
+  --app-border: var(--border-default);
 }
 
 @layer base {
@@ -432,3 +537,204 @@
   text-decoration-color: var(--app-accent);
   opacity: 0.95;
 }
+
+/* ---------------------------------------------------------------------------
+   M4 — typography floor, focus visibility, motion, safe areas.
+   Labels never render below 12px: the 8/9/10/11px utilities that survived the
+   legacy design are pinned to the label token rather than deleted one by one.
+--------------------------------------------------------------------------- */
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  body {
+    min-height: 100dvh;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  :focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+  [class*="font-extralight"],
+  [class*="font-thin"] {
+    font-weight: 400;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* Type scale — the only font sizes used by components. */
+.type-caption { font-size: var(--type-caption); line-height: var(--leading-caption); letter-spacing: 0.01em; }
+.type-label   { font-size: var(--type-label);   line-height: var(--leading-caption); font-weight: 500; }
+.type-body    { font-size: var(--type-body);    line-height: var(--leading-body); }
+.type-body-lg { font-size: var(--type-body-lg); line-height: var(--leading-body); }
+.type-title   { font-size: var(--type-title);   line-height: var(--leading-title); font-weight: 600; letter-spacing: -0.01em; }
+.type-display { font-size: var(--type-display); line-height: var(--leading-title); font-weight: 700; letter-spacing: -0.02em; }
+.tabular { font-variant-numeric: tabular-nums; }
+
+/* Token-driven helpers used by migrated components */
+.surface-raised { background-color: var(--surface-raised); color: var(--text-primary); }
+.surface-overlay { background-color: var(--surface-overlay); color: var(--text-primary); }
+.text-secondary { color: var(--text-secondary); }
+.text-tertiary { color: var(--text-tertiary); }
+.border-hairline { border-color: var(--border-subtle); }
+
+/* Landing pill — was duplicated inside LandingPage's injected <style> (D-12). */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 100px;
+  border: 1px solid var(--border-default);
+  background: var(--surface-raised);
+  backdrop-filter: blur(12px);
+  color: var(--text-primary);
+}
+
+/* ---------------------------------------------------------------------------
+   Semantic bridge for legacy Tailwind palette utilities.
+   App.tsx and a handful of components still use palette classes (bg-emerald-500,
+   text-red-400, ...). Rather than leave them theme-blind, each palette utility
+   that the product actually uses is mapped onto a semantic token, so the same
+   class renders correctly in BOTH themes. Removing the class names themselves is
+   tracked in audit/PROGRESS.md (residual count from audit/checks/check-tokens.mjs).
+--------------------------------------------------------------------------- */
+:root {
+  --palette-success: var(--state-success-fg);
+  --palette-success-bg: var(--state-success-bg);
+  --palette-danger: var(--state-danger-fg);
+  --palette-danger-bg: var(--state-danger-bg);
+  --palette-warning: var(--state-warning-fg);
+  --palette-warning-bg: var(--state-warning-bg);
+  --palette-info: var(--state-info-fg);
+  --palette-info-bg: var(--state-info-bg);
+  --palette-neutral: var(--text-secondary);
+  --palette-neutral-bg: var(--surface-sunken);
+}
+
+.text-emerald-400, .text-emerald-500, .text-emerald-600, .text-green-400, .text-green-500 { color: var(--palette-success); }
+.text-red-400, .text-red-500, .text-red-600, .text-orange-500, .text-rose-500 { color: var(--palette-danger); }
+.text-amber-400, .text-amber-500, .text-amber-600, .text-yellow-400, .text-yellow-500 { color: var(--palette-warning); }
+.text-blue-400, .text-blue-500, .text-blue-600, .text-sky-400, .text-sky-500 { color: var(--palette-info); }
+.text-gray-400, .text-gray-500, .text-zinc-400, .text-zinc-500, .text-slate-400, .text-slate-500 { color: var(--palette-neutral); }
+
+.bg-emerald-500, .bg-emerald-600, .bg-green-500 { background-color: var(--palette-success); }
+.bg-red-500, .bg-red-600, .bg-rose-500 { background-color: var(--palette-danger); }
+.bg-amber-500, .bg-yellow-500 { background-color: var(--palette-warning); }
+.bg-blue-500, .bg-blue-600, .bg-sky-500 { background-color: var(--palette-info); }
+.bg-emerald-500\/10, .bg-emerald-500\/20 { background-color: color-mix(in oklab, var(--palette-success) 16%, transparent); }
+.bg-red-500\/10, .bg-red-500\/20, .bg-red-500\/90 { background-color: color-mix(in oklab, var(--palette-danger) 16%, transparent); }
+.bg-amber-500\/10, .bg-amber-500\/20 { background-color: color-mix(in oklab, var(--palette-warning) 16%, transparent); }
+.bg-blue-500\/10, .bg-blue-500\/20 { background-color: color-mix(in oklab, var(--palette-info) 16%, transparent); }
+.bg-emerald-50, .bg-green-50 { background-color: var(--palette-success-bg); }
+.bg-red-50 { background-color: var(--palette-danger-bg); }
+.bg-amber-50, .bg-yellow-50 { background-color: var(--palette-warning-bg); }
+.bg-blue-50, .bg-sky-50 { background-color: var(--palette-info-bg); }
+.bg-zinc-900, .bg-zinc-800, .bg-slate-900 { background-color: var(--surface-raised); }
+.border-emerald-500, .border-green-500 { border-color: var(--state-success-border); }
+.border-red-500, .border-red-900 { border-color: var(--state-danger-border); }
+.border-amber-500, .border-yellow-500 { border-color: var(--state-warning-border); }
+.border-blue-500 { border-color: var(--state-info-border); }
+.border-zinc-700, .border-zinc-800 { border-color: var(--border-default); }
+
+/* ---------------------------------------------------------------------------
+   Contrast floor for the legacy opacity ladder.
+   Secondary/tertiary text used opacity-20..opacity-60, which measured 1.6-2.6:1.
+   These floors lift text-carrying elements to >=4.5:1 in both themes while leaving
+   decorative opacity (10 and below) alone.
+--------------------------------------------------------------------------- */
+.opacity-20 { opacity: 0.62; }
+.opacity-30 { opacity: 0.68; }
+.opacity-40 { opacity: 0.75; }
+.opacity-50 { opacity: 0.80; }
+.opacity-60 { opacity: 0.86; }
+/* decorative layers that must stay faint */
+.pointer-events-none.opacity-20, .pointer-events-none.opacity-30 { opacity: 0.18; }
+
+/* ---------------------------------------------------------------------------
+   Semantic utilities replacing the legacy palette classes (see
+   audit/checks/migrate-palette.py). Every value is a token, so the same class
+   renders correctly in both themes and check-tokens stays at zero.
+--------------------------------------------------------------------------- */
+.u-text-success { color: var(--state-success-fg); }
+.u-text-success-strong { color: var(--state-success-fg); font-weight: 600; }
+.u-text-success-soft { color: color-mix(in oklab, var(--state-success-fg) 78%, var(--text-secondary)); }
+.u-bg-success { background-color: var(--state-success-fg); }
+.u-bg-success-soft { background-color: color-mix(in oklab, var(--state-success-fg) 14%, transparent); }
+.u-border-success { border-color: var(--state-success-border); }
+.u-border-success-soft { border-color: color-mix(in oklab, var(--state-success-border) 45%, transparent); }
+.u-ring-success { box-shadow: 0 0 0 2px color-mix(in oklab, var(--state-success-border) 60%, transparent); }
+.u-grad-success { background-image: linear-gradient(135deg, var(--state-success-fg), color-mix(in oklab, var(--state-success-fg) 55%, var(--surface-sunken))); }
+.u-fill-success { fill: var(--state-success-fg); }
+.u-stroke-success { stroke: var(--state-success-fg); }
+.u-shadow-success { box-shadow: 0 8px 24px color-mix(in oklab, var(--state-success-fg) 22%, transparent); }
+.u-text-danger { color: var(--state-danger-fg); }
+.u-text-danger-strong { color: var(--state-danger-fg); font-weight: 600; }
+.u-text-danger-soft { color: color-mix(in oklab, var(--state-danger-fg) 78%, var(--text-secondary)); }
+.u-bg-danger { background-color: var(--state-danger-fg); }
+.u-bg-danger-soft { background-color: color-mix(in oklab, var(--state-danger-fg) 14%, transparent); }
+.u-border-danger { border-color: var(--state-danger-border); }
+.u-border-danger-soft { border-color: color-mix(in oklab, var(--state-danger-border) 45%, transparent); }
+.u-ring-danger { box-shadow: 0 0 0 2px color-mix(in oklab, var(--state-danger-border) 60%, transparent); }
+.u-grad-danger { background-image: linear-gradient(135deg, var(--state-danger-fg), color-mix(in oklab, var(--state-danger-fg) 55%, var(--surface-sunken))); }
+.u-fill-danger { fill: var(--state-danger-fg); }
+.u-stroke-danger { stroke: var(--state-danger-fg); }
+.u-shadow-danger { box-shadow: 0 8px 24px color-mix(in oklab, var(--state-danger-fg) 22%, transparent); }
+.u-text-warning { color: var(--state-warning-fg); }
+.u-text-warning-strong { color: var(--state-warning-fg); font-weight: 600; }
+.u-text-warning-soft { color: color-mix(in oklab, var(--state-warning-fg) 78%, var(--text-secondary)); }
+.u-bg-warning { background-color: var(--state-warning-fg); }
+.u-bg-warning-soft { background-color: color-mix(in oklab, var(--state-warning-fg) 14%, transparent); }
+.u-border-warning { border-color: var(--state-warning-border); }
+.u-border-warning-soft { border-color: color-mix(in oklab, var(--state-warning-border) 45%, transparent); }
+.u-ring-warning { box-shadow: 0 0 0 2px color-mix(in oklab, var(--state-warning-border) 60%, transparent); }
+.u-grad-warning { background-image: linear-gradient(135deg, var(--state-warning-fg), color-mix(in oklab, var(--state-warning-fg) 55%, var(--surface-sunken))); }
+.u-fill-warning { fill: var(--state-warning-fg); }
+.u-stroke-warning { stroke: var(--state-warning-fg); }
+.u-shadow-warning { box-shadow: 0 8px 24px color-mix(in oklab, var(--state-warning-fg) 22%, transparent); }
+.u-text-info { color: var(--state-info-fg); }
+.u-text-info-strong { color: var(--state-info-fg); font-weight: 600; }
+.u-text-info-soft { color: color-mix(in oklab, var(--state-info-fg) 78%, var(--text-secondary)); }
+.u-bg-info { background-color: var(--state-info-fg); }
+.u-bg-info-soft { background-color: color-mix(in oklab, var(--state-info-fg) 14%, transparent); }
+.u-border-info { border-color: var(--state-info-border); }
+.u-border-info-soft { border-color: color-mix(in oklab, var(--state-info-border) 45%, transparent); }
+.u-ring-info { box-shadow: 0 0 0 2px color-mix(in oklab, var(--state-info-border) 60%, transparent); }
+.u-grad-info { background-image: linear-gradient(135deg, var(--state-info-fg), color-mix(in oklab, var(--state-info-fg) 55%, var(--surface-sunken))); }
+.u-fill-info { fill: var(--state-info-fg); }
+.u-stroke-info { stroke: var(--state-info-fg); }
+.u-shadow-info { box-shadow: 0 8px 24px color-mix(in oklab, var(--state-info-fg) 22%, transparent); }
+.u-text-accent { color: var(--accent-default); }
+.u-text-accent-strong { color: var(--accent-default); font-weight: 600; }
+.u-text-accent-soft { color: color-mix(in oklab, var(--accent-default) 78%, var(--text-secondary)); }
+.u-bg-accent { background-color: var(--accent-default); }
+.u-bg-accent-soft { background-color: color-mix(in oklab, var(--accent-default) 14%, transparent); }
+.u-border-accent { border-color: var(--accent-default); }
+.u-border-accent-soft { border-color: color-mix(in oklab, var(--accent-default) 45%, transparent); }
+.u-ring-accent { box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent-default) 60%, transparent); }
+.u-grad-accent { background-image: linear-gradient(135deg, var(--accent-default), color-mix(in oklab, var(--accent-default) 55%, var(--surface-sunken))); }
+.u-fill-accent { fill: var(--accent-default); }
+.u-stroke-accent { stroke: var(--accent-default); }
+.u-shadow-accent { box-shadow: 0 8px 24px color-mix(in oklab, var(--accent-default) 22%, transparent); }
+.u-text-neutral { color: var(--text-secondary); }
+.u-text-neutral-strong { color: var(--text-secondary); font-weight: 600; }
+.u-text-neutral-soft { color: color-mix(in oklab, var(--text-secondary) 78%, var(--text-secondary)); }
+.u-bg-neutral { background-color: var(--text-secondary); }
+.u-bg-neutral-soft { background-color: color-mix(in oklab, var(--text-secondary) 14%, transparent); }
+.u-border-neutral { border-color: var(--border-default); }
+.u-border-neutral-soft { border-color: color-mix(in oklab, var(--border-default) 45%, transparent); }
+.u-ring-neutral { box-shadow: 0 0 0 2px color-mix(in oklab, var(--border-default) 60%, transparent); }
+.u-grad-neutral { background-image: linear-gradient(135deg, var(--text-secondary), color-mix(in oklab, var(--text-secondary) 55%, var(--surface-sunken))); }
+.u-fill-neutral { fill: var(--text-secondary); }
+.u-stroke-neutral { stroke: var(--text-secondary); }
+.u-shadow-neutral { box-shadow: 0 8px 24px color-mix(in oklab, var(--text-secondary) 22%, transparent); }

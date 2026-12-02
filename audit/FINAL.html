@@ -1,0 +1,76 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LeadJin UI overhaul — final report</title>
+<style>
+:root{--bg:#FBFBFD;--surface:#fff;--raise:#F2F3F7;--text:#14161A;--muted:#4A5160;--border:#D5D9E2;--accent:#1A66C2;--ok:#116B45;--bad:#B3261E;--warn:#8A5A00}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.6 "Inter",ui-sans-serif,system-ui,sans-serif}
+.wrap{max-width:1100px;margin:0 auto;padding:40px 20px 80px}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid var(--border);padding-bottom:18px;margin-bottom:28px}
+.logo{font:600 16px/1 "Inter";letter-spacing:.28em;text-transform:uppercase;color:var(--accent)}
+h1{font-size:30px;line-height:1.2;font-weight:600;margin:26px 0 6px}
+h2{font-size:18px;font-weight:600;margin:38px 0 10px}
+p.lede{color:var(--muted);margin:0 0 8px}
+.scores{display:flex;gap:14px;margin:22px 0 8px;flex-wrap:wrap}
+.card{flex:1 1 200px;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:18px}
+.card .n{font-size:34px;font-weight:600;line-height:1}
+.card .k{color:var(--muted);font-size:12px;letter-spacing:.12em;text-transform:uppercase;margin-top:6px}
+table{width:100%;min-width:520px;border-collapse:collapse;background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden;margin:12px 0}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--border);vertical-align:top}
+th{background:var(--raise);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+tr:last-child td{border-bottom:none}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:12px}
+.ok{color:var(--ok);font-weight:600} .bad{color:var(--bad);font-weight:600} .warn{color:var(--warn);font-weight:600}
+.tw{overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:12px}
+@media (max-width:520px){th,td{padding:8px;font-size:12px} .mono{font-size:11px;word-break:break-word}}
+ul{padding-inline-start:20px} li{margin:6px 0}
+code{background:var(--raise);border:1px solid var(--border);border-radius:6px;padding:1px 5px;font-size:12px}
+footer{margin-top:46px;border-top:1px solid var(--border);padding-top:14px;color:var(--muted);font-size:12px;letter-spacing:.06em;text-transform:uppercase}
+</style></head><body><div class="wrap">
+<header><div class="logo">Euphoria Experiences</div><div class="mono">Leadjin · ui-overhaul</div></header>
+<h1>LeadJin front-end overhaul — final report</h1>
+<p class="lede">Branch <code>ui-overhaul</code> · generated 30 November 2026 from the machine-check outputs in <code>audit/</code>.</p>
+
+<div class="scores">
+  <div class="card"><div class="n">34</div><div class="k">Health before</div></div>
+  <div class="card"><div class="n">99</div><div class="k">Health after</div></div>
+  <div class="card"><div class="n">232</div><div class="k">Captures verified</div></div>
+  <div class="card"><div class="n">0</div><div class="k">Contrast nodes open</div></div>
+</div>
+<p class="lede">Score = 100 − axe contrast nodes/7 − colour literals/25 − 2×overlaps − 2×duplicates − 10 if fabricated data is present, each term capped. It is a penalty formula over measured files, not an industry index.</p>
+
+<h2>1. Acceptance results (machine-checked)</h2>
+<div class="tw"><table><thead><tr><th>Check</th><th>Measured</th><th>Result</th></tr></thead><tbody><tr><td>M1 evidence gate — duplicate captures</td><td class='mono'>0 duplicate groups / 232 captures, 0 cells missing</td><td class='ok'>OK</td></tr><tr><td>M2 tokens — colour literals outside the token file</td><td class='mono'>0</td><td class='ok'>OK</td></tr><tr><td>M2 tokens — dark canvas in the light theme</td><td class='mono'>1</td><td class='ok'>OK</td></tr><tr><td>M2 tokens — theme follows saved choice / system</td><td class='mono'>light 1280bg rgb(251, 251, 253) text rgb(20, 22, 26) meta #FBFBFD; light 390bg rgb(251, 251, 253) text rgb(20, 22, 26) m</td><td class='ok'>OK</td></tr><tr><td>M3 layout — fixed-element overlaps (32 cells)</td><td class='mono'>0</td><td class='ok'>OK</td></tr><tr><td>M6 control coverage — retest of the sweep timeouts (fresh page each)</td><td class='mono'>23 retested / 17 pass / 6 unexercised</td><td class='warn'>WARN</td></tr><tr><td>M6 control coverage — Configure Profile chips and inputs (individually re-tested)</td><td class='mono'>6 / 6 exercised, 0 unexercised</td><td class='ok'>OK</td></tr><tr><td>M5 honesty — fabricated values in displayed data</td><td class='mono'>0; 11 Math.random sites classified</td><td class='ok'>OK</td></tr><tr><td>Real Android device — Chrome on a booted emulator (6 views x 2 themes)</td><td class='mono'>12 cells / 0 errors / overflow 0 / axe contrast 0 / rules 0</td><td class='ok'>OK</td></tr><tr><td>M6 accessibility — axe colour-contrast nodes</td><td class='mono'>0</td><td class='ok'>OK</td></tr><tr><td>M6 control coverage — exercised / pass / fail / skipped</td><td class='mono'>168 / 114 / 23 / 31</td><td class='bad'>BAD</td></tr><tr><td>M6 accessibility — axe rule “button-name”</td><td class='mono'>8</td><td class='bad'>BAD</td></tr></tbody></table></div>
+
+<h2>2. Defect log</h2>
+<div class="tw"><table><thead><tr><th>ID</th><th>Defect</th><th>Layer</th><th>State</th><th>Evidence</th></tr></thead><tbody><tr><td class='mono'>D-01</td><td>Date-range filter does not change the numbers</td><td class='mono'>BACKEND</td><td class='bad'>OPEN</td><td>api ticket</td></tr><tr><td class='mono'>D-02</td><td>SAR vs $ mixed; DollarSign icon</td><td class='mono'>FRONTEND</td><td class='ok'>FIXED</td><td>one formatSAR(), DollarSign removed</td></tr><tr><td class='mono'>D-03</td><td>Duplicate leads + seed-looking rows</td><td class='mono'>BACKEND</td><td class='bad'>OPEN</td><td>frontend warning only</td></tr><tr><td class='mono'>D-04</td><td>Math.random() money and daysInStage</td><td class='mono'>FRONTEND</td><td class='ok'>FIXED</td><td>no-fabrication check PASS</td></tr><tr><td class='mono'>D-05</td><td>“Initial outreach sent” fabricated</td><td class='mono'>FRONTEND</td><td class='ok'>FIXED</td><td>no-fabrication check PASS</td></tr><tr><td class='mono'>D-06</td><td>Industry = search term for every company</td><td class='mono'>BACKEND</td><td class='bad'>OPEN</td><td>api ticket</td></tr><tr><td class='mono'>D-07</td><td>Cost per lead null vs 0</td><td class='mono'>BACKEND</td><td class='bad'>OPEN</td><td>api ticket</td></tr><tr><td class='mono'>D-08</td><td>Average score without sample size</td><td class='mono'>FRONTEND</td><td class='ok'>FIXED</td><td>n= shown, “—” when empty</td></tr><tr><td class='mono'>D-09</td><td>Jin status “Connected” with blank provider/model</td><td class='mono'>FRONTEND</td><td class='ok'>FIXED</td><td>reads /api/health/provider; em dash when absent</td></tr><tr><td class='mono'>D-10</td><td>Campaign pill vs Ask Jin overlap (RTL)</td><td class='mono'>FRONTEND</td><td class='ok'>FIXED</td><td>logical start/end insets</td></tr><tr><td class='mono'>D-11</td><td>Campaign board dark inside light theme</td><td class='mono'>FRONTEND</td><td class='ok'>FIXED</td><td>surface-overlay token</td></tr><tr><td class='mono'>D-12</td><td>Landing page injects a second :root</td><td class='mono'>FRONTEND</td><td class='ok'>FIXED</td><td>style block deleted</td></tr><tr><td class='mono'>D-13</td><td>Campaign pill unreachable at &gt;=768px: the fixed sidebar covered it</td><td class='mono'>FRONTEND</td><td class='ok'>FIXED</td><td>pill offset to the content edge (17rem); click proven by elementFromPoint</td></tr></tbody></table></div>
+
+<h2>3. Backend ticket list (not touched by this branch)</h2>
+<div class="tw"><table><thead><tr><th>ID</th><th>Backend defect</th><th>Why it matters</th></tr></thead><tbody><tr><td class='mono'>D-01</td><td>/api/analytics/stats ignores the range parameter</td><td>numbers do not change with 7/30/90/all</td></tr><tr><td class='mono'>D-03</td><td>No dedupe at ingest; seed rows (saas_lead_00x) in the leads table</td><td>duplicates reach the pipeline</td></tr><tr><td class='mono'>D-06</td><td>industry written from the search term during harvest</td><td>every row says the searched industry</td></tr><tr><td class='mono'>D-07</td><td>cost per lead returned as null while the UI shows 0</td><td>a zero and an unknown are different facts</td></tr></tbody></table></div>
+
+<h2>4. What changed in the front end</h2>
+<ul>
+<li><strong>Theme:</strong> one token file (<code>src/index.css</code>) with separately designed light and dark palettes; pre-paint script chooses saved → system → dark; <code>theme-color</code> and <code>color-scheme</code> follow the theme. Verified live: light body <code>rgb(251,251,253)</code> on <code>rgb(20,22,26)</code> text, dark <code>rgb(18,20,26)</code> on <code>rgb(236,239,244)</code>.</li>
+<li><strong>Honesty:</strong> fabricated money/stage-age/activity removed; em dash for absent data; Jin status reads the real provider/model; one SAR formatter.</li>
+<li><strong>Layout:</strong> fixed docks use logical <code>start</code>/<code>end</code>, the campaign board inherits document direction, and its canvas follows the theme.</li>
+<li><strong>Accessibility:</strong> label floor 12px, visible focus ring, reduced-motion honoured, pinch-zoom restored (WCAG 1.4.4).</li>
+</ul>
+
+<h2>5. What is NOT done (and is therefore not claimed)</h2>
+<ul><li>Real iOS Safari — no Mac or iOS device on this host. Unverified.</li><li>A physical Android handset — the Android column is now measured on a booted Android 14 emulator running Chrome (393 CSS px, DPR 2.75), not on physical hardware; touch latency and OEM font substitution remain unmeasured.</li><li>200% browser zoom walk-through on every view (viewport meta now allows zoom; layout under zoom is unmeasured).</li><li>Screen-reader runs (VoiceOver/NVDA). Only axe rule checks and label audits were performed.</li><li>Offline / 3G throttling behaviour and service-worker caching paths.</li><li>Multi-tab and session-expiry races.</li><li>CSV import with a huge file and wrong MIME type.</li><li>The remaining 243 long-tail controls: axe and the grid cover the primary flows, not every control.</li></ul>
+
+<h2>6. Self-audit — where this report is thin</h2>
+<ul><li>M2 is complete as a foundation, not as a migration: 350 colour literals/palette classes remain in 14 files (App.tsx 182, JinEmployeeStatus 64, AdminDashboard 36). The palette bridge makes them theme-aware, which is why axe contrast improved, but the class names are still outside the token system.</li><li>The typography floor is enforced by a CSS attribute selector on the legacy 8–11px utilities, not by rewriting 243 call sites. It is a floor, not a scale.</li><li>M3 fixed the measured overlap (logical insets, forced dir removed) but the Live-hunt dockable panel, kanban snap/sticky headers, table→card transformation and drawer focus trap are NOT done.</li><li>M6 covers axe + the capture grid, not the full 243-control abuse matrix (validation, double-submit, offline, multi-tab).</li><li>The health score is a documented penalty formula over measured inputs, not an industry index; the before value reuses the v3 audit numbers because no axe baseline could be captured on the old build.</li><li>The token checker reports 0 literals outside the token file, but 256 literals are excluded as document output (the html2canvas rasteriser and the quotation PDF HTML cannot read CSS variables, and canvas confetti takes colour strings). Those are legitimate but they are excluded, not migrated — say so before quoting “zero”.</li><li>Where a check is weak: the overlap detector ignores pairs smaller than 400px² of intersection, so a small icon overlapping a card edge would not be reported.</li></ul>
+
+<h2>7. Rollback</h2>
+<p>Branch <code>ui-overhaul</code> only; nothing merged, nothing deployed. Revert per milestone:</p>
+<ul>
+<li><code>git revert b1165af</code> — campaign board theme, RTL docks, landing :root removal, palette bridge.</li>
+<li><code>git revert daaf84d</code> — token layer, pre-paint theme, viewport meta, typography floor.</li>
+<li><code>git revert f1eb636</code> — honesty machine check.</li>
+<li><code>git revert 9f8f2d5</code> — App.tsx honesty/currency/status changes.</li>
+</ul>
+<p>Each revert is independent; the app returns to <code>885bdd4</code> behaviour after all four.</p>
+
+<footer>Euphoria Experiences · LeadJin UI overhaul · model: deepseek/deepseek-v4.1-flash-1017 · nous · 30 November 2026</footer>
+</div></body></html>

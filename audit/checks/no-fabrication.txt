@@ -1,0 +1,15 @@
+files scanned: 116
+forbidden patterns found: 0
+Math.random sites: 11 | classified 11 | unexplained 0
+  ok   ./landing/animations/IntelligenceOrb.tsx:94 [animation] const radius = 1.8 + (Math.random() - 0.5) * 0.4;
+  ok   ./landing/animations/IntelligenceOrb.tsx:95 [animation] const yOffset = (Math.random() - 0.5) * 0.6;
+  ok   ./landing/animations/IntelligenceOrb.tsx:99 [animation] speeds[i] = 0.3 + Math.random() * 0.7;
+  ok   ./landing/animations/IntelligenceOrb.tsx:121 [animation] const radius = 2.1 + (Math.random() - 0.5) * 0.3;
+  ok   ./landing/animations/IntelligenceOrb.tsx:188 [animation] const baseY = (Math.random() - 0.5) * 0.001;
+  ok   ./services/emailVerifier.ts:188 [identifier] const gibberish = 'xq7z9' + Math.random().toString(36).substring(2, 8);
+  ok   ./services/geminiService.ts:121 [identifier] const hash = Array.from({ length: 16 }, () => Math.floor(Math.random() * 16).toS
+  ok   ./services/jinStealthExtractor.ts:445 [timing] await new Promise(r => setTimeout(r, 3000 + Math.random() * 2000));
+  ok   ./services/jinTools.ts:255 [identifier] const leadId = `jin_tool_${Date.now()}_${Math.random().toString(36).slice(2, 6)}
+  ok   ./services/legacyEngines.ts:313 [identifier] lead_id: c.lead_id || `${engine}_${Date.now()}_${i}_${Math.random().toString(36)
+  ok   ./services/preCrawler.ts:745 [identifier] const randomEmail = `verify-${Date.now()}-${Math.random().toString(36).slice(2, 
+RESULT: PASS

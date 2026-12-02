@@ -24,17 +24,17 @@ export const PipelineColumn = ({ id, title, leads, language, metrics, t, arabicC
       <div className="space-y-4 px-2">
         <div className="flex items-center justify-between">
           <div className="space-y-1">
-            <h3 className="text-[11px] font-bold uppercase tracking-[0.2em] opacity-40">{title}</h3>
+            <h3 className="type-caption font-bold uppercase tracking-[0.2em] opacity-40">{title}</h3>
             <div className="flex items-center gap-2">
               <span className="text-xl font-light">{leads.length}</span>
-              <span className="text-[10px] opacity-20 uppercase tracking-widest">{t.leadsCount}</span>
+              <span className="type-caption opacity-20 uppercase tracking-widest">{t.leadsCount}</span>
             </div>
           </div>
           <div className="text-right space-y-1">
-            <p className="text-[10px] font-mono text-app-accent font-bold">${metrics.value.toLocaleString()}</p>
+            <p className="type-caption font-mono text-app-accent font-bold">${metrics.value.toLocaleString()}</p>
             <div className="flex items-center gap-1 justify-end opacity-30">
               <TrendingUp size={10} />
-              <span className="text-[9px] font-bold">{metrics.probability}% prob.</span>
+              <span className="type-caption font-bold">{metrics.probability}% prob.</span>
             </div>
           </div>
         </div>
@@ -61,7 +61,7 @@ export const PipelineColumn = ({ id, title, leads, language, metrics, t, arabicC
         {leads.length === 0 && (
           <div className="h-32 border-2 border-dashed border-app-border/10 rounded-3xl flex flex-col items-center justify-center gap-2 opacity-20 grayscale">
             <Plus size={20} />
-            <p className="text-[9px] uppercase tracking-widest font-bold">{t.empty}</p>
+            <p className="type-caption uppercase tracking-widest font-bold">{t.empty}</p>
           </div>
         )}
       </div>

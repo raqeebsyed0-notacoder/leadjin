@@ -47,7 +47,7 @@ export const LandingNav: React.FC<LandingNavProps> = ({
           <button
             key={link.href}
             onClick={() => scrollToSection(link.href)}
-            className="text-[10px] font-bold tracking-[0.12em] uppercase text-app-text/40 hover:text-app-text transition-opacity no-underline"
+            className="type-caption font-bold tracking-[0.12em] uppercase text-app-text/40 hover:text-app-text transition-opacity no-underline"
           >
             {link.label}
           </button>

@@ -29,7 +29,7 @@ export const TestimonialsSection: React.FC<TestimonialsSectionProps> = ({ t, lan
           transition={{ duration: 0.6 }}
           className="text-center mb-16"
         >
-          <div className="text-[10px] font-bold tracking-[0.15em] uppercase opacity-40 mb-3 text-app-text">
+          <div className="type-caption font-bold tracking-[0.15em] uppercase opacity-40 mb-3 text-app-text">
             {t.testimonials.eyebrow}
           </div>
           <h2 className="text-[clamp(22px,2.8vw,38px)] font-light leading-[1.2] tracking-[-0.02em] text-app-text">

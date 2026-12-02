@@ -23,5 +23,16 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "exclude": ["node_modules", "dist", "android", "ios", "capacitor.config.ts", "workers/whatsapp-bridge", "backups-*", "**/*.bak*", "**/*.pre-fix-*"]
+  "exclude": [
+    "node_modules",
+    "dist",
+    "android",
+    "ios",
+    "capacitor.config.ts",
+    "workers/whatsapp-bridge",
+    "backups-*",
+    "**/*.bak*",
+    "**/*.pre-fix-*",
+    "audit"
+  ]
 }

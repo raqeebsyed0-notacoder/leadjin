@@ -1,0 +1,230 @@
+{
+ "at": "2026-11-30T17:56:06.516Z",
+ "base": "http://127.0.0.1:3463",
+ "rows": [
+  {
+   "theme": "light",
+   "width": 1280,
+   "view": "autopilot",
+   "violations": 0,
+   "nodes": 0,
+   "contrast": 0,
+   "detail": []
+  },
+  {
+   "theme": "light",
+   "width": 1280,
+   "view": "pipeline",
+   "violations": 0,
+   "nodes": 0,
+   "contrast": 0,
+   "detail": []
+  },
+  {
+   "theme": "light",
+   "width": 1280,
+   "view": "analytics",
+   "violations": 0,
+   "nodes": 0,
+   "contrast": 0,
+   "detail": []
+  },
+  {
+   "theme": "light",
+   "width": 1280,
+   "view": "settings",
+   "violations": 0,
+   "nodes": 0,
+   "contrast": 0,
+   "detail": []
+  },
+  {
+   "theme": "light",
+   "width": 390,
+   "view": "autopilot",
+   "violations": 1,
+   "nodes": 1,
+   "contrast": 0,
+   "detail": [
+    {
+     "id": "button-name",
+     "impact": "critical",
+     "nodes": 1,
+     "help": "Buttons must have discernible text",
+     "sample": [
+      ".md\\:hidden"
+     ]
+    }
+   ]
+  },
+  {
+   "theme": "light",
+   "width": 390,
+   "view": "pipeline",
+   "violations": 1,
+   "nodes": 1,
+   "contrast": 0,
+   "detail": [
+    {
+     "id": "button-name",
+     "impact": "critical",
+     "nodes": 1,
+     "help": "Buttons must have discernible text",
+     "sample": [
+      ".md\\:hidden"
+     ]
+    }
+   ]
+  },
+  {
+   "theme": "light",
+   "width": 390,
+   "view": "analytics",
+   "violations": 1,
+   "nodes": 1,
+   "contrast": 0,
+   "detail": [
+    {
+     "id": "button-name",
+     "impact": "critical",
+     "nodes": 1,
+     "help": "Buttons must have discernible text",
+     "sample": [
+      ".md\\:hidden"
+     ]
+    }
+   ]
+  },
+  {
+   "theme": "light",
+   "width": 390,
+   "view": "settings",
+   "violations": 1,
+   "nodes": 1,
+   "contrast": 0,
+   "detail": [
+    {
+     "id": "button-name",
+     "impact": "critical",
+     "nodes": 1,
+     "help": "Buttons must have discernible text",
+     "sample": [
+      ".md\\:hidden"
+     ]
+    }
+   ]
+  },
+  {
+   "theme": "dark",
+   "width": 1280,
+   "view": "autopilot",
+   "violations": 0,
+   "nodes": 0,
+   "contrast": 0,
+   "detail": []
+  },
+  {
+   "theme": "dark",
+   "width": 1280,
+   "view": "pipeline",
+   "violations": 0,
+   "nodes": 0,
+   "contrast": 0,
+   "detail": []
+  },
+  {
+   "theme": "dark",
+   "width": 1280,
+   "view": "analytics",
+   "violations": 0,
+   "nodes": 0,
+   "contrast": 0,
+   "detail": []
+  },
+  {
+   "theme": "dark",
+   "width": 1280,
+   "view": "settings",
+   "violations": 0,
+   "nodes": 0,
+   "contrast": 0,
+   "detail": []
+  },
+  {
+   "theme": "dark",
+   "width": 390,
+   "view": "autopilot",
+   "violations": 1,
+   "nodes": 1,
+   "contrast": 0,
+   "detail": [
+    {
+     "id": "button-name",
+     "impact": "critical",
+     "nodes": 1,
+     "help": "Buttons must have discernible text",
+     "sample": [
+      ".md\\:hidden"
+     ]
+    }
+   ]
+  },
+  {
+   "theme": "dark",
+   "width": 390,
+   "view": "pipeline",
+   "violations": 1,
+   "nodes": 1,
+   "contrast": 0,
+   "detail": [
+    {
+     "id": "button-name",
+     "impact": "critical",
+     "nodes": 1,
+     "help": "Buttons must have discernible text",
+     "sample": [
+      ".md\\:hidden"
+     ]
+    }
+   ]
+  },
+  {
+   "theme": "dark",
+   "width": 390,
+   "view": "analytics",
+   "violations": 1,
+   "nodes": 1,
+   "contrast": 0,
+   "detail": [
+    {
+     "id": "button-name",
+     "impact": "critical",
+     "nodes": 1,
+     "help": "Buttons must have discernible text",
+     "sample": [
+      ".md\\:hidden"
+     ]
+    }
+   ]
+  },
+  {
+   "theme": "dark",
+   "width": 390,
+   "view": "settings",
+   "violations": 1,
+   "nodes": 1,
+   "contrast": 0,
+   "detail": [
+    {
+     "id": "button-name",
+     "impact": "critical",
+     "nodes": 1,
+     "help": "Buttons must have discernible text",
+     "sample": [
+      ".md\\:hidden"
+     ]
+    }
+   ]
+  }
+ ]
+}

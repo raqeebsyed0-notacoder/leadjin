@@ -171,34 +171,34 @@ export const JinEmployeeStatus: React.FC<JinEmployeeStatusProps> = ({
 
   const getStatusIcon = (status: string) => {
     switch (status) {
-      case 'working': return <Activity className="w-4 h-4 text-emerald-500 animate-pulse" />;
-      case 'available': return <CheckCircle className="w-4 h-4 text-blue-500" />;
-      default: return <Clock className="w-4 h-4 text-gray-400" />;
+      case 'working': return <Activity className="w-4 h-4 u-text-success animate-pulse" />;
+      case 'available': return <CheckCircle className="w-4 h-4 u-text-info" />;
+      default: return <Clock className="w-4 h-4 u-text-neutral" />;
     }
   };
 
   const getLogIcon = (status: JinWorkLogEntry['status']) => {
     switch (status) {
-      case 'success': return <CheckCircle className="w-3 h-3 text-emerald-500" />;
-      case 'warning': return <AlertCircle className="w-3 h-3 text-amber-500" />;
-      case 'error': return <AlertCircle className="w-3 h-3 text-red-500" />;
-      default: return <Activity className="w-3 h-3 text-blue-400" />;
+      case 'success': return <CheckCircle className="w-3 h-3 u-text-success" />;
+      case 'warning': return <AlertCircle className="w-3 h-3 u-text-warning" />;
+      case 'error': return <AlertCircle className="w-3 h-3 u-text-danger" />;
+      default: return <Activity className="w-3 h-3 u-text-info" />;
     }
   };
 
   const getStatusColor = (status: string) => {
     switch (status) {
-      case 'completed': return 'text-emerald-500';
-      case 'failed': return 'text-red-500';
+      case 'completed': return 'u-text-success';
+      case 'failed': return 'u-text-danger';
       case 'scanning':
       case 'extracting':
-      case 'verifying': return 'text-amber-500';
-      default: return 'text-blue-400';
+      case 'verifying': return 'u-text-warning';
+      default: return 'u-text-info';
     }
   };
 
   return (
-    <div className="fixed bottom-4 right-4 z-50">
+    <div className="fixed bottom-4 end-4 z-50">
       {/* Collapsed State - Floating Action Button */}
       {!isOpen && (
         <motion.button
@@ -207,7 +207,7 @@ export const JinEmployeeStatus: React.FC<JinEmployeeStatusProps> = ({
           whileHover={{ scale: 1.05 }}
           whileTap={{ scale: 0.95 }}
           onClick={onToggle}
-          className="flex items-center gap-2 px-4 py-3 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded-full shadow-2xl hover:shadow-emerald-500/20 transition-all"
+          className="flex items-center gap-2 px-4 py-3 bg-gradient-to-r u-grad-success u-grad-success text-white rounded-full shadow-2xl hover:u-shadow-success transition-all"
         >
           <Bot className="w-5 h-5" />
           <span className="text-sm font-medium">Jin</span>
@@ -224,10 +224,10 @@ export const JinEmployeeStatus: React.FC<JinEmployeeStatusProps> = ({
             initial={{ opacity: 0, y: 20, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.95 }}
-            className="w-96 bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl border border-zinc-200 dark:border-zinc-800 overflow-hidden"
+            className="w-96 bg-white dark:u-bg-neutral rounded-2xl shadow-2xl border u-border-neutral-soft dark:u-border-neutral overflow-hidden"
           >
             {/* Header */}
-            <div className="p-4 bg-gradient-to-r from-emerald-600 to-teal-600 text-white">
+            <div className="p-4 bg-gradient-to-r u-grad-success u-grad-success text-white">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <div className="p-2 bg-white/20 rounded-xl">
@@ -266,60 +266,60 @@ export const JinEmployeeStatus: React.FC<JinEmployeeStatusProps> = ({
 
             {/* Metrics */}
             {status?.metrics && (
-              <div className="grid grid-cols-3 gap-px bg-zinc-200 dark:bg-zinc-800">
-                <div className="p-3 bg-white dark:bg-zinc-900 text-center">
-                  <p className="text-lg font-semibold text-zinc-900 dark:text-white">
+              <div className="grid grid-cols-3 gap-px u-bg-neutral-soft dark:u-bg-neutral">
+                <div className="p-3 bg-white dark:u-bg-neutral text-center">
+                  <p className="text-lg font-semibold u-text-neutral-strong dark:text-white">
                     {status.metrics.totalExtractions}
                   </p>
-                  <p className="text-xs text-zinc-500">{i18n.t('jinExtractions')}</p>
+                  <p className="text-xs u-text-neutral">{i18n.t('jinExtractions')}</p>
                 </div>
-                <div className="p-3 bg-white dark:bg-zinc-900 text-center">
-                  <p className="text-lg font-semibold text-zinc-900 dark:text-white">
+                <div className="p-3 bg-white dark:u-bg-neutral text-center">
+                  <p className="text-lg font-semibold u-text-neutral-strong dark:text-white">
                     {status.metrics.stakeholdersFound}
                   </p>
-                  <p className="text-xs text-zinc-500">{i18n.t('jinFound')}</p>
+                  <p className="text-xs u-text-neutral">{i18n.t('jinFound')}</p>
                 </div>
-                <div className="p-3 bg-white dark:bg-zinc-900 text-center">
-                  <p className="text-lg font-semibold text-emerald-600">
+                <div className="p-3 bg-white dark:u-bg-neutral text-center">
+                  <p className="text-lg font-semibold u-text-success-strong">
                     {status.metrics.verifiedContacts}
                   </p>
-                  <p className="text-xs text-zinc-500">{i18n.t('verified')}</p>
+                  <p className="text-xs u-text-neutral">{i18n.t('verified')}</p>
                 </div>
               </div>
             )}
 
             {/* Quick Extract */}
-            <div className="p-4 border-b border-zinc-200 dark:border-zinc-800">
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-3">
+            <div className="p-4 border-b u-border-neutral-soft dark:u-border-neutral">
+              <h4 className="text-xs font-semibold uppercase tracking-wider u-text-neutral mb-3">
                 {i18n.t('jinQuickExtraction')}
               </h4>
               <div className="space-y-2">
                 <div className="relative">
-                  <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
+                  <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 u-text-neutral" />
                   <input
                     type="text"
                     placeholder={i18n.t('jinDomainPlaceholder')}
                     value={domainInput}
                     onChange={(e) => setDomainInput(e.target.value)}
                     disabled={isExtracting}
-                    className="w-full pl-10 pr-4 py-2 text-sm bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="w-full pl-10 pr-4 py-2 text-sm u-bg-neutral-soft dark:u-bg-neutral border u-border-neutral-soft dark:u-border-neutral rounded-lg focus:outline-none focus:ring-2 focus:u-ring-success"
                   />
                 </div>
                 <div className="relative">
-                  <Briefcase className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
+                  <Briefcase className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 u-text-neutral" />
                   <input
                     type="text"
                     placeholder={i18n.t('jinCompanyPlaceholder')}
                     value={companyInput}
                     onChange={(e) => setCompanyInput(e.target.value)}
                     disabled={isExtracting}
-                    className="w-full pl-10 pr-4 py-2 text-sm bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="w-full pl-10 pr-4 py-2 text-sm u-bg-neutral-soft dark:u-bg-neutral border u-border-neutral-soft dark:u-border-neutral rounded-lg focus:outline-none focus:ring-2 focus:u-ring-success"
                   />
                 </div>
                 <button
                   onClick={handleStartExtraction}
                   disabled={!domainInput.trim() || isExtracting}
-                  className="w-full flex items-center justify-center gap-2 py-2 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:bg-zinc-300 dark:disabled:bg-zinc-700 text-white rounded-lg text-sm font-medium transition-colors"
+                  className="w-full flex items-center justify-center gap-2 py-2 px-4 u-bg-success hover:u-bg-success disabled:u-bg-neutral dark:disabled:u-bg-neutral text-white rounded-lg text-sm font-medium transition-colors"
                 >
                   {isExtracting ? (
                     <>
@@ -338,8 +338,8 @@ export const JinEmployeeStatus: React.FC<JinEmployeeStatusProps> = ({
 
             {/* Work Log */}
             <div className="max-h-64 overflow-y-auto">
-              <div className="sticky top-0 bg-white dark:bg-zinc-900 p-3 border-b border-zinc-200 dark:border-zinc-800">
-                <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+              <div className="sticky top-0 bg-white dark:u-bg-neutral p-3 border-b u-border-neutral-soft dark:u-border-neutral">
+                <h4 className="text-xs font-semibold uppercase tracking-wider u-text-neutral">
                   {i18n.t('jinRecentActivity')}
                 </h4>
               </div>
@@ -351,22 +351,22 @@ export const JinEmployeeStatus: React.FC<JinEmployeeStatusProps> = ({
                       initial={{ opacity: 0, x: -10 }}
                       animate={{ opacity: 1, x: 0 }}
                       transition={{ delay: idx * 0.05 }}
-                      className="flex items-start gap-2 p-2 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800/50 transition-colors"
+                      className="flex items-start gap-2 p-2 rounded-lg hover:u-bg-neutral-soft dark:hover:u-bg-neutral-soft transition-colors"
                     >
                       <div className="mt-0.5">{getLogIcon(entry.status)}</div>
                       <div className="flex-1 min-w-0">
-                        <p className="text-xs font-medium text-zinc-900 dark:text-white">
+                        <p className="text-xs font-medium u-text-neutral-strong dark:text-white">
                           {entry.action}
                         </p>
-                        <p className="text-xs text-zinc-500 truncate">{entry.details}</p>
-                        <p className="text-xs text-zinc-400 mt-1">
+                        <p className="text-xs u-text-neutral truncate">{entry.details}</p>
+                        <p className="text-xs u-text-neutral mt-1">
                           {new Date(entry.timestamp).toLocaleTimeString()}
                         </p>
                       </div>
                     </motion.div>
                   ))
                 ) : (
-                  <p className="text-xs text-zinc-400 text-center py-4">
+                  <p className="text-xs u-text-neutral text-center py-4">
                     {i18n.t('jinNoActivity')}
                   </p>
                 )}
@@ -374,8 +374,8 @@ export const JinEmployeeStatus: React.FC<JinEmployeeStatusProps> = ({
             </div>
 
             {/* Footer */}
-            <div className="p-3 bg-zinc-50 dark:bg-zinc-800/50 border-t border-zinc-200 dark:border-zinc-800">
-              <p className="text-xs text-zinc-400 text-center">
+            <div className="p-3 u-bg-neutral-soft dark:u-bg-neutral-soft border-t u-border-neutral-soft dark:u-border-neutral">
+              <p className="text-xs u-text-neutral text-center">
                 {i18n.t('jinFooter')}
               </p>
             </div>

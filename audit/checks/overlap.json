@@ -1,0 +1,1158 @@
+{
+ "at": "2026-11-30T17:41:41.666Z",
+ "base": "http://127.0.0.1:3463",
+ "rows": [
+  {
+   "theme": "light",
+   "dir": "ltr",
+   "width": 375,
+   "count": 3,
+   "elements": [
+    {
+     "label": "Open campaign board",
+     "x": 16,
+     "y": 784,
+     "right": 198,
+     "bottom": 828,
+     "area": 8008,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 375,
+     "bottom": 32,
+     "area": 12000,
+     "z": "80"
+    },
+    {
+     "label": "Ask Jin",
+     "x": 260,
+     "y": 784,
+     "right": 359,
+     "bottom": 828,
+     "area": 4356,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  },
+  {
+   "theme": "light",
+   "dir": "ltr",
+   "width": 390,
+   "count": 3,
+   "elements": [
+    {
+     "label": "Open campaign board",
+     "x": 16,
+     "y": 784,
+     "right": 198,
+     "bottom": 828,
+     "area": 8008,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 390,
+     "bottom": 32,
+     "area": 12480,
+     "z": "80"
+    },
+    {
+     "label": "Ask Jin",
+     "x": 275,
+     "y": 784,
+     "right": 374,
+     "bottom": 828,
+     "area": 4356,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  },
+  {
+   "theme": "light",
+   "dir": "ltr",
+   "width": 768,
+   "count": 3,
+   "elements": [
+    {
+     "label": "Open campaign board",
+     "x": 16,
+     "y": 789,
+     "right": 198,
+     "bottom": 828,
+     "area": 7189,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 768,
+     "bottom": 32,
+     "area": 24576,
+     "z": "80"
+    },
+    {
+     "label": "Ask Jin",
+     "x": 653,
+     "y": 788,
+     "right": 752,
+     "bottom": 828,
+     "area": 3960,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  },
+  {
+   "theme": "light",
+   "dir": "ltr",
+   "width": 820,
+   "count": 3,
+   "elements": [
+    {
+     "label": "Open campaign board",
+     "x": 16,
+     "y": 845,
+     "right": 198,
+     "bottom": 884,
+     "area": 7189,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 820,
+     "bottom": 32,
+     "area": 26240,
+     "z": "80"
+    },
+    {
+     "label": "Ask Jin",
+     "x": 705,
+     "y": 844,
+     "right": 804,
+     "bottom": 884,
+     "area": 3960,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  },
+  {
+   "theme": "light",
+   "dir": "ltr",
+   "width": 980,
+   "count": 3,
+   "elements": [
+    {
+     "label": "Open campaign board",
+     "x": 16,
+     "y": 845,
+     "right": 198,
+     "bottom": 884,
+     "area": 7189,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 980,
+     "bottom": 32,
+     "area": 31360,
+     "z": "80"
+    },
+    {
+     "label": "Ask Jin",
+     "x": 865,
+     "y": 844,
+     "right": 964,
+     "bottom": 884,
+     "area": 3960,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  },
+  {
+   "theme": "light",
+   "dir": "ltr",
+   "width": 1024,
+   "count": 3,
+   "elements": [
+    {
+     "label": "Open campaign board",
+     "x": 16,
+     "y": 845,
+     "right": 198,
+     "bottom": 884,
+     "area": 7189,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 1024,
+     "bottom": 32,
+     "area": 32768,
+     "z": "80"
+    },
+    {
+     "label": "Ask Jin",
+     "x": 909,
+     "y": 844,
+     "right": 1008,
+     "bottom": 884,
+     "area": 3960,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  },
+  {
+   "theme": "light",
+   "dir": "ltr",
+   "width": 1280,
+   "count": 3,
+   "elements": [
+    {
+     "label": "Open campaign board",
+     "x": 16,
+     "y": 845,
+     "right": 198,
+     "bottom": 884,
+     "area": 7189,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 1280,
+     "bottom": 32,
+     "area": 40960,
+     "z": "80"
+    },
+    {
+     "label": "Ask Jin",
+     "x": 1165,
+     "y": 844,
+     "right": 1264,
+     "bottom": 884,
+     "area": 3960,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  },
+  {
+   "theme": "light",
+   "dir": "ltr",
+   "width": 1920,
+   "count": 3,
+   "elements": [
+    {
+     "label": "Open campaign board",
+     "x": 16,
+     "y": 845,
+     "right": 198,
+     "bottom": 884,
+     "area": 7189,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 1920,
+     "bottom": 32,
+     "area": 61440,
+     "z": "80"
+    },
+    {
+     "label": "Ask Jin",
+     "x": 1805,
+     "y": 844,
+     "right": 1904,
+     "bottom": 884,
+     "area": 3960,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  },
+  {
+   "theme": "light",
+   "dir": "rtl",
+   "width": 375,
+   "count": 3,
+   "elements": [
+    {
+     "label": "فتح لوحة الحملات",
+     "x": 200,
+     "y": 784,
+     "right": 359,
+     "bottom": 828,
+     "area": 6996,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 375,
+     "bottom": 32,
+     "area": 12000,
+     "z": "80"
+    },
+    {
+     "label": "اسأل جين",
+     "x": 16,
+     "y": 784,
+     "right": 127,
+     "bottom": 828,
+     "area": 4884,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  },
+  {
+   "theme": "light",
+   "dir": "rtl",
+   "width": 390,
+   "count": 3,
+   "elements": [
+    {
+     "label": "فتح لوحة الحملات",
+     "x": 215,
+     "y": 784,
+     "right": 374,
+     "bottom": 828,
+     "area": 6996,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 390,
+     "bottom": 32,
+     "area": 12480,
+     "z": "80"
+    },
+    {
+     "label": "اسأل جين",
+     "x": 16,
+     "y": 784,
+     "right": 127,
+     "bottom": 828,
+     "area": 4884,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  },
+  {
+   "theme": "light",
+   "dir": "rtl",
+   "width": 768,
+   "count": 3,
+   "elements": [
+    {
+     "label": "فتح لوحة الحملات",
+     "x": 593,
+     "y": 789,
+     "right": 752,
+     "bottom": 828,
+     "area": 6281,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 768,
+     "bottom": 32,
+     "area": 24576,
+     "z": "80"
+    },
+    {
+     "label": "اسأل جين",
+     "x": 16,
+     "y": 788,
+     "right": 127,
+     "bottom": 828,
+     "area": 4440,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  },
+  {
+   "theme": "light",
+   "dir": "rtl",
+   "width": 820,
+   "count": 3,
+   "elements": [
+    {
+     "label": "فتح لوحة الحملات",
+     "x": 645,
+     "y": 845,
+     "right": 804,
+     "bottom": 884,
+     "area": 6281,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 820,
+     "bottom": 32,
+     "area": 26240,
+     "z": "80"
+    },
+    {
+     "label": "اسأل جين",
+     "x": 16,
+     "y": 844,
+     "right": 127,
+     "bottom": 884,
+     "area": 4440,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  },
+  {
+   "theme": "light",
+   "dir": "rtl",
+   "width": 980,
+   "count": 3,
+   "elements": [
+    {
+     "label": "فتح لوحة الحملات",
+     "x": 805,
+     "y": 845,
+     "right": 964,
+     "bottom": 884,
+     "area": 6281,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 980,
+     "bottom": 32,
+     "area": 31360,
+     "z": "80"
+    },
+    {
+     "label": "اسأل جين",
+     "x": 16,
+     "y": 844,
+     "right": 127,
+     "bottom": 884,
+     "area": 4440,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  },
+  {
+   "theme": "light",
+   "dir": "rtl",
+   "width": 1024,
+   "count": 3,
+   "elements": [
+    {
+     "label": "فتح لوحة الحملات",
+     "x": 849,
+     "y": 845,
+     "right": 1008,
+     "bottom": 884,
+     "area": 6281,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 1024,
+     "bottom": 32,
+     "area": 32768,
+     "z": "80"
+    },
+    {
+     "label": "اسأل جين",
+     "x": 16,
+     "y": 844,
+     "right": 127,
+     "bottom": 884,
+     "area": 4440,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  },
+  {
+   "theme": "light",
+   "dir": "rtl",
+   "width": 1280,
+   "count": 3,
+   "elements": [
+    {
+     "label": "فتح لوحة الحملات",
+     "x": 1105,
+     "y": 845,
+     "right": 1264,
+     "bottom": 884,
+     "area": 6281,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 1280,
+     "bottom": 32,
+     "area": 40960,
+     "z": "80"
+    },
+    {
+     "label": "اسأل جين",
+     "x": 16,
+     "y": 844,
+     "right": 127,
+     "bottom": 884,
+     "area": 4440,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  },
+  {
+   "theme": "light",
+   "dir": "rtl",
+   "width": 1920,
+   "count": 3,
+   "elements": [
+    {
+     "label": "فتح لوحة الحملات",
+     "x": 1745,
+     "y": 845,
+     "right": 1904,
+     "bottom": 884,
+     "area": 6281,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 1920,
+     "bottom": 32,
+     "area": 61440,
+     "z": "80"
+    },
+    {
+     "label": "اسأل جين",
+     "x": 16,
+     "y": 844,
+     "right": 127,
+     "bottom": 884,
+     "area": 4440,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  },
+  {
+   "theme": "dark",
+   "dir": "ltr",
+   "width": 375,
+   "count": 3,
+   "elements": [
+    {
+     "label": "Open campaign board",
+     "x": 16,
+     "y": 784,
+     "right": 198,
+     "bottom": 828,
+     "area": 8008,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 375,
+     "bottom": 32,
+     "area": 12000,
+     "z": "80"
+    },
+    {
+     "label": "Ask Jin",
+     "x": 260,
+     "y": 784,
+     "right": 359,
+     "bottom": 828,
+     "area": 4356,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  },
+  {
+   "theme": "dark",
+   "dir": "ltr",
+   "width": 390,
+   "count": 3,
+   "elements": [
+    {
+     "label": "Open campaign board",
+     "x": 16,
+     "y": 784,
+     "right": 198,
+     "bottom": 828,
+     "area": 8008,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 390,
+     "bottom": 32,
+     "area": 12480,
+     "z": "80"
+    },
+    {
+     "label": "Ask Jin",
+     "x": 275,
+     "y": 784,
+     "right": 374,
+     "bottom": 828,
+     "area": 4356,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  },
+  {
+   "theme": "dark",
+   "dir": "ltr",
+   "width": 768,
+   "count": 3,
+   "elements": [
+    {
+     "label": "Open campaign board",
+     "x": 16,
+     "y": 789,
+     "right": 198,
+     "bottom": 828,
+     "area": 7189,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 768,
+     "bottom": 32,
+     "area": 24576,
+     "z": "80"
+    },
+    {
+     "label": "Ask Jin",
+     "x": 653,
+     "y": 788,
+     "right": 752,
+     "bottom": 828,
+     "area": 3960,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  },
+  {
+   "theme": "dark",
+   "dir": "ltr",
+   "width": 820,
+   "count": 3,
+   "elements": [
+    {
+     "label": "Open campaign board",
+     "x": 16,
+     "y": 845,
+     "right": 198,
+     "bottom": 884,
+     "area": 7189,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 820,
+     "bottom": 32,
+     "area": 26240,
+     "z": "80"
+    },
+    {
+     "label": "Ask Jin",
+     "x": 705,
+     "y": 844,
+     "right": 804,
+     "bottom": 884,
+     "area": 3960,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  },
+  {
+   "theme": "dark",
+   "dir": "ltr",
+   "width": 980,
+   "count": 3,
+   "elements": [
+    {
+     "label": "Open campaign board",
+     "x": 16,
+     "y": 845,
+     "right": 198,
+     "bottom": 884,
+     "area": 7189,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 980,
+     "bottom": 32,
+     "area": 31360,
+     "z": "80"
+    },
+    {
+     "label": "Ask Jin",
+     "x": 865,
+     "y": 844,
+     "right": 964,
+     "bottom": 884,
+     "area": 3960,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  },
+  {
+   "theme": "dark",
+   "dir": "ltr",
+   "width": 1024,
+   "count": 3,
+   "elements": [
+    {
+     "label": "Open campaign board",
+     "x": 16,
+     "y": 845,
+     "right": 198,
+     "bottom": 884,
+     "area": 7189,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 1024,
+     "bottom": 32,
+     "area": 32768,
+     "z": "80"
+    },
+    {
+     "label": "Ask Jin",
+     "x": 909,
+     "y": 844,
+     "right": 1008,
+     "bottom": 884,
+     "area": 3960,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  },
+  {
+   "theme": "dark",
+   "dir": "ltr",
+   "width": 1280,
+   "count": 3,
+   "elements": [
+    {
+     "label": "Open campaign board",
+     "x": 16,
+     "y": 845,
+     "right": 198,
+     "bottom": 884,
+     "area": 7189,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 1280,
+     "bottom": 32,
+     "area": 40960,
+     "z": "80"
+    },
+    {
+     "label": "Ask Jin",
+     "x": 1165,
+     "y": 844,
+     "right": 1264,
+     "bottom": 884,
+     "area": 3960,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  },
+  {
+   "theme": "dark",
+   "dir": "ltr",
+   "width": 1920,
+   "count": 3,
+   "elements": [
+    {
+     "label": "Open campaign board",
+     "x": 16,
+     "y": 845,
+     "right": 198,
+     "bottom": 884,
+     "area": 7189,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 1920,
+     "bottom": 32,
+     "area": 61440,
+     "z": "80"
+    },
+    {
+     "label": "Ask Jin",
+     "x": 1805,
+     "y": 844,
+     "right": 1904,
+     "bottom": 884,
+     "area": 3960,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  },
+  {
+   "theme": "dark",
+   "dir": "rtl",
+   "width": 375,
+   "count": 3,
+   "elements": [
+    {
+     "label": "فتح لوحة الحملات",
+     "x": 200,
+     "y": 784,
+     "right": 359,
+     "bottom": 828,
+     "area": 6996,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 375,
+     "bottom": 32,
+     "area": 12000,
+     "z": "80"
+    },
+    {
+     "label": "اسأل جين",
+     "x": 16,
+     "y": 784,
+     "right": 127,
+     "bottom": 828,
+     "area": 4884,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  },
+  {
+   "theme": "dark",
+   "dir": "rtl",
+   "width": 390,
+   "count": 3,
+   "elements": [
+    {
+     "label": "فتح لوحة الحملات",
+     "x": 215,
+     "y": 784,
+     "right": 374,
+     "bottom": 828,
+     "area": 6996,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 390,
+     "bottom": 32,
+     "area": 12480,
+     "z": "80"
+    },
+    {
+     "label": "اسأل جين",
+     "x": 16,
+     "y": 784,
+     "right": 127,
+     "bottom": 828,
+     "area": 4884,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  },
+  {
+   "theme": "dark",
+   "dir": "rtl",
+   "width": 768,
+   "count": 3,
+   "elements": [
+    {
+     "label": "فتح لوحة الحملات",
+     "x": 593,
+     "y": 789,
+     "right": 752,
+     "bottom": 828,
+     "area": 6281,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 768,
+     "bottom": 32,
+     "area": 24576,
+     "z": "80"
+    },
+    {
+     "label": "اسأل جين",
+     "x": 16,
+     "y": 788,
+     "right": 127,
+     "bottom": 828,
+     "area": 4440,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  },
+  {
+   "theme": "dark",
+   "dir": "rtl",
+   "width": 820,
+   "count": 3,
+   "elements": [
+    {
+     "label": "فتح لوحة الحملات",
+     "x": 645,
+     "y": 845,
+     "right": 804,
+     "bottom": 884,
+     "area": 6281,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 820,
+     "bottom": 32,
+     "area": 26240,
+     "z": "80"
+    },
+    {
+     "label": "اسأل جين",
+     "x": 16,
+     "y": 844,
+     "right": 127,
+     "bottom": 884,
+     "area": 4440,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  },
+  {
+   "theme": "dark",
+   "dir": "rtl",
+   "width": 980,
+   "count": 3,
+   "elements": [
+    {
+     "label": "فتح لوحة الحملات",
+     "x": 805,
+     "y": 845,
+     "right": 964,
+     "bottom": 884,
+     "area": 6281,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 980,
+     "bottom": 32,
+     "area": 31360,
+     "z": "80"
+    },
+    {
+     "label": "اسأل جين",
+     "x": 16,
+     "y": 844,
+     "right": 127,
+     "bottom": 884,
+     "area": 4440,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  },
+  {
+   "theme": "dark",
+   "dir": "rtl",
+   "width": 1024,
+   "count": 3,
+   "elements": [
+    {
+     "label": "فتح لوحة الحملات",
+     "x": 849,
+     "y": 845,
+     "right": 1008,
+     "bottom": 884,
+     "area": 6281,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 1024,
+     "bottom": 32,
+     "area": 32768,
+     "z": "80"
+    },
+    {
+     "label": "اسأل جين",
+     "x": 16,
+     "y": 844,
+     "right": 127,
+     "bottom": 884,
+     "area": 4440,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  },
+  {
+   "theme": "dark",
+   "dir": "rtl",
+   "width": 1280,
+   "count": 3,
+   "elements": [
+    {
+     "label": "فتح لوحة الحملات",
+     "x": 1105,
+     "y": 845,
+     "right": 1264,
+     "bottom": 884,
+     "area": 6281,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 1280,
+     "bottom": 32,
+     "area": 40960,
+     "z": "80"
+    },
+    {
+     "label": "اسأل جين",
+     "x": 16,
+     "y": 844,
+     "right": 127,
+     "bottom": 884,
+     "area": 4440,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  },
+  {
+   "theme": "dark",
+   "dir": "rtl",
+   "width": 1920,
+   "count": 3,
+   "elements": [
+    {
+     "label": "فتح لوحة الحملات",
+     "x": 1745,
+     "y": 845,
+     "right": 1904,
+     "bottom": 884,
+     "area": 6281,
+     "z": "40"
+    },
+    {
+     "label": "fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs f",
+     "x": 0,
+     "y": 0,
+     "right": 1920,
+     "bottom": 32,
+     "area": 61440,
+     "z": "80"
+    },
+    {
+     "label": "اسأل جين",
+     "x": 16,
+     "y": 844,
+     "right": 127,
+     "bottom": 884,
+     "area": 4440,
+     "z": "50"
+    }
+   ],
+   "overlaps": []
+  }
+ ]
+}

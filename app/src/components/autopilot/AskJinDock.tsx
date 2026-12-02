@@ -106,7 +106,7 @@ export const AskJinDock: React.FC<AskJinDockProps> = ({
                 >
                   <p className="leading-relaxed">{message.text}</p>
                   {message.at ? (
-                    <p className="mt-0.5 text-[10px] opacity-40">{message.at}</p>
+                    <p className="mt-0.5 type-caption opacity-40">{message.at}</p>
                   ) : null}
                 </div>
               </div>

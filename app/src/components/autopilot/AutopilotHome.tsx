@@ -199,14 +199,14 @@ export const AutopilotHome: React.FC<AutopilotHomeProps> = ({
                       <button
                         type="button"
                         onClick={() => onResolveDecision(decision.id, 'approve')}
-                        className="glass rounded-xl px-3 py-1.5 text-xs font-bold uppercase tracking-widest transition-colors hover:bg-emerald-500/10 hover:text-emerald-500"
+                        className="glass rounded-xl px-3 py-1.5 text-xs font-bold uppercase tracking-widest transition-colors hover:u-bg-success-soft hover:u-text-success"
                       >
                         {t('autopilot.approve')}
                       </button>
                       <button
                         type="button"
                         onClick={() => onResolveDecision(decision.id, 'reject')}
-                        className="glass rounded-xl px-3 py-1.5 text-xs font-bold uppercase tracking-widest transition-colors hover:bg-amber-500/10 hover:text-amber-500"
+                        className="glass rounded-xl px-3 py-1.5 text-xs font-bold uppercase tracking-widest transition-colors hover:u-bg-warning-soft hover:u-text-warning"
                       >
                         {t('autopilot.reject')}
                       </button>
@@ -237,18 +237,24 @@ export const AutopilotHome: React.FC<AutopilotHomeProps> = ({
           <div
             className={`flex h-10 w-10 items-center justify-center rounded-full ${
               jinStatus.connected
-                ? 'bg-emerald-500/10 text-emerald-500'
-                : 'bg-amber-500/10 text-amber-500'
+                ? 'u-bg-success-soft u-text-success'
+                : 'u-bg-warning-soft u-text-warning'
             }`}
           >
             <Bot size={18} />
           </div>
           <div className="flex flex-col">
             <p className="font-medium">
-              {jinStatus.connected ? t('autopilot.connected') : t('autopilot.disconnected')}
+              {jinStatus.connected
+                ? t('autopilot.connected')
+                : (jinStatus.provider || jinStatus.model
+                    ? t('autopilot.disconnected')
+                    : 'Jin — status unavailable')}
             </p>
-            <p className="text-xs opacity-50">
-              {t('autopilot.jinProvider')}: {jinStatus.provider} / {t('autopilot.jinModel')}: {jinStatus.model}
+            <p className="text-xs opacity-50" title={jinStatus.provider || jinStatus.model ? undefined : 'The runtime did not report a provider or model for this session.'}>
+              {jinStatus.provider && jinStatus.model
+                ? `${t('autopilot.jinProvider')}: ${jinStatus.provider} / ${t('autopilot.jinModel')}: ${jinStatus.model}`
+                : '—'}
             </p>
           </div>
         </div>

@@ -7,6 +7,7 @@ import React, { useState, useEffect, Suspense, lazy, useRef, useCallback } from 
 import AdminDashboard from './AdminDashboard';
 import { landingTranslations } from './landing/landingTranslations';
 import { JinWorkingPane } from './components/JinWorkingPane';
+import JinTelegramPanel from './components/JinTelegramPanel';
 import { CampaignBoard } from './components/CampaignBoard';
 // Autopilot v1 (wiring lane): default home view + persistent Ask Jin dock.
 import { AutopilotHome, type DecisionItem, type ReportSummary } from './components/autopilot/AutopilotHome';
@@ -38,7 +39,7 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { has
       return (
         <div className="min-h-screen bg-black text-white flex flex-col items-center justify-center p-10 text-center">
           <h1 className="text-4xl font-bold mb-4">Something went wrong.</h1>
-          <pre className="bg-zinc-900 p-6 rounded-xl text-left overflow-auto max-w-full text-xs text-red-400 border border-red-900/50">
+          <pre className="u-bg-neutral p-6 rounded-xl text-left overflow-auto max-w-full text-xs u-text-danger border u-border-danger-soft">
             {this.state.error?.toString()}
           </pre>
           <button 
@@ -99,7 +100,7 @@ import {
   GripVertical,
   Trophy,
   MoreVertical,
-  DollarSign,
+  Banknote,
   Share2,
   Copy,
   Edit2,
@@ -147,6 +148,7 @@ import {
   Cell
 } from 'recharts';
 import type { LeadjinLead } from './services/geminiService';
+import { formatSAR } from './utils/format';
 
 const SortableLeadCard = ({ lead, language }: any) => {
   const {
@@ -165,7 +167,7 @@ const SortableLeadCard = ({ lead, language }: any) => {
   };
 
   const priority = lead.lead_score > 90 ? 'High' : lead.lead_score > 80 ? 'Medium' : 'Low';
-  const priorityColor = priority === 'High' ? 'text-red-500 bg-red-500/10' : priority === 'Medium' ? 'text-orange-500 bg-orange-500/10' : 'text-blue-500 bg-blue-500/10';
+  const priorityColor = priority === 'High' ? 'u-text-danger u-bg-danger-soft' : priority === 'Medium' ? 'u-text-warning u-bg-warning-soft' : 'u-text-info u-bg-info-soft';
 
   return (
     <div
@@ -176,6 +178,9 @@ const SortableLeadCard = ({ lead, language }: any) => {
       <div 
         {...attributes} 
         {...listeners}
+        role="button"
+        tabIndex={0}
+        aria-label="Drag handle: move this lead to another stage"
         className="absolute left-2 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-40 cursor-grab active:cursor-grabbing p-1"
       >
         <GripVertical size={14} />
@@ -189,14 +194,14 @@ const SortableLeadCard = ({ lead, language }: any) => {
             <div className="flex items-center gap-2">
               <p className="font-bold truncate text-sm tracking-tight">{lead.name}</p>
               {lead.vision_2030_alignment && lead.vision_2030_alignment.score > 70 && (
-                <span className="px-1 py-0.5 bg-emerald-500/10 text-emerald-500 text-[6px] font-bold uppercase tracking-widest rounded border border-emerald-500/20 shrink-0">
+                <span className="px-1 py-0.5 u-bg-success-soft u-text-success type-caption font-bold uppercase tracking-widest rounded border u-border-success-soft shrink-0">
                   V2030
                 </span>
               )}
             </div>
             <div className="flex flex-wrap items-center gap-1 mt-0.5">
               {(lead.vision_2030_program || lead.vision_2030_alignment?.program) && (
-                <span className="px-1.5 py-0.5 bg-blue-500/10 text-blue-400 text-[7px] font-bold uppercase tracking-widest rounded border border-blue-500/20">
+                <span className="px-1.5 py-0.5 u-bg-info-soft u-text-info type-caption font-bold uppercase tracking-widest rounded border u-border-info-soft">
                   V2030: {String(lead.vision_2030_program || lead.vision_2030_alignment?.program).slice(0, 28)}
                 </span>
               )}
@@ -207,7 +212,7 @@ const SortableLeadCard = ({ lead, language }: any) => {
                   try { const p = JSON.parse(lead.majlis_tips); n = Array.isArray(p) ? p.length : 0; } catch { n = 0; }
                 }
                 return n > 0 ? (
-                  <span className="px-1.5 py-0.5 bg-emerald-500/10 text-emerald-400 text-[7px] font-bold uppercase tracking-widest rounded border border-emerald-500/20">
+                  <span className="px-1.5 py-0.5 u-bg-success-soft u-text-success type-caption font-bold uppercase tracking-widest rounded border u-border-success-soft">
                     Majlis: {n}
                   </span>
                 ) : null;
@@ -217,38 +222,38 @@ const SortableLeadCard = ({ lead, language }: any) => {
             {lead.email && (
               <div className="flex items-center gap-1.5 mt-1">
                 <Mail size={10} className="opacity-40" />
-                <span className="text-[10px] opacity-60 truncate">{lead.email}</span>
+                <span className="type-caption opacity-60 truncate">{lead.email}</span>
                 {lead.email_verified ? (
-                  <span className="text-[8px] px-1.5 py-0.5 bg-emerald-500/10 text-emerald-500 rounded-full font-bold">VERIFIED</span>
+                  <span className="type-caption px-1.5 py-0.5 u-bg-success-soft u-text-success rounded-full font-bold">VERIFIED</span>
                 ) : (
-                  <span className="text-[8px] px-1.5 py-0.5 bg-amber-500/10 text-amber-500 rounded-full font-bold">UNVERIFIED</span>
+                  <span className="type-caption px-1.5 py-0.5 u-bg-warning-soft u-text-warning rounded-full font-bold">UNVERIFIED</span>
                 )}
               </div>
             )}
             {lead.phone && (
               <div className="flex items-center gap-1.5">
                 <Phone size={10} className="opacity-40" />
-                <span className="text-[10px] opacity-60">{lead.phone}</span>
+                <span className="type-caption opacity-60">{lead.phone}</span>
               </div>
             )}
             {(lead.company_x || lead.company_snapchat || lead.company_tiktok) && (
               <div className="flex items-center gap-2 mt-1">
-                {lead.company_x && <span className="text-[9px] opacity-40">{lead.company_x}</span>}
-                {lead.company_snapchat && <span className="text-[9px] opacity-40">{lead.company_snapchat}</span>}
-                {lead.company_tiktok && <span className="text-[9px] opacity-40">{lead.company_tiktok}</span>}
+                {lead.company_x && <span className="type-caption opacity-40">{lead.company_x}</span>}
+                {lead.company_snapchat && <span className="type-caption opacity-40">{lead.company_snapchat}</span>}
+                {lead.company_tiktok && <span className="type-caption opacity-40">{lead.company_tiktok}</span>}
               </div>
             )}
           </div>
-          <span className="text-[10px] font-mono opacity-40 shrink-0 bg-app-accent/5 px-2 py-0.5 rounded-md">
+          <span className="type-caption font-mono opacity-40 shrink-0 bg-app-accent/5 px-2 py-0.5 rounded-md">
             {lead.lead_score}%
           </span>
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <span className={`text-[8px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-md ${priorityColor}`}>
+          <span className={`type-caption font-bold uppercase tracking-widest px-2 py-0.5 rounded-md ${priorityColor}`}>
             {priority}
           </span>
-          <span className="text-[8px] font-medium opacity-40 uppercase tracking-widest flex items-center gap-1">
+          <span className="type-caption font-medium opacity-40 uppercase tracking-widest flex items-center gap-1">
             <Clock size={8} />
             {lead.stage_entered_at ? `${Math.max(1, Math.floor((Date.now() - new Date(lead.stage_entered_at).getTime()) / 86400000))}d in stage` : 'New'}
           </span>
@@ -262,9 +267,9 @@ const SortableLeadCard = ({ lead, language }: any) => {
                 size={12} 
                 className={`hover:opacity-100 transition-opacity ${
                   lead.email_verified === true 
-                    ? 'text-emerald-500' 
+                    ? 'u-text-success' 
                     : lead.email_source === 'pattern_guess'
-                    ? 'text-amber-500'
+                    ? 'u-text-warning'
                     : 'opacity-40'
                 }`} 
               />
@@ -272,10 +277,12 @@ const SortableLeadCard = ({ lead, language }: any) => {
             {lead.linkedin && <Linkedin size={12} className="opacity-40 hover:opacity-100 transition-opacity" />}
             {lead.phone && <Phone size={12} className="opacity-40 hover:opacity-100 transition-opacity" />}
           </div>
-          <div className="flex items-center gap-1 text-[9px] opacity-40 italic">
-            <Zap size={10} className="text-app-accent" />
-            Next: Follow up
-          </div>
+          {lead.status && lead.status !== 'NEW' && (
+            <div className="flex items-center gap-1 text-xs opacity-60 italic">
+              <Zap size={10} className="text-app-accent" />
+              {lead.lastAction || 'No activity logged'}
+            </div>
+          )}
         </div>
       </motion.div>
     </div>
@@ -286,21 +293,21 @@ const PipelineColumn = ({ id, title, leads, language, metrics, t }: any) => {
   const { setNodeRef } = useSortable({ id });
 
   return (
-    <div className="w-72 md:w-80 flex flex-col gap-6 shrink-0">
-      <div className="space-y-4 px-2">
+    <div className="w-72 md:w-80 flex flex-col gap-6 shrink-0 snap-start">
+      <div className="sticky top-0 z-10 space-y-4 px-2 py-2 backdrop-blur-md">
         <div className="flex items-center justify-between">
           <div className="space-y-1">
-            <h3 className="text-[11px] font-bold uppercase tracking-[0.2em] opacity-40">{title}</h3>
+            <h3 className="type-caption font-bold uppercase tracking-[0.2em] opacity-40">{title}</h3>
             <div className="flex items-center gap-2">
               <span className="text-xl font-light">{leads.length}</span>
-              <span className="text-[10px] opacity-20 uppercase tracking-widest">{t.leadsCount}</span>
+              <span className="type-caption opacity-20 uppercase tracking-widest">{t.leadsCount}</span>
             </div>
           </div>
           <div className="text-right space-y-1">
-            <p className="text-[10px] font-mono text-app-accent font-bold">${metrics.value.toLocaleString()}</p>
+            <p className="type-caption font-mono text-app-accent font-bold">${metrics.value.toLocaleString()}</p>
             <div className="flex items-center gap-1 justify-end opacity-30">
               <TrendingUp size={10} />
-              <span className="text-[9px] font-bold">{metrics.probability}% prob.</span>
+              <span className="type-caption font-bold">{metrics.probability}% prob.</span>
             </div>
           </div>
         </div>
@@ -327,7 +334,7 @@ const PipelineColumn = ({ id, title, leads, language, metrics, t }: any) => {
         {leads.length === 0 && (
           <div className="h-32 border-2 border-dashed border-app-border/10 rounded-3xl flex flex-col items-center justify-center gap-2 opacity-20 grayscale">
             <Plus size={20} />
-            <p className="text-[9px] uppercase tracking-widest font-bold">{t.empty}</p>
+            <p className="type-caption uppercase tracking-widest font-bold">{t.empty}</p>
           </div>
         )}
       </div>
@@ -354,15 +361,15 @@ const MobileLeadCard = ({ lead, contactedLeads, toggleContacted, setSelectedLead
             <div className="flex items-center gap-2">
               <h4 className="text-base font-medium truncate tracking-tight">{lead.name}</h4>
               {lead.vision_2030_alignment && lead.vision_2030_alignment.score > 70 && (
-                <span className="px-1.5 py-0.5 bg-emerald-500/10 text-emerald-500 text-[7px] font-bold uppercase tracking-widest rounded border border-emerald-500/20 shrink-0">
+                <span className="px-1.5 py-0.5 u-bg-success-soft u-text-success type-caption font-bold uppercase tracking-widest rounded border u-border-success-soft shrink-0">
                   V2030
                 </span>
               )}
             </div>
-            <p className="text-[10px] opacity-50 uppercase tracking-[0.2em] truncate">{lead.title}</p>
+            <p className="type-caption opacity-50 uppercase tracking-[0.2em] truncate">{lead.title}</p>
             <div className="flex flex-wrap items-center gap-1 mt-0.5">
               {(lead.vision_2030_program || lead.vision_2030_alignment?.program) && (
-                <span className="px-1.5 py-0.5 bg-blue-500/10 text-blue-400 text-[7px] font-bold uppercase tracking-widest rounded border border-blue-500/20">
+                <span className="px-1.5 py-0.5 u-bg-info-soft u-text-info type-caption font-bold uppercase tracking-widest rounded border u-border-info-soft">
                   V2030: {String(lead.vision_2030_program || lead.vision_2030_alignment?.program).slice(0, 28)}
                 </span>
               )}
@@ -373,7 +380,7 @@ const MobileLeadCard = ({ lead, contactedLeads, toggleContacted, setSelectedLead
                   try { const p = JSON.parse(lead.majlis_tips); n = Array.isArray(p) ? p.length : 0; } catch { n = 0; }
                 }
                 return n > 0 ? (
-                  <span className="px-1.5 py-0.5 bg-emerald-500/10 text-emerald-400 text-[7px] font-bold uppercase tracking-widest rounded border border-emerald-500/20">
+                  <span className="px-1.5 py-0.5 u-bg-success-soft u-text-success type-caption font-bold uppercase tracking-widest rounded border u-border-success-soft">
                     Majlis: {n}
                   </span>
                 ) : null;
@@ -382,18 +389,18 @@ const MobileLeadCard = ({ lead, contactedLeads, toggleContacted, setSelectedLead
             {lead.email && (
               <div className="flex items-center gap-1.5 mt-1">
                 <Mail size={10} className="opacity-40" />
-                <span className="text-[10px] opacity-60 truncate">{lead.email}</span>
+                <span className="type-caption opacity-60 truncate">{lead.email}</span>
                 {lead.email_verified ? (
-                  <span className="text-[8px] px-1.5 py-0.5 bg-emerald-500/10 text-emerald-500 rounded-full font-bold">VERIFIED</span>
+                  <span className="type-caption px-1.5 py-0.5 u-bg-success-soft u-text-success rounded-full font-bold">VERIFIED</span>
                 ) : (
-                  <span className="text-[8px] px-1.5 py-0.5 bg-amber-500/10 text-amber-500 rounded-full font-bold">UNVERIFIED</span>
+                  <span className="type-caption px-1.5 py-0.5 u-bg-warning-soft u-text-warning rounded-full font-bold">UNVERIFIED</span>
                 )}
               </div>
             )}
             {lead.phone && (
               <div className="flex items-center gap-1.5">
                 <Phone size={10} className="opacity-40" />
-                <span className="text-[10px] opacity-60">{lead.phone}</span>
+                <span className="type-caption opacity-60">{lead.phone}</span>
               </div>
             )}
           </div>
@@ -406,8 +413,8 @@ const MobileLeadCard = ({ lead, contactedLeads, toggleContacted, setSelectedLead
         </button>
       </div>
       <div className="flex justify-between items-center mt-4 pt-4 border-t border-app-border/10">
-        <span className="text-[11px] font-light opacity-60 truncate max-w-[60%]">{lead.company}</span>
-        <span className={`text-[9px] font-bold px-4 py-1 rounded-full border tracking-widest uppercase ${status.color}`}>
+        <span className="type-caption font-light opacity-60 truncate max-w-[60%]">{lead.company}</span>
+        <span className={`type-caption font-bold px-4 py-1 rounded-full border tracking-widest uppercase ${status.color}`}>
           {status.label}
         </span>
       </div>
@@ -833,7 +840,7 @@ const OnboardingModal = ({ onComplete, language, setLanguage, darkMode, setDarkM
 
         <div className="space-y-8">
           <div className="space-y-4">
-            <p className="text-[10px] uppercase tracking-[0.3em] opacity-40">{(t as any).companyStepTitle || 'Your company'}</p>
+            <p className="type-caption uppercase tracking-[0.3em] opacity-40">{(t as any).companyStepTitle || 'Your company'}</p>
             <input
               type="text"
               value={companyName || ''}
@@ -857,13 +864,13 @@ const OnboardingModal = ({ onComplete, language, setLanguage, darkMode, setDarkM
               {logoDataUrl ? (
                 <img src={logoDataUrl} alt="Company logo preview" className="max-h-12 rounded-lg" />
               ) : (
-                <span className="text-[9px] font-bold uppercase tracking-widest opacity-60">{(t as any).companyLogoLabel || 'Company logo'}</span>
+                <span className="type-caption font-bold uppercase tracking-widest opacity-60">{(t as any).companyLogoLabel || 'Company logo'}</span>
               )}
             </label>
           </div>
 
           <div className="space-y-4">
-            <p className="text-[10px] uppercase tracking-[0.3em] opacity-40">{t.selectLang}</p>
+            <p className="type-caption uppercase tracking-[0.3em] opacity-40">{t.selectLang}</p>
             <div className="grid grid-cols-2 gap-4">
               <button 
                 onClick={() => setLanguage('en')}
@@ -881,27 +888,27 @@ const OnboardingModal = ({ onComplete, language, setLanguage, darkMode, setDarkM
           </div>
 
           <div className="space-y-4">
-            <p className="text-[10px] uppercase tracking-[0.3em] opacity-40">Regional Intelligence</p>
+            <p className="type-caption uppercase tracking-[0.3em] opacity-40">Regional Intelligence</p>
             <div className="grid grid-cols-2 gap-4">
               <button 
                 onClick={() => setMajlisModeEnabled(!majlisModeEnabled)}
-                className={`p-4 rounded-2xl border transition-all flex flex-col items-center gap-2 ${majlisModeEnabled ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20' : 'glass opacity-60'}`}
+                className={`p-4 rounded-2xl border transition-all flex flex-col items-center gap-2 ${majlisModeEnabled ? 'u-bg-success-soft u-text-success u-border-success-soft' : 'glass opacity-60'}`}
               >
                 <Globe size={18} />
-                <span className="text-[8px] font-bold uppercase tracking-widest">Majlis Mode</span>
+                <span className="type-caption font-bold uppercase tracking-widest">Majlis Mode</span>
               </button>
               <button 
                 onClick={() => setVision2030Enabled(!vision2030Enabled)}
-                className={`p-4 rounded-2xl border transition-all flex flex-col items-center gap-2 ${vision2030Enabled ? 'bg-blue-500/10 text-blue-500 border-blue-500/20' : 'glass opacity-60'}`}
+                className={`p-4 rounded-2xl border transition-all flex flex-col items-center gap-2 ${vision2030Enabled ? 'u-bg-info-soft u-text-info u-border-info-soft' : 'glass opacity-60'}`}
               >
                 <Trophy size={18} />
-                <span className="text-[8px] font-bold uppercase tracking-widest">Vision 2030</span>
+                <span className="type-caption font-bold uppercase tracking-widest">Vision 2030</span>
               </button>
             </div>
           </div>
 
           <div className="space-y-4">
-            <p className="text-[10px] uppercase tracking-[0.3em] opacity-40">{t.selectTheme}</p>
+            <p className="type-caption uppercase tracking-[0.3em] opacity-40">{t.selectTheme}</p>
             <div className="grid grid-cols-2 gap-4">
               <button 
                 onClick={() => setDarkMode(false)}
@@ -1066,8 +1073,8 @@ function AuthModal({ open, initialMode = 'login', resetToken = '', t, onClose, o
                   className="w-full glass rounded-2xl px-5 py-4 text-sm outline-none focus:border-app-accent transition-all"
                 />
               )}
-              {authError && <p className="text-xs text-red-400">{authError}</p>}
-              {authSuccess && <p className="text-xs text-emerald-400">{authSuccess}</p>}
+              {authError && <p className="text-xs u-text-danger">{authError}</p>}
+              {authSuccess && <p className="text-xs u-text-success">{authSuccess}</p>}
               <button
                 type="submit" disabled={authLoading}
                 className="w-full py-4 bg-app-accent text-white rounded-2xl text-xs font-bold uppercase tracking-widest hover:opacity-90 transition-opacity disabled:opacity-50"
@@ -1080,7 +1087,7 @@ function AuthModal({ open, initialMode = 'login', resetToken = '', t, onClose, o
                 <>
                   <div className="flex items-center gap-3 opacity-40">
                     <div className="h-px bg-current flex-1" />
-                    <span className="text-[10px] font-bold uppercase tracking-widest">or</span>
+                    <span className="type-caption font-bold uppercase tracking-widest">or</span>
                     <div className="h-px bg-current flex-1" />
                   </div>
                   <button
@@ -1169,6 +1176,8 @@ function AppContent() {
   const [crmLeads, setCrmLeads] = useState<any[]>([]);
   const [analyticsData, setAnalyticsData] = useState<any>(null);
   const [analyticsDateRange, setAnalyticsDateRange] = useState<'7' | '30' | '90' | 'all'>('30');
+  // D-09: the runtime reports the provider/model that actually serves AI calls.
+  const [jinStatusLive, setJinStatusLive] = useState<{ provider: string; model: string; serving: boolean } | null>(null);
   const [analyticsError, setAnalyticsError] = useState<string | null>(null);
   
   const [leads, setLeads] = useState<LeadjinLead[]>(() => {
@@ -1515,16 +1524,55 @@ function AppContent() {
     }
   }, [leads]);
 
+  // D-09: read the provider/model the runtime is actually serving from, instead of hardcoding ''. 
+  useEffect(() => {
+    fetch('/api/health/provider')
+      .then(r => r.json())
+      .then(d => setJinStatusLive({
+        provider: String(d.provider || ''),
+        model: String(d.model || ''),
+        serving: d.credentialSatisfied !== false
+      }))
+      .catch(() => setJinStatusLive(null));
+  }, []);
+
+  // Esc closes the lead drawer (WCAG 2.1.2: a modal must be dismissable by keyboard)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setSelectedLead(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Focus trap for the lead drawer: focus moves in, Tab cycles inside, Esc closes.
+  useEffect(() => {
+    if (!selectedLead) return;
+    const panel = document.querySelector('[data-lead-drawer="true"]') as HTMLElement | null;
+    if (!panel) return;
+    const items = () => Array.from(panel.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])')).filter(el => el.offsetParent !== null);
+    items()[0]?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab') return;
+      const list = items();
+      if (!list.length) return;
+      const firstEl = list[0], lastEl = list[list.length - 1];
+      if (e.shiftKey && document.activeElement === firstEl) { e.preventDefault(); lastEl.focus(); }
+      else if (!e.shiftKey && document.activeElement === lastEl) { e.preventDefault(); firstEl.focus(); }
+    };
+    panel.addEventListener('keydown', onKey);
+    return () => panel.removeEventListener('keydown', onKey);
+  }, [selectedLead]);
+
   const fetchCRMLeads = async () => {
     try {
       const res = await authFetch('/api/leads');
       const data = await res.json();
-      // Add some mock data for the new fields if they don't exist
+      // No fabrication (D-04, D-05): absent fields stay absent and the UI renders an em dash.
+      // Previously this injected Math.random() money/days and a fake 'Initial outreach sent'.
       const enrichedData = data.map((l: any) => ({
         ...l,
-        value: l.value || Math.floor(Math.random() * 5000) + 1000,
-        lastAction: l.lastAction || 'Initial outreach sent',
-        daysInStage: l.daysInStage || Math.floor(Math.random() * 10) + 1
+        value: typeof l.value === 'number' ? l.value : null,
+        lastAction: typeof l.lastAction === 'string' ? l.lastAction : '',
+        daysInStage: typeof l.daysInStage === 'number' ? l.daysInStage : null
       }));
       setCrmLeads(enrichedData);
     } catch (err) {
@@ -1622,12 +1670,9 @@ function AppContent() {
     const r = range || analyticsDateRange;
     setAnalyticsError(null);
     try {
-      let url = '/api/analytics/stats';
-      if (r !== 'all') {
-        const to = new Date().toISOString().split('T')[0];
-        const from = new Date(Date.now() - parseInt(r) * 86400000).toISOString().split('T')[0];
-        url = `/api/analytics/stats?from=${from}&to=${to}`;
-      }
+      // D-01: the server owns the window. Send the range explicitly, including
+      // 'all' — sending no parameter now means the 30-day default, not all time.
+      const url = `/api/analytics/stats?range=${encodeURIComponent(r)}`;
       const res = await authFetch(url);
       if (!res.ok) throw new Error(`Server error ${res.status}`);
       const data = await res.json();
@@ -1725,7 +1770,7 @@ function AppContent() {
       });
       const data = await res.json();
       if (data.status === 'created') {
-        setNotification({ message: `Quotation #${data.invoice_id} created — Total: SAR ${data.total.toLocaleString()}`, type: 'success' });
+        setNotification({ message: `Quotation #${data.invoice_id} created — Total: ${formatSAR(data.total, language)}`, type: 'success' });
         const qRes = await authFetch(`/api/quotations/${selectedLead.lead_id}`);
         setQuotations(await qRes.json());
       }
@@ -2241,7 +2286,8 @@ function AppContent() {
     if (!element) return;
 
     try {
-      const canvas = await html2canvas(element, {
+      // token-check: document-output-start (html2canvas + quotation PDF render: CSS vars resolve to oklch and break the rasteriser)
+const canvas = await html2canvas(element, {
         scale: 2,
         useCORS: true,
         backgroundColor: '#ffffff',
@@ -2362,8 +2408,8 @@ function AppContent() {
               if (child.classList.contains('text-2xl')) child.style.fontSize = '24px';
               if (child.classList.contains('text-xl')) child.style.fontSize = '20px';
               if (child.classList.contains('text-sm')) child.style.fontSize = '14px';
-              if (child.classList.contains('text-[10px]')) child.style.fontSize = '10px';
-              if (child.classList.contains('text-[9px]')) child.style.fontSize = '9px';
+              if (child.classList.contains('type-caption')) child.style.fontSize = '10px';
+              if (child.classList.contains('type-caption')) child.style.fontSize = '9px';
               if (child.classList.contains('font-light')) child.style.fontWeight = '300';
               if (child.classList.contains('font-bold')) child.style.fontWeight = '700';
               if (child.classList.contains('font-mono')) child.style.fontFamily = 'monospace';
@@ -2503,6 +2549,7 @@ function AppContent() {
       document.body.appendChild(container);
       const el = container.querySelector('#quotation-pdf') as HTMLElement;
       const canvas = await (await import('html2canvas')).default(el, { scale: 2, useCORS: true, backgroundColor: '#fff' });
+// token-check: document-output-end
       document.body.removeChild(container);
       const { jsPDF } = await import('jspdf');
       const pdf = new jsPDF('p', 'mm', 'a4');
@@ -2552,8 +2599,8 @@ function AppContent() {
             onClick={e => e.stopPropagation()}
             className="w-full max-w-md glass rounded-[24px] p-8 space-y-6 text-center"
           >
-            <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-red-500/10 border border-red-500/20 mb-2">
-              <CreditCard className="text-red-400" size={28} />
+            <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl u-bg-danger-soft border u-border-danger-soft mb-2">
+              <CreditCard className="u-text-danger" size={28} />
             </div>
             <h2 className="text-2xl font-light tracking-tight">Your Pro Trial Has Ended</h2>
             <p className="text-sm opacity-60">
@@ -2562,13 +2609,13 @@ function AppContent() {
             <div className="glass rounded-xl p-4 space-y-1">
               <p className="text-lg font-bold">LEADJIN Pro</p>
               <p className="text-2xl font-light text-app-accent">SAR 4,999<span className="text-xs opacity-40">/month</span></p>
-              <p className="text-[10px] uppercase tracking-widest opacity-40">Unlimited harvests · Full CRM · AI outreach</p>
+              <p className="type-caption uppercase tracking-widest opacity-40">Unlimited harvests · Full CRM · AI outreach</p>
             </div>
             <a
               href="https://wa.me/966583081453?text=I'd%20like%20to%20upgrade%20to%20LEADJIN%20Pro"
               target="_blank"
               rel="noopener noreferrer"
-              className="block w-full py-4 bg-emerald-500 text-white rounded-xl font-bold text-sm uppercase tracking-widest hover:bg-emerald-400 transition-colors"
+              className="block w-full py-4 u-bg-success text-white rounded-xl font-bold text-sm uppercase tracking-widest hover:u-bg-success transition-colors"
             >
               Upgrade via WhatsApp
             </a>
@@ -2622,7 +2669,7 @@ function AppContent() {
       {currentUser && currentUser.subscription_status === 'trial' && (
         <div className={`fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs font-bold uppercase tracking-widest ${
           (currentUser.subscription_days_left || 0) <= 3
-            ? 'bg-amber-500/90 text-black'
+            ? 'u-bg-warning-soft text-black'
             : 'bg-app-accent/90 text-app-bg'
         }`}>
           {language === 'ar'
@@ -2631,7 +2678,7 @@ function AppContent() {
         </div>
       )}
       {currentUser && currentUser.subscription_status === 'trial_expired' && (
-        <div className="fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs font-bold uppercase tracking-widest bg-red-500/90 text-white">
+        <div className="fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs font-bold uppercase tracking-widest u-bg-danger-soft text-white">
           {language === 'ar' ? 'انتهت التجربة — قم بالترقية إلى Pro للاستمرار' : 'Trial expired — Upgrade to Pro to continue harvesting'}
         </div>
       )}
@@ -2662,16 +2709,16 @@ function AppContent() {
                 <div className="w-10 h-10 bg-app-accent text-app-bg rounded-full flex items-center justify-center shadow-lg relative">
                   <Zap size={20} fill="currentColor" />
                   {gmailConnected && (
-                    <div className="absolute -top-1 -right-1 w-3 h-3 bg-emerald-500 rounded-full border-2 border-app-bg shadow-[0_0_10px_rgba(16,185,129,0.5)]" />
+                    <div className="absolute -top-1 -right-1 w-3 h-3 u-bg-success rounded-full border-2 border-app-bg shadow-[0_0_10px_rgba(16,185,129,0.5)]" />
                   )}
                 </div>
-                <button onClick={() => setShowSidebar(false)} className="md:hidden w-10 h-10 glass rounded-full flex items-center justify-center">
+                <button onClick={() => setShowSidebar(false)} aria-label="Close navigation" className="md:hidden w-10 h-10 glass rounded-full flex items-center justify-center">
                   <X size={20} />
                 </button>
               </div>
 
               <nav className="flex-1 px-4 py-6 space-y-2 overflow-y-auto custom-scrollbar">
-                <p className="px-4 text-[10px] font-bold uppercase tracking-[0.3em] opacity-20 mb-4 hidden lg:block">{language === 'ar' ? 'القائمة الرئيسية' : 'Main Menu'}</p>
+                <p className="px-4 type-caption font-bold uppercase tracking-[0.3em] opacity-20 mb-4 hidden lg:block">{language === 'ar' ? 'القائمة الرئيسية' : 'Main Menu'}</p>
                 <button
                   type="button"
                   onClick={() => {
@@ -2746,7 +2793,7 @@ function AppContent() {
                 </button>
 
                 <div className="pt-10 space-y-2">
-                  <p className="px-4 text-[10px] font-bold uppercase tracking-[0.3em] opacity-20 mb-4 hidden lg:block">{language === 'ar' ? 'الذكاء الاصطناعي' : 'Intelligence'}</p>
+                  <p className="px-4 type-caption font-bold uppercase tracking-[0.3em] opacity-20 mb-4 hidden lg:block">{language === 'ar' ? 'الذكاء الاصطناعي' : 'Intelligence'}</p>
                   <button
                     onClick={() => setMajlisModeEnabled(!majlisModeEnabled)}
                     className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all ${majlisModeEnabled ? 'text-app-accent bg-app-accent/5' : 'opacity-40 hover:opacity-100'}`}
@@ -2756,7 +2803,7 @@ function AppContent() {
                   </button>
                   <button
                     onClick={() => setVision2030Enabled(!vision2030Enabled)}
-                    className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all ${vision2030Enabled ? 'text-emerald-500 bg-emerald-500/5' : 'opacity-40 hover:opacity-100'}`}
+                    className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all ${vision2030Enabled ? 'u-text-success u-bg-success-soft' : 'opacity-40 hover:opacity-100'}`}
                   >
                     <ShieldCheck size={20} className="shrink-0" />
                     <span className="md:hidden lg:block text-xs font-bold uppercase tracking-widest text-left rtl:text-right">{language === 'ar' ? 'رؤية 2030' : 'Vision 2030'}</span>
@@ -2793,13 +2840,13 @@ function AppContent() {
                     aria-label={language === 'ar' ? 'فتح مساحة العمل وإعدادات Gmail' : 'Open workspace and Gmail settings'}
                     className="w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl bg-app-accent/5 text-app-accent hover:bg-app-accent/10 transition-all border border-app-accent/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent"
                   >
-                    <div className="w-6 h-6 rounded-full bg-app-accent text-app-bg flex items-center justify-center text-[10px] font-bold shrink-0">
+                    <div className="w-6 h-6 rounded-full bg-app-accent text-app-bg flex items-center justify-center type-caption font-bold shrink-0">
                       {gmailName ? gmailName.split(' ').map((n: string) => n[0]).join('').toUpperCase().slice(0, 2) : gmailEmail ? gmailEmail[0].toUpperCase() : '?'}
                     </div>
                     <div className="flex flex-col min-w-0">
-                      <span className="md:hidden lg:block text-[10px] font-bold uppercase tracking-widest text-left rtl:text-right truncate">{gmailName || gmailEmail || (language === 'ar' ? 'غير متصل' : 'Not Connected')}</span>
+                      <span className="md:hidden lg:block type-caption font-bold uppercase tracking-widest text-left rtl:text-right truncate">{gmailName || gmailEmail || (language === 'ar' ? 'غير متصل' : 'Not Connected')}</span>
                       {gmailConnected && (
-                        <span className="md:hidden lg:block text-[8px] font-bold uppercase tracking-widest text-emerald-500 text-left rtl:text-right">{language === 'ar' ? 'Gmail نشط' : 'Gmail Active'}</span>
+                        <span className="md:hidden lg:block type-caption font-bold uppercase tracking-widest u-text-success text-left rtl:text-right">{language === 'ar' ? 'Gmail نشط' : 'Gmail Active'}</span>
                       )}
                     </div>
                   </button>
@@ -2823,6 +2870,8 @@ function AppContent() {
           <div className="flex items-center gap-3 md:gap-10">
             <button 
               onClick={() => setShowSidebar(true)}
+              aria-label="Open navigation"
+              aria-expanded={showSidebar}
               className="md:hidden w-10 h-10 glass rounded-full flex items-center justify-center"
             >
               <Menu size={20} />
@@ -2839,21 +2888,21 @@ function AppContent() {
           
           <div className="flex gap-2 md:gap-3 items-center">
             {majlisModeEnabled && (
-              <div className="hidden md:flex items-center gap-2 px-3 py-1.5 glass rounded-full border border-emerald-500/20">
-                <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                <span className="text-[8px] font-bold uppercase tracking-widest text-emerald-500">{language === 'ar' ? 'وضع المجلس نشط' : 'Majlis Mode Active'}</span>
+              <div className="hidden md:flex items-center gap-2 px-3 py-1.5 glass rounded-full border u-border-success-soft">
+                <div className="w-1.5 h-1.5 rounded-full u-bg-success animate-pulse" />
+                <span className="type-caption font-bold uppercase tracking-widest u-text-success">{language === 'ar' ? 'وضع المجلس نشط' : 'Majlis Mode Active'}</span>
               </div>
             )}
             {vision2030Enabled && (
-              <div className="hidden md:flex items-center gap-2 px-3 py-1.5 glass rounded-full border border-blue-500/20">
-                <div className="w-1.5 h-1.5 rounded-full bg-blue-500" />
-                <span className="text-[8px] font-bold uppercase tracking-widest text-blue-500">{language === 'ar' ? 'محرك رؤية 2030 نشط' : 'V2030 Engine Live'}</span>
+              <div className="hidden md:flex items-center gap-2 px-3 py-1.5 glass rounded-full border u-border-info-soft">
+                <div className="w-1.5 h-1.5 rounded-full u-bg-info" />
+                <span className="type-caption font-bold uppercase tracking-widest u-text-info">{language === 'ar' ? 'محرك رؤية 2030 نشط' : 'V2030 Engine Live'}</span>
               </div>
             )}
             {leads.length > 0 && currentView === 'harvest' && !showConfig && (
               <button
                 onClick={() => setShowConfig(true)}
-                className="px-4 py-2 glass rounded-full text-[10px] font-bold uppercase tracking-widest flex items-center gap-2 hover:bg-app-accent hover:text-app-bg transition-all"
+                className="px-4 py-2 glass rounded-full type-caption font-bold uppercase tracking-widest flex items-center gap-2 hover:bg-app-accent hover:text-app-bg transition-all"
               >
                 <Filter size={12} />
                 {t.refine}
@@ -2862,7 +2911,7 @@ function AppContent() {
             {/* Language Toggle Button */}
             <button
               onClick={() => { const next = language === 'en' ? 'ar' : 'en'; i18n.setLocale(next); setLanguage(next); }}
-              className="lang-toggle-btn flex items-center gap-1.5 px-3 py-1.5 glass rounded-full border border-app-border text-[10px] font-bold uppercase tracking-widest hover:bg-app-accent hover:text-app-bg transition-all shrink-0"
+              className="lang-toggle-btn flex items-center gap-1.5 px-3 py-1.5 glass rounded-full border border-app-border type-caption font-bold uppercase tracking-widest hover:bg-app-accent hover:text-app-bg transition-all shrink-0"
               title={language === 'en' ? 'Switch to Arabic' : 'التبديل إلى الإنجليزية'}
               aria-label={language === 'en' ? 'Switch to Arabic' : 'Switch to English'}
             >
@@ -2880,7 +2929,12 @@ function AppContent() {
                 goal={{ id: 'default', name: 'Lead generation', target_industry: targetIndustry, geography, cadence: 'daily', daily_cap: limit, status: 'active' }}
                 todayReport={autopilotReport}
                 decisions={autopilotDecisions}
-                jinStatus={{ connected: Boolean(authToken), provider: '', model: '', status: Boolean(authToken) ? 'connected' : 'disconnected' }}
+                jinStatus={{
+                  connected: Boolean(jinStatusLive?.model),
+                  provider: jinStatusLive?.provider || '',
+                  model: jinStatusLive?.model || '',
+                  status: jinStatusLive?.model ? (jinStatusLive.serving ? 'connected' : 'degraded') : 'unavailable'
+                }}
                 onResolveDecision={(id, choice) => {
                   fetch('/api/autopilot/decisions/resolve', {
                     method: 'POST',
@@ -2929,7 +2983,7 @@ function AppContent() {
                   >
                     <div className="space-y-4 text-center md:text-left rtl:md:text-right">
                       <h2 className="text-3xl md:text-6xl font-light tracking-tight">{t.configure}</h2>
-                      <p className="text-[10px] md:text-xs uppercase tracking-[0.4em] opacity-40">{t.icp}</p>
+                      <p className="type-caption md:text-xs uppercase tracking-[0.4em] opacity-40">{t.icp}</p>
                     </div>
 
                     <form onSubmit={handleGenerate} className="grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-8">
@@ -2937,8 +2991,10 @@ function AppContent() {
                         <h3 className="text-xl font-light border-b border-app-border/30 pb-2">1. Your Company Profile</h3>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                           <div className="flex flex-col gap-3">
-                            <label className="text-[10px] font-bold uppercase tracking-widest opacity-40">Your Industry</label>
+                            <label className="type-caption font-bold uppercase tracking-widest opacity-40" htmlFor="profile-industry">Your Industry</label>
                             <select 
+                              id="profile-industry"
+                              aria-label="Your industry"
                               value={userIndustry}
                               onChange={(e) => setUserIndustry(e.target.value)}
                               className="w-full glass rounded-2xl p-5 text-sm focus:border-app-accent outline-none transition-all appearance-none"
@@ -2967,7 +3023,7 @@ function AppContent() {
                             </select>
                           </div>
                           <div className="flex flex-col gap-3">
-                            <label className="text-[10px] font-bold uppercase tracking-widest opacity-40">Your Core Services</label>
+                            <label className="type-caption font-bold uppercase tracking-widest opacity-40">Your Core Services</label>
                             <input 
                               type="text" 
                               value={userServices}
@@ -2977,7 +3033,7 @@ function AppContent() {
                             />
                           </div>
                           <div className="flex flex-col gap-3">
-                            <label className="text-[10px] font-bold uppercase tracking-widest opacity-40">Killer Case Study / Metric</label>
+                            <label className="type-caption font-bold uppercase tracking-widest opacity-40">Killer Case Study / Metric</label>
                             <input 
                               type="text" 
                               value={userCaseStudy}
@@ -2987,7 +3043,7 @@ function AppContent() {
                             />
                           </div>
                           <div className="flex flex-col gap-3">
-                            <label className="text-[10px] font-bold uppercase tracking-widest opacity-40">Top Competitors</label>
+                            <label className="type-caption font-bold uppercase tracking-widest opacity-40">Top Competitors</label>
                             <input 
                               type="text" 
                               value={userCompetitors}
@@ -3004,8 +3060,10 @@ function AppContent() {
                       </div>
 
                       <div className="flex flex-col gap-3">
-                        <label className="text-[10px] font-bold uppercase tracking-widest opacity-40">Target Industry</label>
+                        <label className="type-caption font-bold uppercase tracking-widest opacity-40" htmlFor="target-industry">Target Industry</label>
                         <select 
+                          id="target-industry"
+                          aria-label="Target industry"
                           value={targetIndustry}
                           onChange={(e) => setTargetIndustry(e.target.value)}
                           className="w-full glass rounded-2xl p-5 text-sm focus:border-app-accent outline-none transition-all appearance-none"
@@ -3036,41 +3094,46 @@ function AppContent() {
                       </div>
 
                       <div className="flex flex-col gap-3">
-                        <label className="text-[10px] font-bold uppercase tracking-widest opacity-40">{t.companySize}</label>
+                        <label className="type-caption font-bold uppercase tracking-widest opacity-40">{t.companySize}</label>
                         <input 
                           type="text" 
                           value={companySize}
                           onChange={(e) => setCompanySize(e.target.value)}
+                          aria-label="Company size range"
                           placeholder="e.g. 10-50, 50-200"
                           className="w-full glass rounded-2xl p-5 text-sm focus:border-app-accent outline-none transition-all"
                         />
                       </div>
 
                       <div className="flex flex-col gap-3">
-                        <label className="text-[10px] font-bold uppercase tracking-widest opacity-40">{t.geography}</label>
+                        <label className="type-caption font-bold uppercase tracking-widest opacity-40">{t.geography}</label>
                         <input 
                           type="text" 
                           value={geography}
                           onChange={(e) => setGeography(e.target.value)}
+                          aria-label="Target geography"
                           placeholder="e.g. Saudi Arabia, UAE, US"
                           className="w-full glass rounded-2xl p-5 text-sm focus:border-app-accent outline-none transition-all"
                         />
                       </div>
 
                       <div className="flex flex-col gap-3">
-                        <label className="text-[10px] font-bold uppercase tracking-widest opacity-40">{t.jobTitles}</label>
+                        <label className="type-caption font-bold uppercase tracking-widest opacity-40">{t.jobTitles}</label>
                         <input 
                           type="text" 
                           value={jobTitles}
                           onChange={(e) => setJobTitles(e.target.value)}
+                          aria-label="Target job titles"
                           placeholder="e.g. Founder, CEO, Managing Partner"
                           className="w-full glass rounded-2xl p-5 text-sm focus:border-app-accent outline-none transition-all"
                         />
                       </div>
 
                       <div className="md:col-span-2 flex flex-col gap-4 mt-4">
-                        <label className="text-[10px] font-bold uppercase tracking-widest opacity-40">Outreach Template (Optional)</label>
+                        <label className="type-caption font-bold uppercase tracking-widest opacity-40" htmlFor="outreach-template">Outreach Template (Optional)</label>
                         <select 
+                          id="outreach-template"
+                          aria-label="Outreach template"
                           value={selectedTemplateId || ''}
                           onChange={(e) => setSelectedTemplateId(e.target.value ? parseInt(e.target.value) : null)}
                           className="w-full glass rounded-2xl p-5 text-sm focus:border-app-accent outline-none transition-all appearance-none"
@@ -3083,7 +3146,7 @@ function AppContent() {
                       </div>
 
                       <div className="md:col-span-2 flex flex-col gap-4 mt-4">
-                        <label className="text-[10px] font-bold uppercase tracking-widest opacity-40">{t.model}</label>
+                        <label className="type-caption font-bold uppercase tracking-widest opacity-40">{t.model}</label>
                         <div className="grid grid-cols-3 gap-3">
                           {[
                             { id: 'gemini-flash-lite-latest', label: 'Rapid', desc: '~5s Harvest' },
@@ -3094,10 +3157,14 @@ function AppContent() {
                               key={m.id}
                               type="button"
                               onClick={() => setModel(m.id as any)}
-                              className={`p-4 text-left border rounded-2xl transition-all ${model === m.id ? 'bg-app-accent text-app-bg border-app-accent shadow-xl' : 'glass opacity-60 hover:opacity-100'}`}
+                              aria-pressed={model === m.id}
+                              aria-label={`${m.label} — ${m.desc}`}
+                              className={`p-4 text-left border rounded-2xl transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)] ${model === m.id
+                                ? 'bg-[var(--accent-default)] text-[var(--text-on-accent)] border-[var(--accent-default)] shadow-lg'
+                                : 'glass text-[var(--text-primary)] border-[var(--border-default)] hover:border-[var(--accent-default)]'}`}
                             >
                               <p className="text-xs font-bold uppercase tracking-widest">{m.label}</p>
-                              <p className="text-[8px] opacity-60 mt-1">{m.desc}</p>
+                              <p className="type-caption opacity-60 mt-1">{m.desc}</p>
                             </button>
                           ))}
                         </div>
@@ -3119,7 +3186,7 @@ function AppContent() {
                           <button 
                             type="button"
                             onClick={() => setShowConfig(false)}
-                            className="w-full mt-4 py-4 text-[10px] font-bold uppercase tracking-widest opacity-40 hover:opacity-100 transition-opacity"
+                            className="w-full mt-4 py-4 type-caption font-bold uppercase tracking-widest opacity-40 hover:opacity-100 transition-opacity"
                           >
                             {t.return}
                           </button>
@@ -3152,7 +3219,7 @@ function AppContent() {
                           >
                             <UploadCloud size={28} className={`transition-colors ${csvDragging ? 'text-app-accent' : 'opacity-30'}`} />
                             <p className="text-sm opacity-60">Drag & drop a .csv or .xlsx file here</p>
-                            <span className="text-[10px] font-bold uppercase tracking-widest opacity-30">or click to browse</span>
+                            <span className="type-caption font-bold uppercase tracking-widest opacity-30">or click to browse</span>
                             <input
                               ref={csvFileInputRef}
                               type="file"
@@ -3167,19 +3234,19 @@ function AppContent() {
                                 <FileCheck2 size={16} className="text-app-accent" />
                                 <div>
                                   <p className="text-sm font-medium">{csvFile.name}</p>
-                                  <p className="text-[10px] opacity-40">{(csvFile.size / 1024).toFixed(1)} KB</p>
+                                  <p className="type-caption opacity-40">{(csvFile.size / 1024).toFixed(1)} KB</p>
                                 </div>
                               </div>
                               <div className="flex items-center gap-3">
                                 <button
                                   onClick={handleCsvReset}
-                                  className="text-[10px] opacity-40 hover:opacity-100 transition-opacity uppercase tracking-widest"
+                                  className="type-caption opacity-40 hover:opacity-100 transition-opacity uppercase tracking-widest"
                                 >
                                   Clear
                                 </button>
                                 <button
                                   onClick={handleCsvUpload}
-                                  className="px-5 py-2 bg-app-accent text-app-bg rounded-2xl text-[11px] font-bold uppercase tracking-widest hover:opacity-90 transition-opacity flex items-center gap-2"
+                                  className="px-5 py-2 bg-app-accent text-app-bg rounded-2xl type-caption font-bold uppercase tracking-widest hover:opacity-90 transition-opacity flex items-center gap-2"
                                 >
                                   <UploadCloud size={13} />
                                   Upload
@@ -3188,7 +3255,7 @@ function AppContent() {
                             </div>
                           )}
                           {csvError && (
-                            <p className="text-[11px] text-red-500 font-medium px-2">{csvError}</p>
+                            <p className="type-caption u-text-danger font-medium px-2">{csvError}</p>
                           )}
                         </div>
                       )}
@@ -3209,14 +3276,14 @@ function AppContent() {
                             <div className="glass rounded-2xl px-5 py-3 flex items-center gap-3">
                               <Database size={14} className="text-app-accent" />
                               <div>
-                                <p className="text-[10px] opacity-40 uppercase tracking-widest">Total Rows</p>
+                                <p className="type-caption opacity-40 uppercase tracking-widest">Total Rows</p>
                                 <p className="text-lg font-light">{csvParsed.total}</p>
                               </div>
                             </div>
                             <div className="glass rounded-2xl px-5 py-3 flex items-center gap-3">
                               <FileCheck2 size={14} className="text-app-accent" />
                               <div>
-                                <p className="text-[10px] opacity-40 uppercase tracking-widest">Columns Detected</p>
+                                <p className="type-caption opacity-40 uppercase tracking-widest">Columns Detected</p>
                                 <p className="text-lg font-light">{Object.keys(csvColumns.detected).length}</p>
                               </div>
                             </div>
@@ -3225,7 +3292,7 @@ function AppContent() {
                           {/* Column mapping */}
                           {Object.keys(csvColumns.detected).length > 0 && (
                             <div className="glass rounded-2xl p-5 space-y-3">
-                              <p className="text-[10px] font-bold uppercase tracking-widest opacity-40">Auto-Detected Column Mapping</p>
+                              <p className="type-caption font-bold uppercase tracking-widest opacity-40">Auto-Detected Column Mapping</p>
                               <div className="grid grid-cols-2 gap-2">
                                 {Object.entries(csvColumns.detected).map(([field, col]) => (
                                   <div key={field} className="flex items-center gap-2 text-xs">
@@ -3241,13 +3308,13 @@ function AppContent() {
                           {/* Preview table */}
                           {csvParsed.sample.length > 0 && (
                             <div className="glass rounded-2xl overflow-hidden">
-                              <p className="text-[10px] font-bold uppercase tracking-widest opacity-40 px-5 pt-4 pb-2">Preview (first {csvParsed.sample.length} rows)</p>
+                              <p className="type-caption font-bold uppercase tracking-widest opacity-40 px-5 pt-4 pb-2">Preview (first {csvParsed.sample.length} rows)</p>
                               <div className="overflow-x-auto custom-scrollbar">
                                 <table className="w-full text-xs">
                                   <thead>
                                     <tr className="border-b border-app-border/10">
                                       {Object.keys(csvParsed.sample[0]).slice(0, 6).map((col) => (
-                                        <th key={col} className="px-4 py-2 text-left text-[9px] font-bold uppercase tracking-widest opacity-30 whitespace-nowrap">{col}</th>
+                                        <th key={col} className="px-4 py-2 text-left type-caption font-bold uppercase tracking-widest opacity-30 whitespace-nowrap">{col}</th>
                                       ))}
                                     </tr>
                                   </thead>
@@ -3276,19 +3343,19 @@ function AppContent() {
                               </div>
                               <div>
                                 <p className="text-sm font-medium">Enrich missing emails</p>
-                                <p className="text-[10px] opacity-40">AI will attempt to find missing contact info</p>
+                                <p className="type-caption opacity-40">AI will attempt to find missing contact info</p>
                               </div>
                             </label>
                             <div className="flex items-center gap-3 shrink-0">
                               <button
                                 onClick={handleCsvReset}
-                                className="px-4 py-2.5 glass rounded-2xl text-[11px] font-bold uppercase tracking-widest opacity-40 hover:opacity-100 transition-opacity"
+                                className="px-4 py-2.5 glass rounded-2xl type-caption font-bold uppercase tracking-widest opacity-40 hover:opacity-100 transition-opacity"
                               >
                                 Cancel
                               </button>
                               <button
                                 onClick={handleCsvConfirm}
-                                className="px-6 py-2.5 bg-app-accent text-app-bg rounded-2xl text-[11px] font-bold uppercase tracking-widest hover:opacity-90 transition-opacity flex items-center gap-2"
+                                className="px-6 py-2.5 bg-app-accent text-app-bg rounded-2xl type-caption font-bold uppercase tracking-widest hover:opacity-90 transition-opacity flex items-center gap-2"
                               >
                                 <Zap size={13} />
                                 Import {csvParsed.total} Leads
@@ -3296,7 +3363,7 @@ function AppContent() {
                             </div>
                           </div>
                           {csvError && (
-                            <p className="text-[11px] text-red-500 font-medium px-2">{csvError}</p>
+                            <p className="type-caption u-text-danger font-medium px-2">{csvError}</p>
                           )}
                         </div>
                       )}
@@ -3313,26 +3380,26 @@ function AppContent() {
                       {csvStep === 'done' && csvResult && (
                         <div className="glass rounded-2xl p-6 space-y-5">
                           <div className="flex items-center gap-3">
-                            <CheckCircle2 size={20} className="text-emerald-500" />
+                            <CheckCircle2 size={20} className="u-text-success" />
                             <p className="text-base font-medium">Import Complete</p>
                           </div>
                           <div className="grid grid-cols-3 gap-4">
                             <div className="text-center space-y-1">
-                              <p className="text-3xl font-light text-emerald-500">{csvResult.imported}</p>
-                              <p className="text-[9px] uppercase tracking-widest opacity-40">Imported</p>
+                              <p className="text-3xl font-light u-text-success">{csvResult.imported}</p>
+                              <p className="type-caption uppercase tracking-widest opacity-40">Imported</p>
                             </div>
                             <div className="text-center space-y-1">
                               <p className="text-3xl font-light text-app-accent">{csvResult.enriched}</p>
-                              <p className="text-[9px] uppercase tracking-widest opacity-40">Enriched</p>
+                              <p className="type-caption uppercase tracking-widest opacity-40">Enriched</p>
                             </div>
                             <div className="text-center space-y-1">
                               <p className="text-3xl font-light opacity-40">{csvResult.failed}</p>
-                              <p className="text-[9px] uppercase tracking-widest opacity-40">Failed</p>
+                              <p className="type-caption uppercase tracking-widest opacity-40">Failed</p>
                             </div>
                           </div>
                           <button
                             onClick={handleCsvReset}
-                            className="w-full py-3 glass rounded-2xl text-[11px] font-bold uppercase tracking-widest opacity-60 hover:opacity-100 transition-opacity"
+                            className="w-full py-3 glass rounded-2xl type-caption font-bold uppercase tracking-widest opacity-60 hover:opacity-100 transition-opacity"
                           >
                             Done
                           </button>
@@ -3345,14 +3412,14 @@ function AppContent() {
                 <div className="flex-1 flex flex-col">
                   {/* Results Area Header */}
                   <div className="grid grid-cols-[50px_1fr_70px] md:grid-cols-[100px_1fr_1fr_120px] border-b border-app-border glass items-center shrink-0 sticky top-0 z-10">
-                    <div className="p-3 md:p-6 text-[10px] font-bold uppercase tracking-widest opacity-40 text-center">Score</div>
-                    <div className="p-3 md:p-6 text-[10px] font-bold uppercase tracking-widest opacity-40">Lead</div>
-                    <div className="hidden md:block p-6 text-[10px] font-bold uppercase tracking-widest opacity-40">Company</div>
+                    <div className="p-3 md:p-6 type-caption font-bold uppercase tracking-widest opacity-40 text-center">Score</div>
+                    <div className="p-3 md:p-6 type-caption font-bold uppercase tracking-widest opacity-40">Lead</div>
+                    <div className="hidden md:block p-6 type-caption font-bold uppercase tracking-widest opacity-40">Company</div>
                     <div className="p-3 md:p-6 flex items-center justify-center gap-2 md:gap-4">
                       {searchDuration && leads.length > 0 && (
                         <div className="flex items-center gap-1 md:gap-1.5 px-2 md:px-3 py-1 glass rounded-full opacity-60">
                           <Clock size={10} className="text-app-accent" />
-                          <span className="text-[8px] md:text-[9px] font-mono uppercase tracking-tighter">
+                          <span className="type-caption type-caption font-mono uppercase tracking-tighter">
                             {searchDuration.toFixed(1)}s
                           </span>
                         </div>
@@ -3360,7 +3427,7 @@ function AppContent() {
                       {leads.length > 0 && (
                         <button 
                           onClick={handleMarkAllContacted}
-                          className="text-[9px] font-bold uppercase tracking-widest opacity-40 hover:opacity-100 transition-opacity flex items-center gap-2"
+                          className="type-caption font-bold uppercase tracking-widest opacity-40 hover:opacity-100 transition-opacity flex items-center gap-2"
                         >
                           <CheckCircle2 size={12} />
                           <span className="hidden sm:inline">Mark All</span>
@@ -3385,8 +3452,8 @@ function AppContent() {
                       </div>
                     ) : errorMessage ? (
                       <div className="flex flex-col items-center justify-center p-12 md:p-24 text-center">
-                        <div className="p-6 glass rounded-3xl border-red-500/30 bg-red-500/5 max-w-md">
-                          <p className="text-red-500 font-bold uppercase tracking-widest text-xs mb-2">Error</p>
+                        <div className="p-6 glass rounded-3xl u-border-danger-soft u-bg-danger-soft max-w-md">
+                          <p className="u-text-danger font-bold uppercase tracking-widest text-xs mb-2">Error</p>
                           <p className="text-sm opacity-80">{errorMessage}</p>
                           <button 
                             onClick={() => setShowConfig(true)}
@@ -3430,13 +3497,13 @@ function AppContent() {
                                   <div className="flex items-center gap-3">
                                     <span className="text-xl font-medium truncate tracking-tight">{lead.name}</span>
                                     {lead.vision_2030_alignment && lead.vision_2030_alignment.score > 70 && (
-                                      <span className="px-2 py-0.5 bg-emerald-500/10 text-emerald-500 text-[8px] font-bold uppercase tracking-widest rounded border border-emerald-500/20 shrink-0">
+                                      <span className="px-2 py-0.5 u-bg-success-soft u-text-success type-caption font-bold uppercase tracking-widest rounded border u-border-success-soft shrink-0">
                                         Vision 2030
                                       </span>
                                     )}
                                     {contactedLeads.has(lead.lead_id) && <CheckCircle2 size={16} className="text-app-accent shrink-0" />}
                                   </div>
-                                  <span className="text-[10px] opacity-50 uppercase tracking-[0.3em] truncate mt-1">{lead.title}</span>
+                                  <span className="type-caption opacity-50 uppercase tracking-[0.3em] truncate mt-1">{lead.title}</span>
                                 </div>
                                 <div className="p-8 flex flex-col justify-center">
                                   <span className="text-base font-light opacity-80">{lead.company}</span>
@@ -3448,7 +3515,7 @@ function AppContent() {
                                   </div>
                                 </div>
                                 <div className="p-8 flex items-center justify-center gap-4">
-                                  <span className={`text-[10px] font-bold px-5 py-1.5 rounded-full border tracking-widest uppercase ${status.color}`}>
+                                  <span className={`type-caption font-bold px-5 py-1.5 rounded-full border tracking-widest uppercase ${status.color}`}>
                                     {status.label}
                                   </span>
                                   <button
@@ -3484,7 +3551,7 @@ function AppContent() {
                 <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                   <div>
                     <h2 className="text-xl md:text-3xl font-light tracking-tight">{t.pipelineTitle}</h2>
-                    <p className="text-[10px] font-mono uppercase tracking-widest opacity-40">{t.pipelineSub}</p>
+                    <p className="type-caption font-mono uppercase tracking-widest opacity-40">{t.pipelineSub}</p>
                   </div>
                   <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
                     <div className="relative flex-1 md:w-64">
@@ -3502,7 +3569,7 @@ function AppContent() {
                         <button
                           key={f}
                           onClick={() => setPipelineFilter(f)}
-                          className={`px-4 py-2 rounded-full text-[9px] font-bold uppercase tracking-widest transition-all ${pipelineFilter === f ? 'bg-app-accent text-app-bg shadow-lg' : 'opacity-40 hover:opacity-100'}`}
+                          className={`px-4 py-2 rounded-full type-caption font-bold uppercase tracking-widest transition-all ${pipelineFilter === f ? 'bg-app-accent text-app-bg shadow-lg' : 'opacity-40 hover:opacity-100'}`}
                         >
                           {language === 'ar'
                             ? f === 'all' ? 'الكل' : f === 'hot' ? 'ساخن' : f === 'warm' ? 'دافئ' : 'بارد'
@@ -3512,6 +3579,8 @@ function AppContent() {
                     </div>
                     <button 
                       onClick={fetchCRMLeads}
+                      aria-label="Refresh pipeline data"
+                      title="Refresh pipeline data"
                       className="w-10 h-10 md:w-12 md:h-12 glass rounded-full flex items-center justify-center hover:rotate-180 transition-transform duration-500 shrink-0"
                     >
                       <History size={18} />
@@ -3519,10 +3588,10 @@ function AppContent() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-8 overflow-x-auto no-scrollbar pb-2">
+                <div tabIndex={0} role="region" aria-label="Pipeline summary" className="flex items-center gap-8 overflow-x-auto no-scrollbar pb-2">
                   {[
-                    { label: 'Total Value', value: `SAR ${crmLeads.reduce((acc, l) => acc + (l.value || 0), 0).toLocaleString()}`, icon: DollarSign },
-                    { label: 'Avg. Score', value: `${Math.round(crmLeads.reduce((acc, l) => acc + (l.lead_score || 0), 0) / (crmLeads.length || 1))}%`, icon: TrendingUp },
+                    { label: 'Total Value', value: formatSAR(crmLeads.reduce((acc, l) => acc + (l.value || 0), 0), language), icon: Banknote },
+                    { label: `Avg. Score${crmLeads.length ? ` (n=${crmLeads.length})` : ''}`, value: crmLeads.length ? `${Math.round(crmLeads.reduce((acc, l) => acc + (l.lead_score || 0), 0) / crmLeads.length)}%` : '—', icon: TrendingUp },
                     { label: 'Active Leads', value: crmLeads.length, icon: Users }
                   ].map((stat, i) => (
                     <div key={i} className="flex items-center gap-3 shrink-0">
@@ -3530,7 +3599,7 @@ function AppContent() {
                         <stat.icon size={14} />
                       </div>
                       <div>
-                        <p className="text-[8px] font-bold uppercase tracking-widest opacity-40">{stat.label}</p>
+                        <p className="type-caption font-bold uppercase tracking-widest opacity-40">{stat.label}</p>
                         <p className="text-sm font-medium">{stat.value}</p>
                       </div>
                     </div>
@@ -3538,7 +3607,7 @@ function AppContent() {
                 </div>
               </div>
               
-              <div className="flex-1 overflow-x-auto p-5 md:p-8 no-scrollbar bg-app-accent/[0.02]">
+              <div tabIndex={0} role="region" aria-label="Lead pipeline board, scrollable" className="flex-1 overflow-x-auto p-5 md:p-8 custom-scrollbar snap-x snap-mandatory scroll-smooth bg-app-accent/[0.02]">
                 <DndContext 
                   sensors={sensors}
                   collisionDetection={closestCenter}
@@ -3589,7 +3658,7 @@ function AppContent() {
                       const dragLead = crmLeads.find(l => l.lead_id === activeDragId);
                       if (!dragLead) return null;
                       const priority = dragLead.lead_score > 90 ? 'High' : dragLead.lead_score > 80 ? 'Medium' : 'Low';
-                      const priorityColor = priority === 'High' ? 'text-red-500 bg-red-500/10' : priority === 'Medium' ? 'text-orange-500 bg-orange-500/10' : 'text-blue-500 bg-blue-500/10';
+                      const priorityColor = priority === 'High' ? 'u-text-danger u-bg-danger-soft' : priority === 'Medium' ? 'u-text-warning u-bg-warning-soft' : 'u-text-info u-bg-info-soft';
                       return (
                         <div className="w-72 md:w-80 opacity-80 scale-105 rotate-2 pointer-events-none">
                           <div className="glass p-4 rounded-2xl space-y-3 text-xs border-l-2 rtl:border-l-0 rtl:border-r-2 border-app-accent/30">
@@ -3598,11 +3667,11 @@ function AppContent() {
                                 <p className="font-bold truncate text-sm tracking-tight">{dragLead.name}</p>
                                 <p className="opacity-60 truncate mt-0.5">{dragLead.company}</p>
                               </div>
-                              <span className="text-[10px] font-mono opacity-40 shrink-0 bg-app-accent/5 px-2 py-0.5 rounded-md">
+                              <span className="type-caption font-mono opacity-40 shrink-0 bg-app-accent/5 px-2 py-0.5 rounded-md">
                                 {dragLead.lead_score}%
                               </span>
                             </div>
-                            <span className={`inline-block px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-widest ${priorityColor}`}>
+                            <span className={`inline-block px-2 py-0.5 rounded-full type-caption font-bold uppercase tracking-widest ${priorityColor}`}>
                               {priority}
                             </span>
                           </div>
@@ -3620,7 +3689,12 @@ function AppContent() {
             <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
               <div>
                 <h2 className="text-xl md:text-2xl font-light">{t.analyticsTitle}</h2>
-                <p className="text-[10px] font-mono uppercase tracking-widest opacity-40">{t.analyticsSub}</p>
+                <p className="type-caption font-mono uppercase tracking-widest opacity-40">{t.analyticsSub}</p>
+                <p className="mt-1 text-xs opacity-70" data-testid="analytics-range">
+                  {analyticsDateRange === 'all'
+                    ? 'Range: all time'
+                    : `Range: last ${analyticsDateRange} days`}
+                </p>
               </div>
               <div className="flex items-center gap-3">
                 <div className="flex glass rounded-full p-1">
@@ -3628,7 +3702,7 @@ function AppContent() {
                     <button
                       key={r}
                       onClick={() => { setAnalyticsDateRange(r); fetchAnalytics(r); }}
-                      className={`px-3 py-1.5 rounded-full text-[10px] font-bold uppercase tracking-widest transition-all ${analyticsDateRange === r ? 'bg-app-accent text-app-bg' : 'opacity-40 hover:opacity-100'}`}
+                      className={`px-3 py-1.5 rounded-full type-caption font-bold uppercase tracking-widest transition-all ${analyticsDateRange === r ? 'bg-app-accent text-app-bg' : 'opacity-40 hover:opacity-100'}`}
                     >
                       {r === 'all' ? 'All' : `${r}d`}
                     </button>
@@ -3636,6 +3710,8 @@ function AppContent() {
                 </div>
                 <button
                   onClick={() => fetchAnalytics(analyticsDateRange)}
+                  aria-label={`Refresh statistics for ${analyticsDateRange === 'all' ? 'all time' : `the last ${analyticsDateRange} days`}`}
+                  title="Refresh statistics"
                   className="w-10 h-10 md:w-12 md:h-12 glass rounded-full flex items-center justify-center hover:rotate-180 transition-transform duration-500"
                 >
                   <History size={18} />
@@ -3660,7 +3736,7 @@ function AppContent() {
                 >
                   <div className="flex items-center gap-2 opacity-40">
                     <stat.icon size={10} />
-                    <p className="text-[8px] md:text-[9px] font-bold uppercase tracking-widest truncate">{stat.label}</p>
+                    <p className="type-caption type-caption font-bold uppercase tracking-widest truncate">{stat.label}</p>
                   </div>
                   <p className="text-lg md:text-2xl font-light truncate">{stat.value}</p>
                 </motion.div>
@@ -3670,14 +3746,14 @@ function AppContent() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
               {/* Funnel Chart */}
               <div className="glass p-8 rounded-[40px] space-y-6 border border-app-border">
-                <h3 className="text-[10px] font-bold uppercase tracking-widest opacity-40">{t.funnel}</h3>
+                <h3 className="type-caption font-bold uppercase tracking-widest opacity-40">{t.funnel}</h3>
                 {analyticsData.funnel && analyticsData.funnel.some((d: any) => d.value > 0) ? (
                   <div className="h-64 min-w-0">
                     <ResponsiveContainer width="100%" height="100%" minWidth={0} debounce={1}>
                       <BarChart data={analyticsData.funnel} layout="vertical">
-                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,0,0,0.05)" horizontal={false} />
+                        <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" horizontal={false} />
                         <XAxis type="number" hide />
-                        <YAxis dataKey="name" type="category" stroke="rgba(0,0,0,0.4)" fontSize={10} width={80} orientation={language === 'ar' ? 'right' : 'left'} />
+                        <YAxis dataKey="name" type="category" stroke="var(--text-tertiary)" fontSize={10} width={80} orientation={language === 'ar' ? 'right' : 'left'} />
                         <Tooltip 
                           contentStyle={{ backgroundColor: 'var(--app-bg)', border: '1px solid var(--app-border)', borderRadius: '12px' }}
                           itemStyle={{ color: 'var(--app-text)', fontSize: '10px' }}
@@ -3693,14 +3769,14 @@ function AppContent() {
                 ) : (
                   <div className="h-64 flex flex-col items-center justify-center text-center opacity-20 gap-2">
                     <TrendingUp size={32} />
-                    <p className="text-[10px] uppercase tracking-widest font-bold">No Pipeline Activity</p>
+                    <p className="type-caption uppercase tracking-widest font-bold">No Pipeline Activity</p>
                   </div>
                 )}
               </div>
 
               {/* Email Activity Chart */}
               <div className="glass p-8 rounded-[40px] space-y-6 border border-app-border">
-                <h3 className="text-[10px] font-bold uppercase tracking-widest opacity-40">{t.outreachVol}</h3>
+                <h3 className="type-caption font-bold uppercase tracking-widest opacity-40">{t.outreachVol}</h3>
                 {analyticsData.emailStats && analyticsData.emailStats.length > 0 ? (
                   <div className="h-64 min-w-0">
                     <ResponsiveContainer width="100%" height="100%" minWidth={0} debounce={1}>
@@ -3711,9 +3787,9 @@ function AppContent() {
                             <stop offset="95%" stopColor="var(--app-accent)" stopOpacity={0}/>
                           </linearGradient>
                         </defs>
-                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,0,0,0.05)" vertical={false} />
-                        <XAxis dataKey="date" stroke="rgba(0,0,0,0.4)" fontSize={8} />
-                        <YAxis stroke="rgba(0,0,0,0.4)" fontSize={8} orientation={language === 'ar' ? 'right' : 'left'} />
+                        <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" vertical={false} />
+                        <XAxis dataKey="date" stroke="var(--text-tertiary)" fontSize={11} />
+                        <YAxis stroke="var(--text-tertiary)" fontSize={11} orientation={language === 'ar' ? 'right' : 'left'} />
                         <Tooltip 
                           contentStyle={{ backgroundColor: 'var(--app-bg)', border: '1px solid var(--app-border)', borderRadius: '12px' }}
                           itemStyle={{ color: 'var(--app-text)', fontSize: '10px' }}
@@ -3725,7 +3801,7 @@ function AppContent() {
                 ) : (
                   <div className="h-64 flex flex-col items-center justify-center text-center opacity-20 gap-2">
                     <Send size={32} />
-                    <p className="text-[10px] uppercase tracking-widest font-bold">No Outreach Data</p>
+                    <p className="type-caption uppercase tracking-widest font-bold">No Outreach Data</p>
                   </div>
                 )}
               </div>
@@ -3733,7 +3809,7 @@ function AppContent() {
               {/* Vision 2030 Alignment Chart */}
               {analyticsData.visionStats && analyticsData.visionStats.length > 0 ? (
                 <div className="glass p-8 rounded-[40px] space-y-6 border border-app-border">
-                  <h3 className="text-[10px] font-bold uppercase tracking-widest opacity-40">Vision 2030 Alignment (by Program)</h3>
+                  <h3 className="type-caption font-bold uppercase tracking-widest opacity-40">Vision 2030 Alignment (by Program)</h3>
                   <div className="h-64 min-w-0">
                     <ResponsiveContainer width="100%" height="100%" minWidth={0} debounce={1}>
                       <PieChart>
@@ -3747,7 +3823,7 @@ function AppContent() {
                           dataKey="value"
                         >
                           {analyticsData.visionStats.map((_entry: any, index: number) => (
-                            <Cell key={`cell-${index}`} fill={['#10b981', '#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6'][index % 5]} />
+                            <Cell key={`cell-${index}`} fill={['var(--chart-3)', 'var(--chart-1)', 'var(--chart-2)', 'var(--chart-4)', 'var(--chart-5)'][index % 5]} />
                           ))}
                         </Pie>
                         <Tooltip 
@@ -3760,8 +3836,8 @@ function AppContent() {
                   <div className="flex flex-wrap gap-4 justify-center">
                     {analyticsData.visionStats.map((stat: any, i: number) => (
                       <div key={i} className="flex items-center gap-2">
-                        <div className="w-2 h-2 rounded-full" style={{ backgroundColor: ['#10b981', '#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6'][i % 5] }} />
-                        <span className="text-[10px] opacity-60">{stat.name}: {stat.value}</span>
+                        <div className="w-2 h-2 rounded-full" style={{ backgroundColor: ['var(--chart-3)', 'var(--chart-1)', 'var(--chart-2)', 'var(--chart-4)', 'var(--chart-5)'][i % 5] }} />
+                        <span className="type-caption opacity-60">{stat.name}: {stat.value}</span>
                       </div>
                     ))}
                   </div>
@@ -3769,8 +3845,8 @@ function AppContent() {
               ) : (
                 <div className="glass p-8 rounded-[40px] space-y-6 border border-app-border flex flex-col items-center justify-center text-center opacity-30">
                   <Trophy size={32} className="mb-2" />
-                  <p className="text-[10px] uppercase tracking-widest font-bold">No Vision 2030 Data Yet</p>
-                  <p className="text-[9px]">Harvest leads with Vision 2030 enabled to see alignment stats.</p>
+                  <p className="type-caption uppercase tracking-widest font-bold">No Vision 2030 Data Yet</p>
+                  <p className="type-caption">Harvest leads with Vision 2030 enabled to see alignment stats.</p>
                 </div>
               )}
             </div>
@@ -3802,7 +3878,7 @@ function AppContent() {
               >
                 <div className="space-y-4">
                   <h2 className="text-3xl md:text-5xl font-light tracking-tight">{t.settingsTitle}</h2>
-                  <p className="text-[10px] md:text-xs uppercase tracking-[0.4em] opacity-40">System Configuration & Preferences</p>
+                  <p className="type-caption md:text-xs uppercase tracking-[0.4em] opacity-40">System Configuration & Preferences</p>
                 </div>
 
                 <div className="flex flex-col md:flex-row gap-8 md:gap-12">
@@ -3854,7 +3930,7 @@ function AppContent() {
                               { key: 'address', label: 'Address', placeholder: '123 Main St, City' },
                             ].map(({ key, label, placeholder }) => (
                               <div key={key} className="space-y-2">
-                                <p className="text-[10px] font-bold uppercase tracking-widest opacity-40">{label}</p>
+                                <p className="type-caption font-bold uppercase tracking-widest opacity-40">{label}</p>
                                 <input
                                   type="text"
                                   placeholder={placeholder}
@@ -3895,27 +3971,27 @@ function AppContent() {
                           </div>
                           <div className="glass p-8 rounded-[32px] space-y-6">
                             <div className="flex items-center justify-between">
-                              <p className="text-[10px] font-bold uppercase tracking-widest opacity-40">{t.ipStatus}</p>
-                              <span className="px-3 py-1 bg-emerald-500/10 text-emerald-500 text-[9px] font-bold uppercase tracking-widest rounded-full border border-emerald-500/20">
+                              <p className="type-caption font-bold uppercase tracking-widest opacity-40">{t.ipStatus}</p>
+                              <span className="px-3 py-1 u-bg-success-soft u-text-success type-caption font-bold uppercase tracking-widest rounded-full border u-border-success-soft">
                                 {t.patentPending}
                               </span>
                             </div>
                             <div className="space-y-4">
                               <button
                                 onClick={() => window.open('https://leadjin.euphoriaexperiences.com/terms', '_blank')}
-                                className="w-full flex items-center justify-between p-4 glass rounded-xl text-[10px] font-bold uppercase tracking-widest opacity-60 hover:opacity-100 transition-all"
+                                className="w-full flex items-center justify-between p-4 glass rounded-xl type-caption font-bold uppercase tracking-widest opacity-60 hover:opacity-100 transition-all"
                               >
                                 {t.tos} <ChevronRight size={14} />
                               </button>
                               <button
                                 onClick={() => window.open('https://leadjin.euphoriaexperiences.com/privacy', '_blank')}
-                                className="w-full flex items-center justify-between p-4 glass rounded-xl text-[10px] font-bold uppercase tracking-widest opacity-60 hover:opacity-100 transition-all"
+                                className="w-full flex items-center justify-between p-4 glass rounded-xl type-caption font-bold uppercase tracking-widest opacity-60 hover:opacity-100 transition-all"
                               >
                                 {t.privacyPolicy} <ChevronRight size={14} />
                               </button>
                               <button 
                                 onClick={() => setShowWhitepaper(true)}
-                                className="w-full flex items-center justify-between p-4 glass rounded-xl text-[10px] font-bold uppercase tracking-widest opacity-60 hover:opacity-100 transition-all"
+                                className="w-full flex items-center justify-between p-4 glass rounded-xl type-caption font-bold uppercase tracking-widest opacity-60 hover:opacity-100 transition-all"
                               >
                                 {t.whitepaper} <FileText size={14} />
                               </button>
@@ -3925,12 +4001,12 @@ function AppContent() {
 
                         <section className="space-y-6">
                           <div className="flex items-center gap-3">
-                            <Trash2 className="text-red-500" size={20} />
+                            <Trash2 className="u-text-danger" size={20} />
                             <h3 className="text-xl font-light">{t.privacy}</h3>
                           </div>
                           <button 
                             onClick={handleClearData}
-                            className="w-full flex items-center justify-center gap-3 p-6 rounded-2xl border border-red-500/20 text-red-500 text-xs font-bold uppercase tracking-widest hover:bg-red-500/10 transition-all"
+                            className="w-full flex items-center justify-center gap-3 p-6 rounded-2xl border u-border-danger-soft u-text-danger text-xs font-bold uppercase tracking-widest hover:u-bg-danger-soft transition-all"
                           >
                             <Trash2 size={18} />
                             {t.clearData}
@@ -3941,6 +4017,7 @@ function AppContent() {
 
                     {settingsTab === 'integrations' && (
                       <div className="space-y-10 animate-in fade-in slide-in-from-bottom-4 duration-500">
+                        <JinTelegramPanel authToken={authToken} isAr={language === 'ar'} />
                         <section className="space-y-6">
                           <div className="flex items-center gap-3">
                             <ShieldCheck className="text-app-accent" size={20} />
@@ -3951,17 +4028,17 @@ function AppContent() {
                               <div className="flex items-center justify-between">
                                 <div className="space-y-1">
                                   <p className="text-sm font-medium">{currentUser.email}</p>
-                                  <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest ${currentUser.subscription_plan === 'pro' || currentUser.subscription_plan === 'trial' ? 'bg-app-accent/10 text-app-accent border border-app-accent/20' : 'bg-white/5 text-white/40 border border-white/10'}`}>
+                                  <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full type-caption font-bold uppercase tracking-widest ${currentUser.subscription_plan === 'pro' || currentUser.subscription_plan === 'trial' ? 'bg-app-accent/10 text-app-accent border border-app-accent/20' : 'bg-white/5 text-white/40 border border-white/10'}`}>
                                     <span className={`w-1.5 h-1.5 rounded-full ${currentUser.subscription_plan === 'pro' || currentUser.subscription_plan === 'trial' ? 'bg-app-accent' : 'bg-white/30'}`} />
                                     {currentUser.subscription_plan === 'pro' ? 'Pro' : currentUser.subscription_plan === 'trial' ? 'Pro Trial' : currentUser.subscription_plan === 'basic' ? 'Basic' : 'Free'}
                                   </div>
                                 </div>
-                                <button onClick={handleLogout} className="text-[10px] font-bold uppercase tracking-widest text-red-400 hover:text-red-300 transition-colors">
+                                <button onClick={handleLogout} className="type-caption font-bold uppercase tracking-widest u-text-danger hover:u-text-danger-soft transition-colors">
                                   Sign Out
                                 </button>
                               </div>
                               <div className="space-y-2">
-                                <p className="text-[10px] font-bold uppercase tracking-widest opacity-40">Monthly Searches</p>
+                                <p className="type-caption font-bold uppercase tracking-widest opacity-40">Monthly Searches</p>
                                 <div className="flex items-center gap-3">
                                   <div className="flex-1 h-1.5 bg-white/10 rounded-full overflow-hidden">
                                     <div
@@ -4000,13 +4077,13 @@ function AppContent() {
                             
                             {gmailConnected ? (
                               <div className="space-y-6">
-                                <div className="p-4 bg-emerald-500/10 rounded-2xl border border-emerald-500/20 flex items-center justify-between">
+                                <div className="p-4 u-bg-success-soft rounded-2xl border u-border-success-soft flex items-center justify-between">
                                   <div className="flex items-center gap-3">
-                                    <CheckCircle2 className="text-emerald-500" size={18} />
+                                    <CheckCircle2 className="u-text-success" size={18} />
                                     <div className="space-y-0.5">
-                                      <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-500">{t.gmailConnected}</p>
+                                      <p className="type-caption font-bold uppercase tracking-widest u-text-success">{t.gmailConnected}</p>
                                       <p className="text-xs font-medium">{gmailName}</p>
-                                      <p className="text-[10px] opacity-40">{gmailEmail}</p>
+                                      <p className="type-caption opacity-40">{gmailEmail}</p>
                                     </div>
                                   </div>
                                   <div className="flex items-center gap-4">
@@ -4021,7 +4098,7 @@ function AppContent() {
                                           setNotification({ message: t.connectionInvalid, type: 'error' });
                                         }
                                       }}
-                                      className="text-[10px] font-bold uppercase tracking-widest text-app-accent hover:underline"
+                                      className="type-caption font-bold uppercase tracking-widest text-app-accent hover:underline"
                                     >
                                       {t.testConnection}
                                     </button>
@@ -4034,7 +4111,7 @@ function AppContent() {
                                         setGmailName('');
                                         setNotification({ message: 'Gmail Disconnected', type: 'info' });
                                       }}
-                                      className="text-[10px] font-bold uppercase tracking-widest opacity-40 hover:opacity-100 transition-all"
+                                      className="type-caption font-bold uppercase tracking-widest opacity-40 hover:opacity-100 transition-all"
                                     >
                                       {t.disconnect}
                                     </button>
@@ -4044,7 +4121,7 @@ function AppContent() {
                                 <div className="p-6 glass rounded-2xl border border-app-border flex items-center justify-between">
                                   <div className="space-y-1">
                                     <p className="text-xs font-bold uppercase tracking-widest">{t.autonomousMode}</p>
-                                    <p className="text-[10px] opacity-50 leading-tight max-w-[200px]">{t.autonomousSub}</p>
+                                    <p className="type-caption opacity-50 leading-tight max-w-[200px]">{t.autonomousSub}</p>
                                   </div>
                                   <button 
                                     onClick={() => setAutonomousMode(!autonomousMode)}
@@ -4060,7 +4137,7 @@ function AppContent() {
                                 <div className="space-y-4 pt-6 border-t border-app-border/10">
                                   <div className="flex items-center gap-2 opacity-60">
                                     <ShieldCheck size={14} className="text-app-accent" />
-                                    <h4 className="text-[10px] font-bold uppercase tracking-widest">{t.authGuideTitle}</h4>
+                                    <h4 className="type-caption font-bold uppercase tracking-widest">{t.authGuideTitle}</h4>
                                   </div>
                                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                                     {[
@@ -4069,10 +4146,10 @@ function AppContent() {
                                       { icon: Zap, text: t.authStep3 }
                                     ].map((step, i) => (
                                       <div key={i} className="glass p-4 rounded-2xl flex items-center gap-3 border border-app-border/5">
-                                        <div className="w-6 h-6 rounded-full bg-app-accent/10 text-app-accent flex items-center justify-center text-[10px] font-bold shrink-0">
+                                        <div className="w-6 h-6 rounded-full bg-app-accent/10 text-app-accent flex items-center justify-center type-caption font-bold shrink-0">
                                           {i + 1}
                                         </div>
-                                        <p className="text-[9px] font-medium leading-tight opacity-60">{step.text}</p>
+                                        <p className="type-caption font-medium leading-tight opacity-60">{step.text}</p>
                                       </div>
                                     ))}
                                   </div>
@@ -4093,7 +4170,7 @@ function AppContent() {
                                     setNotification({ message: 'Failed to reach server. Is it running?', type: 'error' });
                                   }
                                 }}
-                                className="w-full py-4 bg-app-accent text-app-bg rounded-2xl text-[10px] font-bold uppercase tracking-widest shadow-xl shadow-app-accent/20 flex items-center justify-center gap-2"
+                                className="w-full py-4 bg-app-accent text-app-bg rounded-2xl type-caption font-bold uppercase tracking-widest shadow-xl shadow-app-accent/20 flex items-center justify-center gap-2"
                               >
                                 <Play size={14} fill="currentColor" />
                                 {t.gmailConnect}
@@ -4107,9 +4184,9 @@ function AppContent() {
                           <section className="space-y-4">
                             <div className="flex items-center gap-2 opacity-60">
                               <Key size={14} className="text-app-accent" />
-                              <h3 className="text-[10px] font-bold uppercase tracking-widest">Gemini API Key</h3>
+                              <h3 className="type-caption font-bold uppercase tracking-widest">Gemini API Key</h3>
                             </div>
-                            <p className="text-[10px] opacity-40">Your personal Gemini API key for lead harvesting. Stored encrypted.</p>
+                            <p className="type-caption opacity-40">Your personal Gemini API key for lead harvesting. Stored encrypted.</p>
                             <div className="flex gap-3">
                               <input
                                 type="password"
@@ -4137,7 +4214,7 @@ function AppContent() {
                                     }
                                   } catch { setNotification({ message: 'Failed to save', type: 'error' }); }
                                 }}
-                                className="px-6 py-4 bg-app-accent text-app-bg rounded-2xl text-[10px] font-bold uppercase tracking-widest"
+                                className="px-6 py-4 bg-app-accent text-app-bg rounded-2xl type-caption font-bold uppercase tracking-widest"
                               >
                                 Save Key
                               </button>
@@ -4150,7 +4227,7 @@ function AppContent() {
                                   setNotification({ message: data.hasKey ? 'API key is set and active' : 'No API key saved', type: data.hasKey ? 'success' : 'info' });
                                 } catch { setNotification({ message: 'Could not check status', type: 'error' }); }
                               }}
-                              className="text-[10px] text-app-accent underline opacity-60 hover:opacity-100"
+                              className="type-caption text-app-accent underline opacity-60 hover:opacity-100"
                             >
                               Check key status
                             </button>
@@ -4174,8 +4251,8 @@ function AppContent() {
                               {enrichmentProviders.map((provider, i) => (
                                 <div key={i} className="glass p-5 rounded-[20px] flex items-center justify-between">
                                   <p className="text-sm font-medium">{provider.name}</p>
-                                  <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest ${provider.status === 'active' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-white/5 text-white/30 border border-white/10'}`}>
-                                    <span className={`w-1.5 h-1.5 rounded-full ${provider.status === 'active' ? 'bg-emerald-400' : 'bg-white/20'}`} />
+                                  <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full type-caption font-bold uppercase tracking-widest ${provider.status === 'active' ? 'u-bg-success-soft u-text-success border u-border-success-soft' : 'bg-white/5 text-white/30 border border-white/10'}`}>
+                                    <span className={`w-1.5 h-1.5 rounded-full ${provider.status === 'active' ? 'u-bg-success' : 'bg-white/20'}`} />
                                     {provider.status === 'active' ? 'Active' : 'Not Configured'}
                                   </span>
                                 </div>
@@ -4200,11 +4277,11 @@ function AppContent() {
                               </div>
                               {creditsBalance.transactions && creditsBalance.transactions.length > 0 && (
                                 <div className="space-y-2 pt-4 border-t border-app-border/10">
-                                  <p className="text-[10px] font-bold uppercase tracking-widest opacity-40">Recent Transactions</p>
+                                  <p className="type-caption font-bold uppercase tracking-widest opacity-40">Recent Transactions</p>
                                   {creditsBalance.transactions.slice(0, 5).map((tx, i) => (
                                     <div key={tx.id || i} className="flex items-center justify-between text-xs py-1.5">
                                       <span className="opacity-60">{tx.description}</span>
-                                      <span className={tx.amount >= 0 ? 'text-emerald-400' : 'text-red-400'}>
+                                      <span className={tx.amount >= 0 ? 'u-text-success' : 'u-text-danger'}>
                                         {tx.amount >= 0 ? '+' : ''}{tx.amount}
                                       </span>
                                     </div>
@@ -4228,14 +4305,14 @@ function AppContent() {
                           {integrationsLoading ? (
                             <div className="glass p-6 rounded-[24px] opacity-50 text-sm">Loading...</div>
                           ) : whatsappStatus ? (
-                            <div className={`glass p-5 rounded-[20px] flex items-center gap-3 border ${whatsappStatus.connected ? 'border-emerald-500/20' : 'border-white/5'}`}>
-                              <span className={`w-2 h-2 rounded-full shrink-0 ${whatsappStatus.connected ? 'bg-emerald-400' : 'bg-white/20'}`} />
+                            <div className={`glass p-5 rounded-[20px] flex items-center gap-3 border ${whatsappStatus.connected ? 'u-border-success-soft' : 'border-white/5'}`}>
+                              <span className={`w-2 h-2 rounded-full shrink-0 ${whatsappStatus.connected ? 'u-bg-success' : 'bg-white/20'}`} />
                               <div>
-                                <p className={`text-sm font-medium ${whatsappStatus.connected ? 'text-emerald-400' : 'opacity-40'}`}>
+                                <p className={`text-sm font-medium ${whatsappStatus.connected ? 'u-text-success' : 'opacity-40'}`}>
                                   {whatsappStatus.connected ? 'Connected' : 'Not Configured'}
                                 </p>
                                 {whatsappStatus.connected && whatsappStatus.phone_number_id && (
-                                  <p className="text-[10px] opacity-40 mt-0.5 font-mono">{whatsappStatus.phone_number_id}</p>
+                                  <p className="type-caption opacity-40 mt-0.5 font-mono">{whatsappStatus.phone_number_id}</p>
                                 )}
                               </div>
                             </div>
@@ -4303,13 +4380,13 @@ function AppContent() {
                                       setEmailTemplates(Array.isArray(tData) ? tData : []);
                                       setEditingTemplate(null);
                                     }}
-                                    className="flex-1 py-3 bg-app-accent text-app-bg rounded-xl text-[10px] font-bold uppercase tracking-widest"
+                                    className="flex-1 py-3 bg-app-accent text-app-bg rounded-xl type-caption font-bold uppercase tracking-widest"
                                   >
                                     Save Template
                                   </button>
                                   <button 
                                     onClick={() => setEditingTemplate(null)}
-                                    className="flex-1 py-3 glass rounded-xl text-[10px] font-bold uppercase tracking-widest"
+                                    className="flex-1 py-3 glass rounded-xl type-caption font-bold uppercase tracking-widest"
                                   >
                                     Cancel
                                   </button>
@@ -4321,7 +4398,7 @@ function AppContent() {
                                   <div key={template.id} className="p-4 glass rounded-2xl border border-app-border/10 flex items-center justify-between">
                                     <div>
                                       <p className="text-sm font-medium">{template.name}</p>
-                                      <p className="text-[10px] opacity-60 mt-1">{template.subject}</p>
+                                      <p className="type-caption opacity-60 mt-1">{template.subject}</p>
                                     </div>
                                     <div className="flex items-center gap-2">
                                       <button 
@@ -4339,16 +4416,16 @@ function AppContent() {
                                             setEmailTemplates(Array.isArray(tData) ? tData : []);
                                           }
                                         }}
-                                        className="p-2 hover:bg-red-500/10 rounded-lg transition-colors"
+                                        className="p-2 hover:u-bg-danger-soft rounded-lg transition-colors"
                                       >
-                                        <Trash2 size={16} className="text-red-500" />
+                                        <Trash2 size={16} className="u-text-danger" />
                                       </button>
                                     </div>
                                   </div>
                                 ))}
                                 <button 
                                   onClick={() => setEditingTemplate({ name: '', subject: '', body: '' })}
-                                  className="w-full py-4 glass border-dashed border-2 rounded-2xl text-[10px] font-bold uppercase tracking-widest hover:border-app-accent hover:text-app-accent transition-all flex items-center justify-center gap-2"
+                                  className="w-full py-4 glass border-dashed border-2 rounded-2xl type-caption font-bold uppercase tracking-widest hover:border-app-accent hover:text-app-accent transition-all flex items-center justify-center gap-2"
                                 >
                                   <Plus size={14} />
                                   Create New Template
@@ -4367,11 +4444,11 @@ function AppContent() {
                             <div className="flex items-center justify-between p-4 glass rounded-2xl border border-app-border/10">
                               <div className="space-y-1">
                                 <p className="text-xs font-bold uppercase tracking-widest">Majlis Mode (Cultural Tips)</p>
-                                <p className="text-[10px] opacity-60">Generate Saudi-specific etiquette and local dialect outreach.</p>
+                                <p className="type-caption opacity-60">Generate Saudi-specific etiquette and local dialect outreach.</p>
                               </div>
                               <button 
                                 onClick={() => setMajlisModeEnabled(!majlisModeEnabled)}
-                                className={`w-12 h-6 rounded-full transition-all relative ${majlisModeEnabled ? 'bg-emerald-500' : 'bg-app-border'}`}
+                                className={`w-12 h-6 rounded-full transition-all relative ${majlisModeEnabled ? 'u-bg-success' : 'bg-app-border'}`}
                               >
                                 <div className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-all ${majlisModeEnabled ? 'right-1' : 'left-1'}`} />
                               </button>
@@ -4379,11 +4456,11 @@ function AppContent() {
                             <div className="flex items-center justify-between p-4 glass rounded-2xl border border-app-border/10">
                               <div className="space-y-1">
                                 <p className="text-xs font-bold uppercase tracking-widest">Vision 2030 Alignment</p>
-                                <p className="text-[10px] opacity-60">Score leads against Saudi national strategic programs.</p>
+                                <p className="type-caption opacity-60">Score leads against Saudi national strategic programs.</p>
                               </div>
                               <button 
                                 onClick={() => setVision2030Enabled(!vision2030Enabled)}
-                                className={`w-12 h-6 rounded-full transition-all relative ${vision2030Enabled ? 'bg-blue-500' : 'bg-app-border'}`}
+                                className={`w-12 h-6 rounded-full transition-all relative ${vision2030Enabled ? 'u-bg-info' : 'bg-app-border'}`}
                               >
                                 <div className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-all ${vision2030Enabled ? 'right-1' : 'left-1'}`} />
                               </button>
@@ -4426,19 +4503,19 @@ function AppContent() {
                           <div className="glass p-6 rounded-[24px] grid grid-cols-2 md:grid-cols-4 gap-4">
                             <div className="space-y-1">
                               <p className="text-2xl font-light">{dbStats?.total_companies ?? '—'}</p>
-                              <p className="text-[9px] font-bold uppercase tracking-widest opacity-40">Companies</p>
+                              <p className="type-caption font-bold uppercase tracking-widest opacity-40">Companies</p>
                             </div>
                             <div className="space-y-1">
                               <p className="text-2xl font-light">{dbStats?.total_people ?? '—'}</p>
-                              <p className="text-[9px] font-bold uppercase tracking-widest opacity-40">Contacts</p>
+                              <p className="type-caption font-bold uppercase tracking-widest opacity-40">Contacts</p>
                             </div>
                             <div className="space-y-1">
                               <p className="text-2xl font-light">{dbStats?.verified_people ?? '—'}</p>
-                              <p className="text-[9px] font-bold uppercase tracking-widest opacity-40">Verified</p>
+                              <p className="type-caption font-bold uppercase tracking-widest opacity-40">Verified</p>
                             </div>
                             <div className="space-y-1">
                               <p className="text-2xl font-light">{Number(Object.values(dbStats?.crawl_jobs || {}).reduce((a: any, b: any) => (a as number) + (b as number), 0)) || '—'}</p>
-                              <p className="text-[9px] font-bold uppercase tracking-widest opacity-40">Crawl Jobs</p>
+                              <p className="type-caption font-bold uppercase tracking-widest opacity-40">Crawl Jobs</p>
                             </div>
                           </div>
                         </section>
@@ -4450,7 +4527,7 @@ function AppContent() {
                               <h3 className="text-xl font-light">{t.patentTitle}</h3>
                             </div>
                             <div className="glass p-8 rounded-[32px] space-y-6 border-l-4 border-app-accent h-full flex flex-col">
-                              <p className="text-[10px] font-bold uppercase tracking-widest opacity-40">{t.patentSub}</p>
+                              <p className="type-caption font-bold uppercase tracking-widest opacity-40">{t.patentSub}</p>
                               <div className="space-y-6 flex-1">
                                 {[
                                   { title: t.spatialHarvest, desc: "Proprietary real-world footprint mapping via Google Maps Grounding." },
@@ -4458,7 +4535,7 @@ function AppContent() {
                                   { title: t.culturalContext, desc: "Saudi Vision 2030 sector alignment and regional growth signal analysis." }
                                 ].map((layer, i) => (
                                   <div key={i} className="space-y-2">
-                                    <p className="text-[11px] font-bold tracking-tight">{layer.title}</p>
+                                    <p className="type-caption font-bold tracking-tight">{layer.title}</p>
                                     <p className="text-xs opacity-60 leading-relaxed">{layer.desc}</p>
                                   </div>
                                 ))}
@@ -4466,7 +4543,7 @@ function AppContent() {
                               <div className="pt-4 mt-auto">
                                 <div className="p-4 bg-app-accent/5 rounded-2xl border border-app-accent/10 flex items-center gap-4">
                                   <ShieldCheck className="text-app-accent shrink-0" size={24} />
-                                  <p className="text-[10px] font-medium leading-relaxed italic opacity-80">
+                                  <p className="type-caption font-medium leading-relaxed italic opacity-80">
                                     Every lead generated is cryptographically signed with a unique logic hash to prove the synthesis origin.
                                   </p>
                                 </div>
@@ -4481,11 +4558,11 @@ function AppContent() {
                             </div>
                             <div className="glass p-8 rounded-[32px] space-y-6 h-full flex flex-col justify-center">
                               <div className="space-y-2">
-                                <p className="text-[10px] font-bold uppercase tracking-widest opacity-40">Mobile PWA</p>
+                                <p className="type-caption font-bold uppercase tracking-widest opacity-40">Mobile PWA</p>
                                 <p className="text-sm opacity-60 leading-relaxed">{t.mobileInstall}</p>
                               </div>
                               <div className="space-y-2">
-                                <p className="text-[10px] font-bold uppercase tracking-widest opacity-40">Chrome Extension</p>
+                                <p className="type-caption font-bold uppercase tracking-widest opacity-40">Chrome Extension</p>
                                 <p className="text-sm opacity-60 leading-relaxed">{t.extensionInstall}</p>
                               </div>
                             </div>
@@ -4512,7 +4589,11 @@ function AppContent() {
               initial={{ x: language === 'ar' ? '-100%' : '100%' }}
               animate={{ x: 0 }}
               exit={{ x: language === 'ar' ? '-100%' : '100%' }}
-              className={`fixed inset-y-0 ${language === 'ar' ? 'left-0' : 'right-0'} w-full md:w-[550px] glass shadow-2xl z-50 flex flex-col`}
+              role="dialog"
+              aria-modal="true"
+              data-lead-drawer="true"
+              aria-label={language === 'ar' ? 'تفاصيل العميل المحتمل' : 'Lead details'}
+              className="fixed inset-y-0 end-0 w-full md:w-[550px] glass shadow-2xl z-50 flex flex-col"
             >
               <div className="p-4 md:p-10 border-b border-app-border flex justify-between items-center">
                 <div className="flex items-center gap-3 md:gap-6 overflow-hidden">
@@ -4529,11 +4610,11 @@ function AppContent() {
                   <div className="overflow-hidden">
                     <h3 className="text-base md:text-2xl font-light truncate">{selectedLead.name}</h3>
                     <div className="flex items-center gap-2">
-                      <p className="text-[9px] md:text-xs uppercase tracking-widest opacity-50 truncate">{selectedLead.company}</p>
+                      <p className="type-caption md:text-xs uppercase tracking-widest opacity-50 truncate">{selectedLead.company}</p>
                       {selectedLead.industry && (
                         <>
                           <span className="w-1 h-1 rounded-full bg-app-accent/30" />
-                          <p className="text-[9px] md:text-xs uppercase tracking-widest opacity-50 truncate">{selectedLead.industry}</p>
+                          <p className="type-caption md:text-xs uppercase tracking-widest opacity-50 truncate">{selectedLead.industry}</p>
                         </>
                       )}
                     </div>
@@ -4550,37 +4631,37 @@ function AppContent() {
               <div className="flex border-b border-app-border overflow-x-auto no-scrollbar whitespace-nowrap">
                 <button 
                   onClick={() => setActiveTab('details')}
-                  className={`px-6 py-3 md:py-6 text-[9px] md:text-[10px] font-bold uppercase tracking-[0.3em] transition-all shrink-0 ${activeTab === 'details' ? 'bg-app-accent text-app-bg' : 'opacity-40 hover:opacity-100'}`}
+                  className={`px-6 py-3 md:py-6 type-caption type-caption font-bold uppercase tracking-[0.3em] transition-all shrink-0 ${activeTab === 'details' ? 'bg-app-accent text-app-bg' : 'opacity-40 hover:opacity-100'}`}
                 >
                   Intelligence
                 </button>
                 <button 
                   onClick={() => setActiveTab('interactions')}
-                  className={`px-6 py-3 md:py-6 text-[9px] md:text-[10px] font-bold uppercase tracking-[0.3em] transition-all shrink-0 ${activeTab === 'interactions' ? 'bg-app-accent text-app-bg' : 'opacity-40 hover:opacity-100'}`}
+                  className={`px-6 py-3 md:py-6 type-caption type-caption font-bold uppercase tracking-[0.3em] transition-all shrink-0 ${activeTab === 'interactions' ? 'bg-app-accent text-app-bg' : 'opacity-40 hover:opacity-100'}`}
                 >
                   {t.interactions}
                 </button>
                 <button
                   onClick={() => setActiveTab('sequence')}
-                  className={`px-6 py-3 md:py-6 text-[9px] md:text-[10px] font-bold uppercase tracking-[0.3em] transition-all shrink-0 ${activeTab === 'sequence' ? 'bg-app-accent text-app-bg' : 'opacity-40 hover:opacity-100'}`}
+                  className={`px-6 py-3 md:py-6 type-caption type-caption font-bold uppercase tracking-[0.3em] transition-all shrink-0 ${activeTab === 'sequence' ? 'bg-app-accent text-app-bg' : 'opacity-40 hover:opacity-100'}`}
                 >
                   Outreach {!isProUser && <span className="ml-1 opacity-40">🔒</span>}
                 </button>
                 <button
                   onClick={() => setActiveTab('proposal')}
-                  className={`px-6 py-3 md:py-6 text-[9px] md:text-[10px] font-bold uppercase tracking-[0.3em] transition-all shrink-0 ${activeTab === 'proposal' ? 'bg-app-accent text-app-bg' : 'opacity-40 hover:opacity-100'}`}
+                  className={`px-6 py-3 md:py-6 type-caption type-caption font-bold uppercase tracking-[0.3em] transition-all shrink-0 ${activeTab === 'proposal' ? 'bg-app-accent text-app-bg' : 'opacity-40 hover:opacity-100'}`}
                 >
                   Proposal {!isProUser && <span className="ml-1 opacity-40">🔒</span>}
                 </button>
                 <button
                   onClick={() => setActiveTab('quotation')}
-                  className={`px-6 py-3 md:py-6 text-[9px] md:text-[10px] font-bold uppercase tracking-[0.3em] transition-all shrink-0 ${activeTab === 'quotation' ? 'bg-app-accent text-app-bg' : 'opacity-40 hover:opacity-100'}`}
+                  className={`px-6 py-3 md:py-6 type-caption type-caption font-bold uppercase tracking-[0.3em] transition-all shrink-0 ${activeTab === 'quotation' ? 'bg-app-accent text-app-bg' : 'opacity-40 hover:opacity-100'}`}
                 >
                   Quotation {!isProUser && <span className="ml-1 opacity-40">🔒</span>}
                 </button>
                 <button
                   onClick={() => setActiveTab('calendar')}
-                  className={`px-6 py-3 md:py-6 text-[9px] md:text-[10px] font-bold uppercase tracking-[0.3em] transition-all shrink-0 ${activeTab === 'calendar' ? 'bg-app-accent text-app-bg' : 'opacity-40 hover:opacity-100'}`}
+                  className={`px-6 py-3 md:py-6 type-caption type-caption font-bold uppercase tracking-[0.3em] transition-all shrink-0 ${activeTab === 'calendar' ? 'bg-app-accent text-app-bg' : 'opacity-40 hover:opacity-100'}`}
                 >
                   Calendar {!isProUser && <span className="ml-1 opacity-40">🔒</span>}
                 </button>
@@ -4595,7 +4676,7 @@ function AppContent() {
                     <button
                       type="button"
                       onClick={() => setShowUpgradeModal(true)}
-                      className="px-6 py-3 bg-app-accent text-app-bg rounded-2xl text-[10px] font-bold uppercase tracking-widest focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent"
+                      className="px-6 py-3 bg-app-accent text-app-bg rounded-2xl type-caption font-bold uppercase tracking-widest focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent"
                     >
                       {language === 'ar' ? 'الترقية إلى Pro' : 'Upgrade to Pro'}
                     </button>
@@ -4606,14 +4687,14 @@ function AppContent() {
                   <>
                     <div className="grid grid-cols-2 gap-4">
                       <div className="glass p-4 rounded-2xl space-y-1">
-                        <p className="text-[8px] uppercase tracking-widest opacity-40">{t.confidence}</p>
+                        <p className="type-caption uppercase tracking-widest opacity-40">{t.confidence}</p>
                         <div className="flex items-center gap-2">
-                          <div className={`w-2 h-2 rounded-full ${selectedLead.confidence === 'high' ? 'bg-emerald-500' : selectedLead.confidence === 'medium' ? 'bg-amber-500' : 'bg-rose-500'}`} />
+                          <div className={`w-2 h-2 rounded-full ${selectedLead.confidence === 'high' ? 'u-bg-success' : selectedLead.confidence === 'medium' ? 'u-bg-warning' : 'u-bg-danger'}`} />
                           <p className="text-sm font-medium uppercase tracking-wider">{selectedLead.confidence || 'unknown'}</p>
                         </div>
                       </div>
                       <div className="glass p-4 rounded-2xl space-y-1">
-                        <p className="text-[8px] uppercase tracking-widest opacity-40">{t.status}</p>
+                        <p className="type-caption uppercase tracking-widest opacity-40">{t.status}</p>
                         <p className="text-sm font-medium uppercase tracking-wider">
                           {contactedLeads.has(selectedLead.lead_id) ? t.contacted : t.newProspect}
                         </p>
@@ -4621,11 +4702,11 @@ function AppContent() {
                     </div>
 
                     <div className="space-y-4 md:space-y-6">
-                      <h4 className="text-[9px] md:text-[10px] font-bold uppercase tracking-[0.4em] opacity-40">{t.score}</h4>
+                      <h4 className="type-caption type-caption font-bold uppercase tracking-[0.4em] opacity-40">{t.score}</h4>
                       <div className="grid grid-cols-2 gap-3 md:gap-6">
                         {Object.entries(selectedLead.score_breakdown || {}).map(([key, val]) => (
                           <div key={key} className="glass p-3 md:p-6 rounded-2xl space-y-2 md:space-y-3">
-                            <p className="text-[8px] md:text-[9px] uppercase tracking-widest opacity-40 truncate">{key.replace('_', ' ')}</p>
+                            <p className="type-caption type-caption uppercase tracking-widest opacity-40 truncate">{key.replace('_', ' ')}</p>
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-lg md:text-2xl font-light">{val}</span>
                               <div className="hidden sm:block w-12 md:w-16 h-1 bg-app-text/10 rounded-full overflow-hidden">
@@ -4638,13 +4719,13 @@ function AppContent() {
                     </div>
 
                     <div className="space-y-4 md:space-y-6">
-                      <h4 className="text-[9px] md:text-[10px] font-bold uppercase tracking-[0.4em] opacity-40">{t.contact}</h4>
+                      <h4 className="type-caption type-caption font-bold uppercase tracking-[0.4em] opacity-40">{t.contact}</h4>
                       <div className="space-y-2 md:space-y-4">
                         {selectedLead.email && (
                           <div onClick={() => window.open('mailto:' + selectedLead.email)} className="flex items-center justify-between p-3 md:p-6 glass rounded-2xl group cursor-pointer hover:border-app-accent transition-colors">
                             <div className="flex items-center gap-2 md:gap-4 overflow-hidden">
                               <Mail size={14} className="opacity-40 shrink-0" />
-                              <span className="font-mono text-[10px] md:text-sm truncate">{selectedLead.email}</span>
+                              <span className="font-mono type-caption md:text-sm truncate">{selectedLead.email}</span>
                             </div>
                             <ExternalLink size={12} className="opacity-0 group-hover:opacity-100 transition-opacity shrink-0 rtl:rotate-180" />
                           </div>
@@ -4653,7 +4734,7 @@ function AppContent() {
                           <div onClick={() => window.open(selectedLead.linkedin.startsWith('http') ? selectedLead.linkedin : 'https://' + selectedLead.linkedin, '_blank')} className="flex items-center justify-between p-3 md:p-6 glass rounded-2xl group cursor-pointer hover:border-app-accent transition-colors">
                             <div className="flex items-center gap-2 md:gap-4 overflow-hidden">
                               <Linkedin size={14} className="opacity-40 shrink-0" />
-                              <span className="font-mono text-[10px] md:text-sm truncate">{selectedLead.linkedin}</span>
+                              <span className="font-mono type-caption md:text-sm truncate">{selectedLead.linkedin}</span>
                             </div>
                             <ExternalLink size={12} className="opacity-0 group-hover:opacity-100 transition-opacity shrink-0 rtl:rotate-180" />
                           </div>
@@ -4662,7 +4743,7 @@ function AppContent() {
                           <div onClick={() => window.open(selectedLead.twitter.startsWith('http') ? selectedLead.twitter : 'https://' + selectedLead.twitter, '_blank')} className="flex items-center justify-between p-3 md:p-6 glass rounded-2xl group cursor-pointer hover:border-app-accent transition-colors">
                             <div className="flex items-center gap-2 md:gap-4 overflow-hidden">
                               <Twitter size={14} className="opacity-40 shrink-0" />
-                              <span className="font-mono text-[10px] md:text-sm truncate">{selectedLead.twitter}</span>
+                              <span className="font-mono type-caption md:text-sm truncate">{selectedLead.twitter}</span>
                             </div>
                             <ExternalLink size={12} className="opacity-0 group-hover:opacity-100 transition-opacity shrink-0 rtl:rotate-180" />
                           </div>
@@ -4671,7 +4752,7 @@ function AppContent() {
                           <div onClick={() => window.open(selectedLead.website.startsWith('http') ? selectedLead.website : 'https://' + selectedLead.website, '_blank')} className="flex items-center justify-between p-3 md:p-6 glass rounded-2xl group cursor-pointer hover:border-app-accent transition-colors">
                             <div className="flex items-center gap-2 md:gap-4 overflow-hidden">
                               <Globe size={14} className="opacity-40 shrink-0" />
-                              <span className="font-mono text-[10px] md:text-sm truncate">{selectedLead.website}</span>
+                              <span className="font-mono type-caption md:text-sm truncate">{selectedLead.website}</span>
                             </div>
                             <ExternalLink size={12} className="opacity-0 group-hover:opacity-100 transition-opacity shrink-0 rtl:rotate-180" />
                           </div>
@@ -4711,7 +4792,7 @@ function AppContent() {
 
                     {selectedLead.company_data && (
                       <div className="space-y-4 md:space-y-6">
-                        <h4 className="text-[9px] md:text-[10px] font-bold uppercase tracking-[0.4em] opacity-40">{t.company}</h4>
+                        <h4 className="type-caption type-caption font-bold uppercase tracking-[0.4em] opacity-40">{t.company}</h4>
                         <div className="glass p-6 md:p-8 rounded-[32px] space-y-6 border border-app-border">
                           <p className="text-sm md:text-base font-light leading-relaxed opacity-80 italic">
                             "{selectedLead.company_data.description}"
@@ -4719,29 +4800,29 @@ function AppContent() {
                           <div className="grid grid-cols-2 gap-6">
                             {selectedLead.company_data.founded && (
                               <div className="space-y-1">
-                                <p className="text-[8px] uppercase tracking-widest opacity-40">Founded</p>
+                                <p className="type-caption uppercase tracking-widest opacity-40">Founded</p>
                                 <p className="text-xs font-bold">{selectedLead.company_data.founded}</p>
                               </div>
                             )}
                             {selectedLead.company_data.size && (
                               <div className="space-y-1">
-                                <p className="text-[8px] uppercase tracking-widest opacity-40">Company Size</p>
+                                <p className="type-caption uppercase tracking-widest opacity-40">Company Size</p>
                                 <p className="text-xs font-bold">{selectedLead.company_data.size}</p>
                               </div>
                             )}
                             {selectedLead.company_data.headquarters && (
                               <div className="space-y-1 col-span-2">
-                                <p className="text-[8px] uppercase tracking-widest opacity-40">Headquarters</p>
+                                <p className="type-caption uppercase tracking-widest opacity-40">Headquarters</p>
                                 <p className="text-xs font-bold">{selectedLead.company_data.headquarters}</p>
                               </div>
                             )}
                           </div>
                           {selectedLead.company_data.specialties && selectedLead.company_data.specialties.length > 0 && (
                             <div className="space-y-3">
-                              <p className="text-[8px] uppercase tracking-widest opacity-40">Specialties</p>
+                              <p className="type-caption uppercase tracking-widest opacity-40">Specialties</p>
                               <div className="flex flex-wrap gap-2">
                                 {selectedLead.company_data.specialties.map(spec => (
-                                  <span key={spec} className="px-3 py-1 bg-app-accent/5 rounded-full text-[9px] font-bold uppercase tracking-widest border border-app-accent/10">
+                                  <span key={spec} className="px-3 py-1 bg-app-accent/5 rounded-full type-caption font-bold uppercase tracking-widest border border-app-accent/10">
                                     {spec}
                                   </span>
                                 ))}
@@ -4755,7 +4836,7 @@ function AppContent() {
                     {selectedLead.vision_2030_alignment && (
                       <div className="space-y-4 md:space-y-6">
                         <div className="flex items-center justify-between">
-                          <h4 className="text-[9px] md:text-[10px] font-bold uppercase tracking-[0.4em] opacity-40">{t.vision2030}</h4>
+                          <h4 className="type-caption type-caption font-bold uppercase tracking-[0.4em] opacity-40">{t.vision2030}</h4>
                           <div className="flex items-center gap-2">
                             <span className="text-xl md:text-3xl font-light text-app-accent">{selectedLead.vision_2030_alignment.score}%</span>
                             <div className="w-12 md:w-20 h-1 bg-app-accent/10 rounded-full overflow-hidden">
@@ -4763,9 +4844,9 @@ function AppContent() {
                             </div>
                           </div>
                         </div>
-                        <div className="glass p-6 rounded-[32px] space-y-4 border-l-2 border-app-accent bg-emerald-500/5">
+                        <div className="glass p-6 rounded-[32px] space-y-4 border-l-2 border-app-accent u-bg-success-soft">
                           <div className="space-y-1">
-                            <p className="text-[8px] uppercase tracking-widest opacity-40">{t.vrpProgram}</p>
+                            <p className="type-caption uppercase tracking-widest opacity-40">{t.vrpProgram}</p>
                             <p className="text-xs font-bold text-app-accent">{selectedLead.vision_2030_alignment.program}</p>
                           </div>
                           <p className="text-xs opacity-60 leading-relaxed italic">"{selectedLead.vision_2030_alignment.reasoning}"</p>
@@ -4775,12 +4856,12 @@ function AppContent() {
 
                     {selectedLead.majlis_mode_tips && selectedLead.majlis_mode_tips.length > 0 && (
                       <div className="space-y-4 md:space-y-6">
-                        <h4 className="text-[9px] md:text-[10px] font-bold uppercase tracking-[0.4em] opacity-40">{t.majlisMode}</h4>
+                        <h4 className="type-caption type-caption font-bold uppercase tracking-[0.4em] opacity-40">{t.majlisMode}</h4>
                         <div className="grid grid-cols-1 gap-3">
                           {selectedLead.majlis_mode_tips.map((tip, i) => (
                             <div key={i} className="p-4 glass rounded-2xl border border-app-accent/10 flex items-start gap-4 group hover:bg-app-accent/5 transition-colors">
                               <div className="w-6 h-6 rounded-lg bg-app-accent/10 flex items-center justify-center text-app-accent shrink-0 mt-0.5">
-                                <span className="text-[10px] font-bold">{i + 1}</span>
+                                <span className="type-caption font-bold">{i + 1}</span>
                               </div>
                               <p className="text-xs opacity-70 leading-relaxed">{tip}</p>
                             </div>
@@ -4792,8 +4873,8 @@ function AppContent() {
                     {selectedLead.gsse_metadata && (
                       <div className="space-y-4 md:space-y-6">
                         <div className="flex items-center justify-between">
-                          <h4 className="text-[9px] md:text-[10px] font-bold uppercase tracking-[0.4em] opacity-40">{t.gsseProof}</h4>
-                          <span className="px-2 py-0.5 bg-emerald-500/10 text-emerald-500 text-[8px] font-bold uppercase tracking-widest rounded-full border border-emerald-500/20">
+                          <h4 className="type-caption type-caption font-bold uppercase tracking-[0.4em] opacity-40">{t.gsseProof}</h4>
+                          <span className="px-2 py-0.5 u-bg-success-soft u-text-success type-caption font-bold uppercase tracking-widest rounded-full border u-border-success-soft">
                             {t.patentPending}
                           </span>
                         </div>
@@ -4804,16 +4885,16 @@ function AppContent() {
                           
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 relative z-10">
                             <div className="space-y-1">
-                              <p className="text-[8px] uppercase tracking-widest opacity-40">{t.timestamp}</p>
-                              <p className="text-[10px] font-mono opacity-80">{selectedLead.gsse_metadata.harvest_timestamp}</p>
+                              <p className="type-caption uppercase tracking-widest opacity-40">{t.timestamp}</p>
+                              <p className="type-caption font-mono opacity-80">{selectedLead.gsse_metadata.harvest_timestamp}</p>
                             </div>
                             <div className="space-y-1">
-                              <p className="text-[8px] uppercase tracking-widest opacity-40">{t.logicHash}</p>
-                              <p className="text-[10px] font-mono opacity-80 truncate">{selectedLead.gsse_metadata.logic_hash}</p>
+                              <p className="type-caption uppercase tracking-widest opacity-40">{t.logicHash}</p>
+                              <p className="type-caption font-mono opacity-80 truncate">{selectedLead.gsse_metadata.logic_hash}</p>
                             </div>
                             <div className="md:col-span-2 space-y-1">
-                              <p className="text-[8px] uppercase tracking-widest opacity-40">{t.signature}</p>
-                              <p className="text-[9px] font-mono text-app-accent break-all bg-app-accent/5 p-2 rounded-lg border border-app-accent/10">
+                              <p className="type-caption uppercase tracking-widest opacity-40">{t.signature}</p>
+                              <p className="type-caption font-mono text-app-accent break-all bg-app-accent/5 p-2 rounded-lg border border-app-accent/10">
                                 {selectedLead.gsse_metadata.signature}
                               </p>
                             </div>
@@ -4821,15 +4902,15 @@ function AppContent() {
                           
                           <div className="space-y-4 relative z-10">
                             <div className="space-y-2">
-                              <p className="text-[9px] font-bold uppercase tracking-widest opacity-40">{t.spatialHarvest}</p>
+                              <p className="type-caption font-bold uppercase tracking-widest opacity-40">{t.spatialHarvest}</p>
                               <p className="text-xs opacity-60 leading-relaxed italic">"{selectedLead.gsse_metadata.spatial_layer_proof}"</p>
                             </div>
                             <div className="space-y-2">
-                              <p className="text-[9px] font-bold uppercase tracking-widest opacity-40">{t.semanticSynthesis}</p>
+                              <p className="type-caption font-bold uppercase tracking-widest opacity-40">{t.semanticSynthesis}</p>
                               <p className="text-xs opacity-60 leading-relaxed italic">"{selectedLead.gsse_metadata.semantic_layer_proof}"</p>
                             </div>
                             <div className="space-y-2">
-                              <p className="text-[9px] font-bold uppercase tracking-widest opacity-40">{t.culturalContext}</p>
+                              <p className="type-caption font-bold uppercase tracking-widest opacity-40">{t.culturalContext}</p>
                               <p className="text-xs opacity-60 leading-relaxed italic">"{selectedLead.gsse_metadata.cultural_layer_proof}"</p>
                             </div>
                           </div>
@@ -4837,13 +4918,13 @@ function AppContent() {
                           <div className="pt-4 border-t border-app-border/10 flex items-center justify-between">
                             <div className="flex items-center gap-2 opacity-40">
                               <ShieldCheck size={12} />
-                              <span className="text-[9px] font-bold uppercase tracking-widest">{t.auditTrail}</span>
+                              <span className="type-caption font-bold uppercase tracking-widest">{t.auditTrail}</span>
                             </div>
                             <button
                               type="button"
                               onClick={() => setShowWhitepaper(true)}
                               aria-label={t.whitepaper}
-                              className="text-[9px] font-bold uppercase tracking-widest text-app-accent hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent"
+                              className="type-caption font-bold uppercase tracking-widest text-app-accent hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent"
                             >
                               {t.whitepaper}
                             </button>
@@ -4854,15 +4935,15 @@ function AppContent() {
 
                     {selectedLead.trigger_events && selectedLead.trigger_events.length > 0 && (
                       <div className="space-y-4 md:space-y-6">
-                        <h4 className="text-[9px] md:text-[10px] font-bold uppercase tracking-[0.4em] opacity-40">{t.triggers}</h4>
+                        <h4 className="type-caption type-caption font-bold uppercase tracking-[0.4em] opacity-40">{t.triggers}</h4>
                         <div className="space-y-2 md:space-y-4">
                           {selectedLead.trigger_events.map((event, i) => (
                             <div key={i} className="p-3 md:p-6 glass rounded-2xl border-l-2 rtl:border-l-0 rtl:border-r-2 border-app-accent/40 flex gap-3 md:gap-4">
                               <TrendingUp size={14} className="opacity-40 shrink-0" />
                               <div className="space-y-1">
-                                <p className="text-[8px] md:text-[9px] font-bold uppercase tracking-widest text-app-accent">{event.type}</p>
-                                <p className="text-[11px] md:text-sm font-light leading-relaxed">{event.description}</p>
-                                {event.date && <p className="text-[7px] md:text-[9px] opacity-30 uppercase">{event.date}</p>}
+                                <p className="type-caption type-caption font-bold uppercase tracking-widest text-app-accent">{event.type}</p>
+                                <p className="type-caption md:text-sm font-light leading-relaxed">{event.description}</p>
+                                {event.date && <p className="type-caption type-caption opacity-30 uppercase">{event.date}</p>}
                               </div>
                             </div>
                           ))}
@@ -4871,10 +4952,10 @@ function AppContent() {
                     )}
 
                     <div className="space-y-4 md:space-y-6">
-                      <h4 className="text-[9px] md:text-[10px] font-bold uppercase tracking-[0.4em] opacity-40">{t.pain}</h4>
+                      <h4 className="type-caption type-caption font-bold uppercase tracking-[0.4em] opacity-40">{t.pain}</h4>
                       <div className="flex flex-wrap gap-2 md:gap-3">
                         {(selectedLead.pain_signals || []).map(signal => (
-                          <span key={signal} className="px-3 md:px-5 py-1.5 md:py-2 glass rounded-full text-[8px] md:text-[10px] font-bold uppercase tracking-widest flex items-center gap-2 md:gap-3">
+                          <span key={signal} className="px-3 md:px-5 py-1.5 md:py-2 glass rounded-full type-caption type-caption font-bold uppercase tracking-widest flex items-center gap-2 md:gap-3">
                             <AlertCircle size={10} className="opacity-40" /> {signal}
                           </span>
                         ))}
@@ -4882,20 +4963,21 @@ function AppContent() {
                     </div>
 
                     <div className="p-5 md:p-8 bg-app-accent text-app-bg rounded-3xl space-y-1 md:space-y-2 shadow-xl">
-                      <p className="text-[8px] md:text-[10px] font-bold uppercase tracking-[0.3em] opacity-60">{t.strategy}</p>
+                      <p className="type-caption type-caption font-bold uppercase tracking-[0.3em] opacity-60">{t.strategy}</p>
                       <p className="text-base md:text-xl font-light leading-tight italic">"{selectedLead.outreach_recommendation || 'No recommendation available'}"</p>
                     </div>
                   </>
                 ) : activeTab === 'interactions' ? (
                   <div className="space-y-8 md:space-y-12">
                     <div className="flex justify-between items-center">
-                      <h4 className="text-[9px] md:text-[10px] font-bold uppercase tracking-[0.4em] opacity-40">{t.interactions}</h4>
+                      <h4 className="type-caption type-caption font-bold uppercase tracking-[0.4em] opacity-40">{t.interactions}</h4>
                     </div>
                     {/* Log new interaction */}
                     <div className="glass p-6 rounded-3xl space-y-4 border border-app-border">
-                      <p className="text-[10px] font-bold uppercase tracking-widest opacity-60">Log Interaction</p>
+                      <p className="type-caption font-bold uppercase tracking-widest opacity-60">Log Interaction</p>
                       <div className="flex flex-wrap gap-3">
                         <select
+                          aria-label="Interaction type"
                           value={newInteraction.type}
                           onChange={e => setNewInteraction({...newInteraction, type: e.target.value})}
                           className="bg-app-accent/5 border border-app-border rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-app-accent"
@@ -4930,7 +5012,7 @@ function AppContent() {
                             const res = await authFetch(`/api/leads/${selectedLead.lead_id}/interactions`);
                             setInteractions(await res.json());
                           }}
-                          className="px-4 py-2 bg-app-accent text-app-bg rounded-xl text-[10px] font-bold uppercase tracking-widest hover:scale-105 transition-all"
+                          className="px-4 py-2 bg-app-accent text-app-bg rounded-xl type-caption font-bold uppercase tracking-widest hover:scale-105 transition-all"
                         >
                           Log
                         </button>
@@ -4950,8 +5032,8 @@ function AppContent() {
                                    <Linkedin size={14} />}
                                 </div>
                                 <div>
-                                  <p className="text-[10px] font-bold uppercase tracking-widest text-app-accent">{interaction.type}</p>
-                                  <p className="text-[9px] opacity-40">
+                                  <p className="type-caption font-bold uppercase tracking-widest text-app-accent">{interaction.type}</p>
+                                  <p className="type-caption opacity-40">
                                     {interaction.scheduled_at && new Date(interaction.scheduled_at) > new Date()
                                       ? `Scheduled: ${new Date(interaction.scheduled_at).toLocaleDateString()}`
                                       : interaction.date ? new Date(interaction.date).toLocaleDateString() : ''}
@@ -4960,14 +5042,14 @@ function AppContent() {
                               </div>
                               <div className="flex items-center gap-2">
                                 {interaction.scheduled_at && new Date(interaction.scheduled_at) > new Date() && (
-                                  <span className="px-2 py-0.5 bg-blue-500/10 text-blue-400 text-[8px] font-bold uppercase tracking-widest rounded-full border border-blue-500/20">
+                                  <span className="px-2 py-0.5 u-bg-info-soft u-text-info type-caption font-bold uppercase tracking-widest rounded-full border u-border-info-soft">
                                     Scheduled
                                   </span>
                                 )}
                                 {interaction.outcome && interaction.outcome !== '' && (
-                                  <span className={`px-2 py-0.5 text-[8px] font-bold uppercase tracking-widest rounded-full border ${
-                                    interaction.outcome === 'SENT' ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20' :
-                                    interaction.outcome === 'FAILED' ? 'bg-red-500/10 text-red-400 border-red-500/20' :
+                                  <span className={`px-2 py-0.5 type-caption font-bold uppercase tracking-widest rounded-full border ${
+                                    interaction.outcome === 'SENT' ? 'u-bg-success-soft u-text-success u-border-success-soft' :
+                                    interaction.outcome === 'FAILED' ? 'u-bg-danger-soft u-text-danger u-border-danger-soft' :
                                     'bg-white/5 text-white/40 border-white/10'
                                   }`}>
                                     {interaction.outcome}
@@ -4981,7 +5063,7 @@ function AppContent() {
                       ) : (
                         <div className="h-48 border border-dashed border-app-border rounded-[40px] flex flex-col items-center justify-center gap-4 opacity-20">
                           <History size={32} strokeWidth={1} />
-                          <p className="text-[10px] uppercase tracking-widest font-bold">No interaction history yet</p>
+                          <p className="type-caption uppercase tracking-widest font-bold">No interaction history yet</p>
                         </div>
                       )}
                     </div>
@@ -4998,18 +5080,18 @@ function AppContent() {
                           const parsed = parseOutreach((selectedLead.outreach_sequence as any)?.[key]);
                           return (
                             <div key={key} className="space-y-4 md:space-y-6">
-                              <h4 className="text-[9px] md:text-[10px] font-bold uppercase tracking-[0.4em] opacity-40">{label}</h4>
+                              <h4 className="type-caption type-caption font-bold uppercase tracking-[0.4em] opacity-40">{label}</h4>
                               <div className={`p-5 md:p-8 glass rounded-3xl border-l-2 ${border}`}>
-                                <p className="text-[10px] md:text-xs font-bold opacity-60 mb-3">Subject: {parsed.subject}</p>
-                                <div className="text-[11px] md:text-sm font-mono leading-relaxed whitespace-pre-wrap">{parsed.body}</div>
+                                <p className="type-caption md:text-xs font-bold opacity-60 mb-3">Subject: {parsed.subject}</p>
+                                <div className="type-caption md:text-sm font-mono leading-relaxed whitespace-pre-wrap">{parsed.body}</div>
                               </div>
                             </div>
                           );
                         })}
                         {selectedLead.outreach_sequence.majlis_version && (
                           <div className="space-y-4 md:space-y-6">
-                            <h4 className="text-[9px] md:text-[10px] font-bold uppercase tracking-[0.4em] text-app-accent">{t.majlisVersion}</h4>
-                            <div className="p-5 md:p-8 glass rounded-3xl text-[11px] md:text-sm font-mono leading-relaxed whitespace-pre-wrap border-l-2 border-app-accent bg-app-accent/5">
+                            <h4 className="type-caption type-caption font-bold uppercase tracking-[0.4em] text-app-accent">{t.majlisVersion}</h4>
+                            <div className="p-5 md:p-8 glass rounded-3xl type-caption md:text-sm font-mono leading-relaxed whitespace-pre-wrap border-l-2 border-app-accent bg-app-accent/5">
                               {selectedLead.outreach_sequence.majlis_version}
                             </div>
                           </div>
@@ -5018,7 +5100,7 @@ function AppContent() {
                     ) : (
                       <div className="h-full flex flex-col items-center justify-center p-8 md:p-12 text-center opacity-20 gap-4 md:gap-6">
                         <AlertCircle className="w-12 h-12 md:w-16 md:h-16" strokeWidth={1} />
-                        <p className="text-[10px] md:text-sm uppercase font-bold tracking-widest">Sequence only available for HOT leads</p>
+                        <p className="type-caption md:text-sm uppercase font-bold tracking-widest">Sequence only available for HOT leads</p>
                       </div>
                     )}
                   </div>
@@ -5027,10 +5109,10 @@ function AppContent() {
                 {activeTab === 'proposal' && (
                   <div className="space-y-8 md:space-y-12">
                     <div className="flex justify-between items-center">
-                      <h4 className="text-[9px] md:text-[10px] font-bold uppercase tracking-[0.4em] opacity-40">Proposal Generator</h4>
+                      <h4 className="type-caption type-caption font-bold uppercase tracking-[0.4em] opacity-40">Proposal Generator</h4>
                       <button 
                         onClick={handleGenerateProposal}
-                        className="flex items-center gap-2 px-4 py-2 glass rounded-full text-[10px] font-bold uppercase tracking-widest hover:bg-app-accent hover:text-app-bg transition-all"
+                        className="flex items-center gap-2 px-4 py-2 glass rounded-full type-caption font-bold uppercase tracking-widest hover:bg-app-accent hover:text-app-bg transition-all"
                       >
                         <Sparkles size={14} />
                         Generate Proposal
@@ -5039,11 +5121,11 @@ function AppContent() {
 
                     {proposalGenerated && (
                       <div className="space-y-3 pt-2 border-t border-app-border/5">
-                        <p className="text-[10px] font-bold uppercase tracking-widest opacity-40">{t.success}</p>
-                        <p className="text-[11px] text-app-accent truncate font-mono">{proposalGenerated}</p>
+                        <p className="type-caption font-bold uppercase tracking-widest opacity-40">{t.success}</p>
+                        <p className="type-caption text-app-accent truncate font-mono">{proposalGenerated}</p>
                         <button
                           onClick={() => window.open(proposalGenerated, '_blank')}
-                          className="flex items-center gap-2 px-4 py-2 bg-app-accent text-app-bg rounded-full text-[10px] font-bold uppercase tracking-widest hover:opacity-90 transition-opacity"
+                          className="flex items-center gap-2 px-4 py-2 bg-app-accent text-app-bg rounded-full type-caption font-bold uppercase tracking-widest hover:opacity-90 transition-opacity"
                         >
                           <ExternalLink size={14} />
                           Open Proposal
@@ -5056,10 +5138,10 @@ function AppContent() {
                         <div className="flex justify-between items-start border-b border-app-border pb-12">
                           <div className="space-y-4">
                             <h1 className="text-4xl font-light tracking-tighter">{companyProfile.name || 'LEADJIN'} <span className="text-app-accent">PROPOSAL</span></h1>
-                            <p className="text-[10px] font-mono uppercase tracking-[0.5em] opacity-40">Strategic Partnership Proposal</p>
+                            <p className="type-caption font-mono uppercase tracking-[0.5em] opacity-40">Strategic Partnership Proposal</p>
                           </div>
                           <div className="text-right space-y-1">
-                            <p className="text-[10px] font-bold uppercase tracking-widest opacity-40">Date</p>
+                            <p className="type-caption font-bold uppercase tracking-widest opacity-40">Date</p>
                             <p className="text-sm font-light">{new Date().toLocaleDateString()}</p>
                           </div>
                         </div>
@@ -5067,7 +5149,7 @@ function AppContent() {
                         {/* Client Info */}
                         <div className="grid grid-cols-2 gap-12">
                           <div className="space-y-4">
-                            <p className="text-[10px] font-bold uppercase tracking-widest opacity-40">Prepared For</p>
+                            <p className="type-caption font-bold uppercase tracking-widest opacity-40">Prepared For</p>
                             <div className="space-y-1">
                               <p className="text-xl font-light">{selectedLead.name}</p>
                               <p className="text-sm opacity-60">{selectedLead.title}</p>
@@ -5075,7 +5157,7 @@ function AppContent() {
                             </div>
                           </div>
                           <div className="space-y-4 text-right">
-                            <p className="text-[10px] font-bold uppercase tracking-widest opacity-40">Prepared By</p>
+                            <p className="type-caption font-bold uppercase tracking-widest opacity-40">Prepared By</p>
                             <div className="space-y-1">
                               <p className="text-xl font-light">{companyProfile.name || 'LEADJIN Engine'}</p>
                               <p className="text-sm opacity-60">{companyProfile.tagline || 'Intelligence Division'}</p>
@@ -5100,21 +5182,21 @@ function AppContent() {
                             <table className="w-full text-left text-sm">
                               <thead className="bg-app-accent/10 border-b border-app-border">
                                 <tr>
-                                  <th className="p-6 font-bold uppercase tracking-widest text-[10px]">Service Item</th>
-                                  <th className="p-6 font-bold uppercase tracking-widest text-[10px] text-right">Investment</th>
+                                  <th className="p-6 font-bold uppercase tracking-widest type-caption">Service Item</th>
+                                  <th className="p-6 font-bold uppercase tracking-widest type-caption text-right">Investment</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-app-border">
                                 {quotationItems.map((item, idx) => (
                                   <tr key={idx}>
                                     <td className="p-6">{item.label}</td>
-                                    <td className="p-6 text-right font-mono">SAR ${Number(item.amount).toLocaleString()}</td>
+                                    <td className="p-6 text-right font-mono">{formatSAR(Number(item.amount), language)}</td>
                                   </tr>
                                 ))}
                                 <tr className="bg-app-accent/5">
                                   <td className="p-6 font-bold">Total Investment</td>
                                   <td className="p-6 text-right font-bold text-app-accent font-mono">
-                                    SAR ${quotationItems.reduce((s, i) => s + (Number(i.amount) || 0), 0).toLocaleString()}
+                                    {formatSAR(quotationItems.reduce((s, i) => s + (Number(i.amount) || 0), 0), language)}
                                   </td>
                                 </tr>
                               </tbody>
@@ -5124,8 +5206,8 @@ function AppContent() {
 
                         {/* Terms & Conditions */}
                         <div className="space-y-4 opacity-40">
-                          <p className="text-[10px] font-bold uppercase tracking-widest">Terms & Conditions</p>
-                          <p className="text-[9px] leading-relaxed">
+                          <p className="type-caption font-bold uppercase tracking-widest">Terms & Conditions</p>
+                          <p className="type-caption leading-relaxed">
                             This proposal is valid for 30 days. Services are provided on a month-to-month basis with a 30-day notice period for termination. All intelligence data remains the property of the client.
                           </p>
                         </div>
@@ -5134,16 +5216,16 @@ function AppContent() {
                         <div className="pt-12 border-t border-app-border flex justify-between items-end">
                           <div className="space-y-8">
                             <div className="w-64 border-b border-app-text/20 pb-2">
-                              <p className="text-[10px] font-mono opacity-20 italic">{language === 'ar' ? 'التوقيع المعتمد' : 'Authorised signature'}</p>
+                              <p className="type-caption font-mono opacity-20 italic">{language === 'ar' ? 'التوقيع المعتمد' : 'Authorised signature'}</p>
                             </div>
                             <div className="space-y-1">
                               <p className="text-sm font-light">{selectedLead.name}</p>
-                              <p className="text-[10px] font-bold uppercase tracking-widest opacity-40">Authorized Signatory</p>
+                              <p className="type-caption font-bold uppercase tracking-widest opacity-40">Authorized Signatory</p>
                             </div>
                           </div>
                           <div className="text-right">
                             <div className="w-48 h-48 border border-dashed border-app-border rounded-2xl flex items-center justify-center opacity-20">
-                              <p className="text-[10px] uppercase tracking-widest">Company Seal</p>
+                              <p className="type-caption uppercase tracking-widest">Company Seal</p>
                             </div>
                           </div>
                         </div>
@@ -5155,11 +5237,11 @@ function AppContent() {
                 {activeTab === 'quotation' && (
                   <div className="space-y-8 md:space-y-12">
                     <div className="flex justify-between items-center">
-                      <h4 className="text-[9px] md:text-[10px] font-bold uppercase tracking-[0.4em] opacity-40">Custom Quotation Builder</h4>
+                      <h4 className="type-caption type-caption font-bold uppercase tracking-[0.4em] opacity-40">Custom Quotation Builder</h4>
                       <button
                         onClick={handleCreateQuotation}
                         disabled={quotationLoading}
-                        className="flex items-center gap-2 px-4 py-2 bg-app-accent text-app-bg rounded-full text-[10px] font-bold uppercase tracking-widest hover:scale-105 transition-all disabled:opacity-50"
+                        className="flex items-center gap-2 px-4 py-2 bg-app-accent text-app-bg rounded-full type-caption font-bold uppercase tracking-widest hover:scale-105 transition-all disabled:opacity-50"
                       >
                         {quotationLoading ? <Loader2 size={14} className="animate-spin" /> : <FileText size={14} />}
                         Save Quotation
@@ -5169,7 +5251,7 @@ function AppContent() {
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                       {/* Line Items Builder */}
                       <div className="space-y-6">
-                        <h5 className="text-[10px] font-bold uppercase tracking-widest opacity-40">Service Line Items</h5>
+                        <h5 className="type-caption font-bold uppercase tracking-widest opacity-40">Service Line Items</h5>
                         <div className="space-y-3">
                           {quotationItems.map((item, idx) => (
                             <div key={idx} className="flex gap-3 items-center">
@@ -5200,7 +5282,7 @@ function AppContent() {
                               </div>
                               <button
                                 onClick={() => setQuotationItems(quotationItems.filter((_, i) => i !== idx))}
-                                className="text-rose-500/60 hover:text-rose-500 transition-colors"
+                                className="u-text-danger-soft hover:u-text-danger transition-colors"
                                 aria-label="Remove line item"
                               >
                                 <X size={14} />
@@ -5209,7 +5291,7 @@ function AppContent() {
                           ))}
                           <button
                             onClick={() => setQuotationItems([...quotationItems, { label: '', amount: '' }])}
-                            className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest opacity-40 hover:opacity-100 transition-opacity"
+                            className="flex items-center gap-2 type-caption font-bold uppercase tracking-widest opacity-40 hover:opacity-100 transition-opacity"
                           >
                             <Plus size={12} /> Add Line Item
                           </button>
@@ -5217,7 +5299,7 @@ function AppContent() {
 
                         {/* Total */}
                         <div className="glass p-6 rounded-2xl border border-app-accent/20 flex justify-between items-center">
-                          <span className="text-[10px] font-bold uppercase tracking-widest opacity-60">Total</span>
+                          <span className="type-caption font-bold uppercase tracking-widest opacity-60">Total</span>
                           <span className="text-xl font-light text-app-accent">
                             ${quotationItems.reduce((s, i) => s + (parseFloat(i.amount) || 0), 0).toLocaleString()}
                           </span>
@@ -5225,7 +5307,7 @@ function AppContent() {
 
                         {/* Notes + Validity */}
                         <div className="space-y-3">
-                          <label className="text-[10px] font-bold uppercase tracking-widest opacity-40">Payment Notes</label>
+                          <label className="type-caption font-bold uppercase tracking-widest opacity-40">Payment Notes</label>
                           <textarea
                             value={quotationNotes}
                             onChange={e => setQuotationNotes(e.target.value)}
@@ -5233,7 +5315,7 @@ function AppContent() {
                             className="w-full bg-app-accent/5 border border-app-border rounded-xl px-4 py-3 text-xs focus:outline-none focus:border-app-accent resize-none"
                           />
                           <div className="flex items-center gap-3">
-                            <label className="text-[10px] font-bold uppercase tracking-widest opacity-40 whitespace-nowrap">Valid for (days)</label>
+                            <label className="type-caption font-bold uppercase tracking-widest opacity-40 whitespace-nowrap">Valid for (days)</label>
                             <input
                               type="number"
                               value={quotationValidDays}
@@ -5246,21 +5328,21 @@ function AppContent() {
 
                       {/* Saved Quotations */}
                       <div className="space-y-6">
-                        <h5 className="text-[10px] font-bold uppercase tracking-widest opacity-40">Saved Quotations</h5>
+                        <h5 className="type-caption font-bold uppercase tracking-widest opacity-40">Saved Quotations</h5>
                         {quotations.length > 0 ? quotations.map((q: any) => (
                           <div key={q.id} className="glass p-6 rounded-3xl space-y-3 border-l-2 border-app-accent">
                             <div className="flex justify-between items-start">
                               <div>
-                                <p className="text-lg font-light">SAR ${(q.amount / 100).toLocaleString()}</p>
-                                <p className="text-[9px] font-mono opacity-40 uppercase">Quotation #{q.id}</p>
+                                <p className="text-lg font-light">{formatSAR(q.amount / 100, language)}</p>
+                                <p className="type-caption font-mono opacity-40 uppercase">Quotation #{q.id}</p>
                               </div>
-                              <span className={`px-2 py-1 rounded-full text-[8px] font-bold uppercase tracking-widest ${q.status === 'PAID' ? 'bg-emerald-500/20 text-emerald-500' : q.status === 'ACCEPTED' ? 'bg-yellow-500/20 text-yellow-400' : 'bg-app-accent/20 text-app-accent'}`}>
+                              <span className={`px-2 py-1 rounded-full type-caption font-bold uppercase tracking-widest ${q.status === 'PAID' ? 'u-bg-success-soft u-text-success' : q.status === 'ACCEPTED' ? 'u-bg-warning-soft u-text-warning' : 'bg-app-accent/20 text-app-accent'}`}>
                                 {q.status}
                               </span>
                             </div>
                             <button
                               onClick={() => handleDownloadQuotation(q)}
-                              className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-widest opacity-40 hover:opacity-100 hover:text-app-accent transition-all mt-1"
+                              className="flex items-center gap-1.5 type-caption font-bold uppercase tracking-widest opacity-40 hover:opacity-100 hover:text-app-accent transition-all mt-1"
                             >
                               <Download size={11} /> Download PDF
                             </button>
@@ -5273,7 +5355,7 @@ function AppContent() {
                                       const res = await authFetch(`/api/quotations/${selectedLead.lead_id}`);
                                       setQuotations(await res.json());
                                     }}
-                                    className="text-[9px] font-bold uppercase tracking-widest opacity-60 hover:opacity-100 hover:text-yellow-400 transition-all"
+                                    className="type-caption font-bold uppercase tracking-widest opacity-60 hover:opacity-100 hover:u-text-warning transition-all"
                                   >
                                     Mark Accepted
                                   </button>
@@ -5285,7 +5367,7 @@ function AppContent() {
                                       const res = await authFetch(`/api/quotations/${selectedLead.lead_id}`);
                                       setQuotations(await res.json());
                                     }}
-                                    className="text-[9px] font-bold uppercase tracking-widest opacity-60 hover:opacity-100 hover:text-emerald-400 transition-all"
+                                    className="type-caption font-bold uppercase tracking-widest opacity-60 hover:opacity-100 hover:u-text-success transition-all"
                                   >
                                     Mark Paid
                                   </button>
@@ -5295,7 +5377,7 @@ function AppContent() {
                           </div>
                         )) : (
                           <div className="h-32 border border-dashed border-app-border rounded-3xl flex items-center justify-center opacity-20">
-                            <p className="text-[10px] uppercase tracking-widest">No quotations yet</p>
+                            <p className="type-caption uppercase tracking-widest">No quotations yet</p>
                           </div>
                         )}
                       </div>
@@ -5306,11 +5388,11 @@ function AppContent() {
                 {activeTab === 'calendar' && (
                   <div className="space-y-8 md:space-y-12">
                     <div className="flex justify-between items-center">
-                      <h4 className="text-[9px] md:text-[10px] font-bold uppercase tracking-[0.4em] opacity-40">Calendar Booking</h4>
+                      <h4 className="type-caption type-caption font-bold uppercase tracking-[0.4em] opacity-40">Calendar Booking</h4>
                       <button 
                         onClick={handleBookMeeting}
                         disabled={bookingLoading}
-                        className="flex items-center gap-2 px-4 py-2 bg-app-accent text-app-bg rounded-full text-[10px] font-bold uppercase tracking-widest hover:scale-105 transition-all disabled:opacity-50"
+                        className="flex items-center gap-2 px-4 py-2 bg-app-accent text-app-bg rounded-full type-caption font-bold uppercase tracking-widest hover:scale-105 transition-all disabled:opacity-50"
                       >
                         {bookingLoading ? <Loader2 size={14} className="animate-spin" /> : <Clock size={14} />}
                         Book Discovery Call
@@ -5319,41 +5401,41 @@ function AppContent() {
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                       <div className="space-y-6">
-                        <h5 className="text-[10px] font-bold uppercase tracking-widest opacity-40">Upcoming Meetings</h5>
+                        <h5 className="type-caption font-bold uppercase tracking-widest opacity-40">Upcoming Meetings</h5>
                         <div className="space-y-4">
                           {bookings.length > 0 ? bookings.map(book => (
                             <div key={book.id} className="glass p-6 rounded-3xl space-y-4 border-l-2 border-app-accent">
                               <div className="flex justify-between items-start">
                                 <div>
                                   <p className="text-sm font-light">{book.summary}</p>
-                                  <p className="text-[9px] font-mono opacity-40 uppercase">{book.start_time ? new Date(book.start_time).toLocaleString() : 'Time TBD'}</p>
+                                  <p className="type-caption font-mono opacity-40 uppercase">{book.start_time ? new Date(book.start_time).toLocaleString() : 'Time TBD'}</p>
                                 </div>
-                                <span className="px-2 py-1 rounded-full text-[8px] font-bold uppercase tracking-widest bg-app-accent/20 text-app-accent">
+                                <span className="px-2 py-1 rounded-full type-caption font-bold uppercase tracking-widest bg-app-accent/20 text-app-accent">
                                   {book.status}
                                 </span>
                               </div>
                             </div>
                           )) : (
                             <div className="h-32 border border-dashed border-app-border rounded-3xl flex items-center justify-center opacity-20">
-                              <p className="text-[10px] uppercase tracking-widest">No meetings scheduled</p>
+                              <p className="type-caption uppercase tracking-widest">No meetings scheduled</p>
                             </div>
                           )}
                         </div>
                       </div>
 
                       <div className="space-y-6">
-                        <h5 className="text-[10px] font-bold uppercase tracking-widest opacity-40">Availability Settings</h5>
+                        <h5 className="type-caption font-bold uppercase tracking-widest opacity-40">Availability Settings</h5>
                         <div className="glass p-8 rounded-[40px] space-y-6 border border-app-border">
                           <div className="flex items-center gap-3">
                             <ShieldCheck size={20} className="text-app-accent" />
                             <p className="text-sm font-light">Google Calendar Sync</p>
                           </div>
-                          <p className="text-[11px] opacity-60 leading-relaxed">
+                          <p className="type-caption opacity-60 leading-relaxed">
                             Your calendar is currently synced with <strong>{ (typeof process !== 'undefined' && process.env?.GOOGLE_CALENDAR_ID) || 'leadjin-engine@google.com'}</strong>.
                             Timezone: <strong>{Intl.DateTimeFormat().resolvedOptions().timeZone}</strong>.
                           </p>
                           <div className="p-4 bg-app-accent/5 rounded-2xl border border-app-accent/20">
-                            <p className="text-[9px] leading-relaxed opacity-60">
+                            <p className="type-caption leading-relaxed opacity-60">
                               * Discovery calls are automatically set to 45 minutes with a 15-minute buffer.
                             </p>
                           </div>
@@ -5380,14 +5462,14 @@ function AppContent() {
                 </button>
                 <button 
                   onClick={(e) => toggleContacted(e, selectedLead.lead_id)}
-                  className={`flex-1 flex items-center justify-center gap-2 py-3 md:py-4 rounded-2xl text-[9px] md:text-[10px] font-bold uppercase tracking-widest transition-all ${contactedLeads.has(selectedLead.lead_id) ? 'bg-app-accent text-app-bg' : 'glass hover:bg-app-accent/10'}`}
+                  className={`flex-1 flex items-center justify-center gap-2 py-3 md:py-4 rounded-2xl type-caption type-caption font-bold uppercase tracking-widest transition-all ${contactedLeads.has(selectedLead.lead_id) ? 'bg-app-accent text-app-bg' : 'glass hover:bg-app-accent/10'}`}
                 >
                   <CheckCircle2 size={14} />
                   {contactedLeads.has(selectedLead.lead_id) ? t.contacted : t.markContacted}
                 </button>
                 <button 
                   onClick={handleInitiateCampaign}
-                  className="flex-1 flex items-center justify-center gap-2 py-3 md:py-4 bg-app-accent text-app-bg rounded-2xl text-[9px] md:text-[10px] font-bold uppercase tracking-widest hover:scale-[1.02] active:scale-[0.98] transition-all"
+                  className="flex-1 flex items-center justify-center gap-2 py-3 md:py-4 bg-app-accent text-app-bg rounded-2xl type-caption type-caption font-bold uppercase tracking-widest hover:scale-[1.02] active:scale-[0.98] transition-all"
                 >
                   <Send size={14} className="rtl:rotate-180" />
                   {t.initiate}
@@ -5448,7 +5530,7 @@ function AppContent() {
                         <Database size={20} />
                       </div>
                       <h4 className="font-bold text-sm">Spatial Layer</h4>
-                      <p className="text-[11px] opacity-60 leading-relaxed">Verification of physical business existence via geospatial grounding. Eliminates non-existent entities.</p>
+                      <p className="type-caption opacity-60 leading-relaxed">Verification of physical business existence via geospatial grounding. Eliminates non-existent entities.</p>
                     </div>
                     
                     <div className="p-6 glass rounded-3xl border border-app-accent/10 space-y-3">
@@ -5456,7 +5538,7 @@ function AppContent() {
                         <ShieldCheck size={20} />
                       </div>
                       <h4 className="font-bold text-sm">Semantic Layer</h4>
-                      <p className="text-[11px] opacity-60 leading-relaxed">Cross-platform digital twin synthesis. Merges LinkedIn, Web, and News data into a unified profile.</p>
+                      <p className="type-caption opacity-60 leading-relaxed">Cross-platform digital twin synthesis. Merges LinkedIn, Web, and News data into a unified profile.</p>
                     </div>
                     
                     <div className="p-6 glass rounded-3xl border border-app-accent/10 space-y-3">
@@ -5464,7 +5546,7 @@ function AppContent() {
                         <Trophy size={20} />
                       </div>
                       <h4 className="font-bold text-sm">Cultural Layer</h4>
-                      <p className="text-[11px] opacity-60 leading-relaxed">Alignment with regional strategic goals (e.g. Saudi Vision 2030). Contextualizes leads for local relevance.</p>
+                      <p className="type-caption opacity-60 leading-relaxed">Alignment with regional strategic goals (e.g. Saudi Vision 2030). Contextualizes leads for local relevance.</p>
                     </div>
                   </div>
                 </section>
@@ -5477,7 +5559,7 @@ function AppContent() {
                   <p className="text-sm opacity-70 leading-relaxed">
                     Each lead generated by GSSE is assigned a unique Logic Hash and a Digital Signature. This signature is generated using a proprietary algorithm that factors in the harvest timestamp, the specific AI model parameters, and the source data entropy. This ensures that the lead data is unique to the LEADJIN platform and provides an immutable audit trail for IP protection.
                   </p>
-                  <div className="p-4 bg-app-accent/5 rounded-2xl border border-app-accent/10 font-mono text-[10px] text-app-accent/60">
+                  <div className="p-4 bg-app-accent/5 rounded-2xl border border-app-accent/10 font-mono type-caption text-app-accent/60">
                     SIGNATURE_ALGO: SHA-256(TIMESTAMP + MODEL_ID + DATA_ENTROPY)
                   </div>
                 </section>
@@ -5494,7 +5576,7 @@ function AppContent() {
               </div>
               
               <div className="p-6 bg-app-accent/5 border-t border-app-accent/10 flex justify-center">
-                <p className="text-[10px] font-bold uppercase tracking-[0.3em] opacity-40">© 2024 LEADJIN - All Rights Reserved</p>
+                <p className="type-caption font-bold uppercase tracking-[0.3em] opacity-40">© 2024 LEADJIN - All Rights Reserved</p>
               </div>
             </motion.div>
           </motion.div>
@@ -5559,8 +5641,8 @@ function AppContent() {
             className="fixed bottom-8 left-1/2 -translate-x-1/2 z-[100] px-6 py-3 glass rounded-2xl border border-app-border shadow-2xl flex items-center gap-3 min-w-[300px]"
           >
             <div className={`w-2 h-2 rounded-full ${
-              notification.type === 'success' ? 'bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.5)]' : 
-              notification.type === 'error' ? 'bg-rose-500 shadow-[0_0_10px_rgba(244,63,94,0.5)]' : 
+              notification.type === 'success' ? 'u-bg-success shadow-[0_0_10px_rgba(16,185,129,0.5)]' : 
+              notification.type === 'error' ? 'u-bg-danger shadow-[0_0_10px_rgba(244,63,94,0.5)]' : 
               'bg-app-accent shadow-[0_0_10px_rgba(242,125,38,0.5)]'
             }`} />
             <p className="text-xs font-bold uppercase tracking-widest">{notification.message}</p>
@@ -5731,7 +5813,7 @@ function AppWithLanding() {
 
           <form onSubmit={handleCompanySubmit} className="glass rounded-[24px] p-8 space-y-5">
             <div>
-              <label className="block text-[10px] font-bold uppercase tracking-widest opacity-40 mb-2">Company Name *</label>
+              <label className="block type-caption font-bold uppercase tracking-widest opacity-40 mb-2">Company Name *</label>
               <input
                 type="text"
                 value={companyForm.company_name}
@@ -5742,7 +5824,7 @@ function AppWithLanding() {
               />
             </div>
             <div>
-              <label className="block text-[10px] font-bold uppercase tracking-widest opacity-40 mb-2">Tagline</label>
+              <label className="block type-caption font-bold uppercase tracking-widest opacity-40 mb-2">Tagline</label>
               <input
                 type="text"
                 value={companyForm.company_tagline}
@@ -5752,7 +5834,7 @@ function AppWithLanding() {
               />
             </div>
             <div>
-              <label className="block text-[10px] font-bold uppercase tracking-widest opacity-40 mb-2">Company Email *</label>
+              <label className="block type-caption font-bold uppercase tracking-widest opacity-40 mb-2">Company Email *</label>
               <input
                 type="email"
                 value={companyForm.company_email}
@@ -5764,7 +5846,7 @@ function AppWithLanding() {
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-[10px] font-bold uppercase tracking-widest opacity-40 mb-2">Phone</label>
+                <label className="block type-caption font-bold uppercase tracking-widest opacity-40 mb-2">Phone</label>
                 <input
                   type="tel"
                   value={companyForm.company_phone}
@@ -5774,7 +5856,7 @@ function AppWithLanding() {
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-bold uppercase tracking-widest opacity-40 mb-2">Website</label>
+                <label className="block type-caption font-bold uppercase tracking-widest opacity-40 mb-2">Website</label>
                 <input
                   type="url"
                   value={companyForm.company_website}
@@ -5786,7 +5868,7 @@ function AppWithLanding() {
             </div>
 
             {companyError && (
-              <p className="text-red-400 text-xs">{companyError}</p>
+              <p className="u-text-danger text-xs">{companyError}</p>
             )}
 
             <button

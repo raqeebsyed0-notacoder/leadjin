@@ -48,15 +48,15 @@ interface CompanyCardProps {
 function badgeClasses(tag: SourceTag): string {
   switch (tag) {
     case 'stated':
-      return 'bg-emerald-50 text-emerald-700';
+      return 'u-bg-success-soft u-text-success-strong';
     case 'website':
-      return 'bg-blue-50 text-blue-700';
+      return 'u-bg-info-soft u-text-info-strong';
     case 'cr':
-      return 'bg-violet-50 text-violet-700';
+      return 'u-bg-accent-soft u-text-accent-strong';
     case 'inferred':
-      return 'bg-amber-50 text-amber-700';
+      return 'u-bg-warning-soft u-text-warning-strong';
     default:
-      return 'bg-zinc-100 text-zinc-600';
+      return 'u-bg-neutral-soft u-text-neutral-strong';
   }
 }
 
@@ -85,10 +85,10 @@ export const CompanyCard: React.FC<CompanyCardProps> = ({
   editable = true,
 }) => {
   return (
-    <section className="rounded-xl border border-zinc-200 bg-white p-5">
+    <section className="rounded-xl border u-border-neutral-soft bg-white p-5">
       <header className="mb-4">
-        <h2 className="text-lg font-semibold text-zinc-900">{i18n.t('companyCardTitle')}</h2>
-        <p className="text-sm text-zinc-500">
+        <h2 className="text-lg font-semibold u-text-neutral-strong">{i18n.t('companyCardTitle')}</h2>
+        <p className="text-sm u-text-neutral">
           {i18n.t('companyCardHelp')}
         </p>
       </header>
@@ -97,8 +97,8 @@ export const CompanyCard: React.FC<CompanyCardProps> = ({
         {FIELD_DEFS.map((def) => (
           <div key={def.key} className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <dt className="text-sm font-medium text-zinc-900">{i18n.t(def.label)}</dt>
-              <dd className="mt-0.5 text-sm text-zinc-600">
+              <dt className="text-sm font-medium u-text-neutral-strong">{i18n.t(def.label)}</dt>
+              <dd className="mt-0.5 text-sm u-text-neutral-strong">
                 {card[def.key] ?? '—'}
               </dd>
             </div>
@@ -107,7 +107,7 @@ export const CompanyCard: React.FC<CompanyCardProps> = ({
               <button
                 type="button"
                 onClick={() => onEdit(def.key, card[def.key] ?? '')}
-                className="rounded-lg p-2 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+                className="rounded-lg p-2 u-text-neutral hover:u-bg-neutral-soft hover:u-text-neutral-strong"
                 aria-label={`${i18n.t('edit')} ${i18n.t(def.label)}`}
               >
                 <svg

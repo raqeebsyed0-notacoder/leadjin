@@ -1,0 +1,17 @@
+light 1280 autopilot violations 0 nodes 0
+light 1280 pipeline violations 0 nodes 0
+light 1280 analytics violations 0 nodes 0
+light 1280 settings violations 0 nodes 0
+light 390 autopilot violations 1 nodes 1
+light 390 pipeline violations 1 nodes 1
+light 390 analytics violations 1 nodes 1
+light 390 settings violations 1 nodes 1
+dark 1280 autopilot violations 0 nodes 0
+dark 1280 pipeline violations 0 nodes 0
+dark 1280 analytics violations 0 nodes 0
+dark 1280 settings violations 0 nodes 0
+dark 390 autopilot violations 1 nodes 1
+dark 390 pipeline violations 1 nodes 1
+dark 390 analytics violations 1 nodes 1
+dark 390 settings violations 1 nodes 1
+CONTRAST_NODES 0 TOTAL_VIOLATION_TYPES 8

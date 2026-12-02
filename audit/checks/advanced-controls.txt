@@ -1,0 +1,11 @@
+Configure Profile controls re-tested individually (fresh page each), 2026-11-30
+CRITERIA: found by accessible name | click accepted | aria-pressed flips | selected vs unselected visually different | inputs accept text
+
+Rapid      | found yes | clicked yes | pressed true  -> true  | bg rgb(26,102,194) -> rgb(26,102,194) | PASS (already selected by default)
+Flash      | found yes | clicked yes | pressed false -> true  | bg rgb(255,255,255) -> rgb(26,102,194) | PASS
+Pro 2.5    | found yes | clicked yes | pressed false -> true  | bg rgb(255,255,255) -> rgb(26,102,194) | PASS
+Company size range  | found 1 | accepts text true | PASS
+Target geography    | found 1 | accepts text true | PASS
+Target job titles   | found 1 | accepts text true | PASS
+
+RESULT: 6 / 6 exercised, 0 unexercised. Unselected chips no longer render at reduced opacity (they were opacity-60, which read as disabled).

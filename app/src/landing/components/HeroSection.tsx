@@ -49,16 +49,16 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ t, language, darkMode,
             className="flex flex-wrap gap-2 mb-8"
           >
             <div className="pill">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 mr-1.5 rtl:mr-0 rtl:ml-1.5" />
-              <span className="text-[10px] font-bold tracking-[0.12em] uppercase">{t.hero.nowLive}</span>
+              <span className="w-1.5 h-1.5 rounded-full u-bg-success mr-1.5 rtl:mr-0 rtl:ml-1.5" />
+              <span className="type-caption font-bold tracking-[0.12em] uppercase">{t.hero.nowLive}</span>
             </div>
             <div className="pill">
-              <span className="w-1.5 h-1.5 rounded-full bg-blue-500 mr-1.5 rtl:mr-0 rtl:ml-1.5" />
-              <span className="text-[10px] font-bold tracking-[0.12em] uppercase">{t.hero.majlisMode}</span>
+              <span className="w-1.5 h-1.5 rounded-full u-bg-info mr-1.5 rtl:mr-0 rtl:ml-1.5" />
+              <span className="type-caption font-bold tracking-[0.12em] uppercase">{t.hero.majlisMode}</span>
             </div>
             <div className="pill">
-              <span className="w-1.5 h-1.5 rounded-full bg-blue-500 mr-1.5 rtl:mr-0 rtl:ml-1.5" />
-              <span className="text-[10px] font-bold tracking-[0.12em] uppercase">{t.hero.v2030Engine}</span>
+              <span className="w-1.5 h-1.5 rounded-full u-bg-info mr-1.5 rtl:mr-0 rtl:ml-1.5" />
+              <span className="type-caption font-bold tracking-[0.12em] uppercase">{t.hero.v2030Engine}</span>
             </div>
           </motion.div>
 
@@ -71,7 +71,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ t, language, darkMode,
           >
             <span className="block">{t.hero.line1}</span>
             <span className="block">{t.hero.line2}</span>
-            <span className="block font-bold text-[#3182ce]">
+            <span className="block font-bold text-[var(--accent-default)]">
               {t.hero.line3.split(' ').slice(0, -1).join(' ')}{' '}
               <MorphingText phrases={morphingPhrases} interval={3000} />
             </span>
@@ -96,7 +96,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ t, language, darkMode,
           >
             <MagneticButton
               onClick={onCtaClick}
-              className="px-8 py-3.5 rounded-lg bg-[#3182ce] text-white text-sm font-medium uppercase tracking-wide hover:bg-[#2b6cb0] transition-all"
+              className="px-8 py-3.5 rounded-lg bg-[var(--accent-default)] text-[var(--text-on-accent)] text-sm font-medium uppercase tracking-wide hover:bg-[var(--accent-hover)] transition-all"
             >
               {t.hero.ctaPrimary}
             </MagneticButton>

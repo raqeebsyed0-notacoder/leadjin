@@ -17,7 +17,7 @@ export const ComparisonSection: React.FC<ComparisonSectionProps> = ({ t }) => {
           transition={{ duration: 0.6 }}
           className="mb-12"
         >
-          <div className="text-[10px] font-bold tracking-[0.15em] uppercase opacity-40 mb-3 text-app-text">
+          <div className="type-caption font-bold tracking-[0.15em] uppercase opacity-40 mb-3 text-app-text">
             {t.comparison.eyebrow}
           </div>
           <h2 className="text-[clamp(22px,2.8vw,38px)] font-light leading-[1.2] tracking-[-0.02em] text-app-text">
@@ -35,13 +35,13 @@ export const ComparisonSection: React.FC<ComparisonSectionProps> = ({ t }) => {
         >
           {/* Header Row */}
           <div className="grid grid-cols-[2fr_1fr_1fr] md:grid-cols-[2fr_1fr_1fr] px-6 py-3 border-b border-app-border bg-app-accent/5">
-            <div className="text-[10px] font-bold tracking-[0.12em] uppercase opacity-35 text-app-text">
+            <div className="type-caption font-bold tracking-[0.12em] uppercase opacity-35 text-app-text">
               {t.comparison.headers[0]}
             </div>
-            <div className="text-[10px] font-bold tracking-[0.12em] uppercase text-app-text text-center">
+            <div className="type-caption font-bold tracking-[0.12em] uppercase text-app-text text-center">
               {t.comparison.headers[1]}
             </div>
-            <div className="text-[10px] font-bold tracking-[0.12em] uppercase opacity-35 text-app-text text-center">
+            <div className="type-caption font-bold tracking-[0.12em] uppercase opacity-35 text-app-text text-center">
               {t.comparison.headers[2]}
             </div>
           </div>
@@ -55,7 +55,7 @@ export const ComparisonSection: React.FC<ComparisonSectionProps> = ({ t }) => {
               <div className="text-sm opacity-55 text-app-text pr-4">{row[0]}</div>
               <div className="flex justify-center">
                 {row[1] ? (
-                  <span className="text-emerald-500 text-sm font-semibold flex items-center gap-1">
+                  <span className="u-text-success text-sm font-semibold flex items-center gap-1">
                     <Check size={16} />
                   </span>
                 ) : (
@@ -64,7 +64,7 @@ export const ComparisonSection: React.FC<ComparisonSectionProps> = ({ t }) => {
               </div>
               <div className="flex justify-center">
                 {row[2] ? (
-                  <span className="text-emerald-500 text-sm font-semibold flex items-center gap-1">
+                  <span className="u-text-success text-sm font-semibold flex items-center gap-1">
                     <Check size={16} />
                   </span>
                 ) : (
