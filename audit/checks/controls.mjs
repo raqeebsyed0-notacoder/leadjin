@@ -14,9 +14,9 @@ const L = { advanced: ['Advanced', 'متقدم'], harvest: ['Harvest', 'اكتش
 
 const browser = await chromium.launch();
 const api = await browser.newContext();
-const reg = await api.request.post(BASE + '/api/auth/register', { data: { email: `ctl_${Date.now()}@example.invalid`, password: PW } });
-const token = (await reg.json()).token;
 const PW = 'Audit-' + Math.random().toString(36).slice(2);
+const reg = await api.request.post(BASE + '/api/auth/register', { data: { email: `ctl_${Date.now()}@example.invalid`, password: PW } }); // fixture account: PW is a per-run variable, never a stored credential
+const token = (await reg.json()).token;
 const rows = [];
 const esc = (s) => String(s == null ? '' : s).replace(/"/g, '""').replace(/\s+/g, ' ').slice(0, 120);
 

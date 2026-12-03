@@ -1,0 +1,262 @@
+[
+  {
+    "theme": "light",
+    "width": 1280,
+    "view": "autopilot",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/v2-light-1280-autopilot.png",
+    "text": "CRM\n\nMAIN MENU\n\nAUTOPILOT\nADVANCED\nHARVEST\nPIPELINE\nANALYTICS\n\nINTELLIGENCE\n\nMAJLIS MODE\nVISION 2030\nAPPLICATION SETTING"
+  },
+  {
+    "theme": "light",
+    "width": 1280,
+    "view": "pipeline",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/v2-light-1280-pipeline.png",
+    "text": "CRM\n\nالقائمة الرئيسية\n\nالوحدة الذكية\nمتقدم\nاكتشف العملاء\nمسار المبيعات\nالتحليلات\n\nالذكاء الاصطناعي\n\nوضع المجلس\nرؤية 2030"
+  },
+  {
+    "theme": "light",
+    "width": 1280,
+    "view": "analytics",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/v2-light-1280-analytics.png",
+    "text": "CRM\n\nMAIN MENU\n\nAUTOPILOT\nADVANCED\nHARVEST\nPIPELINE\nANALYTICS\n\nINTELLIGENCE\n\nMAJLIS MODE\nVISION 2030\nAPPLICATION SETTING"
+  },
+  {
+    "theme": "light",
+    "width": 1280,
+    "view": "settings",
+    "violations": 1,
+    "nodes": 1,
+    "detail": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "nodes": 1,
+        "help": "Elements must meet minimum color contrast ratio thresholds",
+        "sample": [
+          ".py-1"
+        ]
+      }
+    ],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/v2-light-1280-settings.png",
+    "text": "CRM\n\nالقائمة الرئيسية\n\nالوحدة الذكية\nمتقدم\nاكتشف العملاء\nمسار المبيعات\nالتحليلات\n\nالذكاء الاصطناعي\n\nوضع المجلس\nرؤية 2030"
+  },
+  {
+    "theme": "light",
+    "width": 1280,
+    "view": "harvest",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/v2-light-1280-harvest.png",
+    "text": "CRM\n\nMAIN MENU\n\nAUTOPILOT\nADVANCED\nHARVEST\nPIPELINE\nANALYTICS\n\nINTELLIGENCE\n\nMAJLIS MODE\nVISION 2030\nAPPLICATION SETTING"
+  },
+  {
+    "theme": "light",
+    "width": 1280,
+    "view": "advanced",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/v2-light-1280-advanced.png",
+    "text": "CRM\n\nالقائمة الرئيسية\n\nالوحدة الذكية\nمتقدم\nاكتشف العملاء\nمسار المبيعات\nالتحليلات\n\nالذكاء الاصطناعي\n\nوضع المجلس\nرؤية 2030"
+  },
+  {
+    "theme": "light",
+    "width": 390,
+    "view": "autopilot",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/v2-light-390-autopilot.png",
+    "text": "CRM\nSkip to content\nLEADJIN\nAR\nAutopilot\n\nGoal, report, decisions and Jin status\n\nOPEN ADVANCED\nGOAL\nName\nLead generatio"
+  },
+  {
+    "theme": "light",
+    "width": 390,
+    "view": "pipeline",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/v2-light-390-pipeline.png",
+    "text": "CRM\nSkip to content\nLEADJIN\nAR\nLead Pipeline\n\nSELF-RELIANT CRM ENGINE\n\nALL\nHOT\nWARM\nCOLD\n\nTOTAL VALUE\n\nSAR 0\n\nAVG. SCORE"
+  },
+  {
+    "theme": "light",
+    "width": 390,
+    "view": "analytics",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/v2-light-390-analytics.png",
+    "text": "CRM\nSkip to content\nLEADJIN\nAR\nEngine Intelligence\n\nREAL-TIME PERFORMANCE METRICS\n\nRange: last 30 days\n\n7D\n30D\n90D\nALL\n\n"
+  },
+  {
+    "theme": "light",
+    "width": 390,
+    "view": "settings",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/v2-light-390-settings.png",
+    "text": "CRM\nSkip to content\nLEADJIN\nAR\nApplication Settings\n\nSYSTEM CONFIGURATION & PREFERENCES\n\nGeneral\nIntegrations\nOutreach &"
+  },
+  {
+    "theme": "light",
+    "width": 390,
+    "view": "harvest",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/v2-light-390-harvest.png",
+    "text": "CRM\nSkip to content\nLEADJIN\nAR\nSCORE\nLEAD\n\nREADY TO HARVEST\n\nLive hunt progress\nLIVE\nWaiting for the next hunt…\n\nSteps a"
+  },
+  {
+    "theme": "light",
+    "width": 390,
+    "view": "advanced",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/v2-light-390-advanced.png",
+    "text": "CRM\nSkip to content\nLEADJIN\nAR\nConfigure Profile\n\nDEFINE YOUR IDEAL CUSTOMER PROFILE (ICP)\n\n1. Your Company Profile\nYOUR"
+  },
+  {
+    "theme": "dark",
+    "width": 1280,
+    "view": "autopilot",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/v2-dark-1280-autopilot.png",
+    "text": "CRM\n\nMAIN MENU\n\nAUTOPILOT\nADVANCED\nHARVEST\nPIPELINE\nANALYTICS\n\nINTELLIGENCE\n\nMAJLIS MODE\nVISION 2030\nAPPLICATION SETTING"
+  },
+  {
+    "theme": "dark",
+    "width": 1280,
+    "view": "pipeline",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/v2-dark-1280-pipeline.png",
+    "text": "CRM\n\nالقائمة الرئيسية\n\nالوحدة الذكية\nمتقدم\nاكتشف العملاء\nمسار المبيعات\nالتحليلات\n\nالذكاء الاصطناعي\n\nوضع المجلس\nرؤية 2030"
+  },
+  {
+    "theme": "dark",
+    "width": 1280,
+    "view": "analytics",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/v2-dark-1280-analytics.png",
+    "text": "CRM\n\nMAIN MENU\n\nAUTOPILOT\nADVANCED\nHARVEST\nPIPELINE\nANALYTICS\n\nINTELLIGENCE\n\nMAJLIS MODE\nVISION 2030\nAPPLICATION SETTING"
+  },
+  {
+    "theme": "dark",
+    "width": 1280,
+    "view": "settings",
+    "violations": 1,
+    "nodes": 1,
+    "detail": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "nodes": 1,
+        "help": "Elements must meet minimum color contrast ratio thresholds",
+        "sample": [
+          ".py-1"
+        ]
+      }
+    ],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/v2-dark-1280-settings.png",
+    "text": "CRM\n\nالقائمة الرئيسية\n\nالوحدة الذكية\nمتقدم\nاكتشف العملاء\nمسار المبيعات\nالتحليلات\n\nالذكاء الاصطناعي\n\nوضع المجلس\nرؤية 2030"
+  },
+  {
+    "theme": "dark",
+    "width": 1280,
+    "view": "harvest",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/v2-dark-1280-harvest.png",
+    "text": "CRM\n\nMAIN MENU\n\nAUTOPILOT\nADVANCED\nHARVEST\nPIPELINE\nANALYTICS\n\nINTELLIGENCE\n\nMAJLIS MODE\nVISION 2030\nAPPLICATION SETTING"
+  },
+  {
+    "theme": "dark",
+    "width": 1280,
+    "view": "advanced",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/v2-dark-1280-advanced.png",
+    "text": "CRM\n\nالقائمة الرئيسية\n\nالوحدة الذكية\nمتقدم\nاكتشف العملاء\nمسار المبيعات\nالتحليلات\n\nالذكاء الاصطناعي\n\nوضع المجلس\nرؤية 2030"
+  },
+  {
+    "theme": "dark",
+    "width": 390,
+    "view": "autopilot",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/v2-dark-390-autopilot.png",
+    "text": "CRM\nSkip to content\nLEADJIN\nAR\nAutopilot\n\nGoal, report, decisions and Jin status\n\nOPEN ADVANCED\nGOAL\nName\nLead generatio"
+  },
+  {
+    "theme": "dark",
+    "width": 390,
+    "view": "pipeline",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/v2-dark-390-pipeline.png",
+    "text": "CRM\nSkip to content\nLEADJIN\nAR\nLead Pipeline\n\nSELF-RELIANT CRM ENGINE\n\nALL\nHOT\nWARM\nCOLD\n\nTOTAL VALUE\n\nSAR 0\n\nAVG. SCORE"
+  },
+  {
+    "theme": "dark",
+    "width": 390,
+    "view": "analytics",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/v2-dark-390-analytics.png",
+    "text": "CRM\nSkip to content\nLEADJIN\nAR\nEngine Intelligence\n\nREAL-TIME PERFORMANCE METRICS\n\nRange: last 30 days\n\n7D\n30D\n90D\nALL\n\n"
+  },
+  {
+    "theme": "dark",
+    "width": 390,
+    "view": "settings",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/v2-dark-390-settings.png",
+    "text": "CRM\nSkip to content\nLEADJIN\nAR\nApplication Settings\n\nSYSTEM CONFIGURATION & PREFERENCES\n\nGeneral\nIntegrations\nOutreach &"
+  },
+  {
+    "theme": "dark",
+    "width": 390,
+    "view": "harvest",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/v2-dark-390-harvest.png",
+    "text": "CRM\nSkip to content\nLEADJIN\nAR\nSCORE\nLEAD\n\nREADY TO HARVEST\n\nLive hunt progress\nLIVE\nWaiting for the next hunt…\n\nSteps a"
+  },
+  {
+    "theme": "dark",
+    "width": 390,
+    "view": "advanced",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/v2-dark-390-advanced.png",
+    "text": "CRM\nSkip to content\nLEADJIN\nAR\nConfigure Profile\n\nDEFINE YOUR IDEAL CUSTOMER PROFILE (ICP)\n\n1. Your Company Profile\nYOUR"
+  }
+]

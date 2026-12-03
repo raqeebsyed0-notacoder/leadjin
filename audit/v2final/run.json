@@ -1,0 +1,30 @@
+{
+  "base": "http://127.0.0.1:3461",
+  "at": "2026-12-01T09:28:12.739Z",
+  "pages": [
+    {
+      "theme": "light",
+      "width": 1280,
+      "consoleErrors": 0,
+      "errors": []
+    },
+    {
+      "theme": "light",
+      "width": 390,
+      "consoleErrors": 0,
+      "errors": []
+    },
+    {
+      "theme": "dark",
+      "width": 1280,
+      "consoleErrors": 0,
+      "errors": []
+    },
+    {
+      "theme": "dark",
+      "width": 390,
+      "consoleErrors": 0,
+      "errors": []
+    }
+  ]
+}

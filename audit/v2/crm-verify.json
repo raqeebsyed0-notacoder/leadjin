@@ -1,0 +1,122 @@
+{
+  "base": "http://127.0.0.1:3461",
+  "at": "2026-12-01T10:01:53.023Z",
+  "checks": [
+    {
+      "name": "board renders six stage columns",
+      "pass": true,
+      "detail": "6 columns"
+    },
+    {
+      "name": "board renders real lead cards",
+      "pass": true,
+      "detail": "310 cards"
+    },
+    {
+      "name": "every column shows a real total",
+      "pass": true,
+      "detail": "SAR 0 | SAR 0 | SAR 0 | SAR 0 | SAR 0 | SAR 0"
+    },
+    {
+      "name": "Cmd+K opens the command palette",
+      "pass": true,
+      "detail": "visible=true"
+    },
+    {
+      "name": "palette filters results",
+      "pass": true,
+      "detail": "1 options for \"board\""
+    },
+    {
+      "name": "Escape closes the palette",
+      "pass": true,
+      "detail": "closed"
+    },
+    {
+      "name": "record panel opens with four tabs",
+      "pass": true,
+      "detail": "4 tabs"
+    },
+    {
+      "name": "activity tab reads real events (or an explicit empty state)",
+      "pass": true,
+      "detail": "No recorded activity for this lead yet. Only real events appear here."
+    },
+    {
+      "name": "Escape closes the panel and returns focus to the card",
+      "pass": true,
+      "detail": "panelGone=true focusBack=true"
+    },
+    {
+      "name": "axe: zero violations on the CRM surface (light)",
+      "pass": true,
+      "detail": "[]"
+    },
+    {
+      "name": "table shows the same records",
+      "pass": true,
+      "detail": "310 rows"
+    },
+    {
+      "name": "column sort is announced with aria-sort",
+      "pass": true,
+      "detail": "1 sorted header"
+    },
+    {
+      "name": "stage filter narrows the table",
+      "pass": true,
+      "detail": "3 of 310 rows"
+    },
+    {
+      "name": "drag changes the stage through the API",
+      "pass": true,
+      "detail": "NEW -> CONTACTED"
+    },
+    {
+      "name": "live-hunt dock opens from the palette",
+      "pass": true,
+      "detail": "panels=1"
+    },
+    {
+      "name": "no page errors during the run",
+      "pass": true,
+      "detail": "none"
+    },
+    {
+      "name": "axe: zero violations in dark theme",
+      "pass": true,
+      "detail": "[]"
+    },
+    {
+      "name": "no horizontal overflow at 390px",
+      "pass": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "RTL renders and does not overflow",
+      "pass": true,
+      "detail": "dir=rtl overflow=0"
+    }
+  ],
+  "axe": {
+    "theme": "light",
+    "width": 1280,
+    "violations": [],
+    "nodes": 0
+  },
+  "shots": [
+    "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/crm-board-light-1280.png",
+    "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/crm-palette-light-1280.png",
+    "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/crm-panel-light-1280.png",
+    "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/crm-table-light-1280.png",
+    "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/crm-table-filtered-light-1280.png",
+    "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/crm-board-after-drag-light-1280.png",
+    "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/crm-hunt-light-1280.png",
+    "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/crm-board-dark-1280.png",
+    "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/crm-table-dark-1280.png",
+    "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/crm-board-light-390.png",
+    "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/crm-table-light-390.png",
+    "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2/shots/crm-board-rtl-ar-1280.png"
+  ],
+  "axeDark": []
+}

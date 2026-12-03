@@ -1,0 +1,52 @@
+{
+  "base": "http://127.0.0.1:3461",
+  "db": "/tmp/v2int/leadjin.db",
+  "at": "2026-12-01T09:06:24.483Z",
+  "checks": [
+    {
+      "name": "D-01 range windows return different totals",
+      "pass": true,
+      "detail": "7=3 30=6 90=8 all=15"
+    },
+    {
+      "name": "D-01 unknown range rejected",
+      "pass": true,
+      "detail": "status=400"
+    },
+    {
+      "name": "D-01 window echoed",
+      "pass": true,
+      "detail": "{\"requested\":\"90\",\"from\":\"2026-09-02T09:06:24.515Z\",\"to\":\"2026-12-01T09:06:24.515Z\",\"days\":90}"
+    },
+    {
+      "name": "D-03 second identical sync is a duplicate",
+      "pass": true,
+      "detail": "first=1 second synced=0 dup=1"
+    },
+    {
+      "name": "D-03 only one row exists for the identity",
+      "pass": true,
+      "detail": "1 row(s)"
+    },
+    {
+      "name": "D-06 sync does not invent an industry",
+      "pass": true,
+      "detail": "industry=null source=null"
+    },
+    {
+      "name": "D-07 cost per lead is null when unknown, 0 when zero",
+      "pass": true,
+      "detail": "null case=null zero case=0"
+    },
+    {
+      "name": "CSV wrong MIME rejected with 415",
+      "pass": true,
+      "detail": "status=415"
+    },
+    {
+      "name": "CSV confirm replays instead of importing twice",
+      "pass": true,
+      "detail": "first=1 second=1 replayed=true"
+    }
+  ]
+}

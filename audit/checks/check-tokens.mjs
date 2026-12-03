@@ -75,7 +75,7 @@ console.log(pass ? 'RESULT: PASS' : 'RESULT: FAIL');
 if (process.argv.includes('--json')) {
   const out = path.join(APP, '..', 'audit/checks/token-check.json');
   fs.mkdirSync(path.dirname(out), { recursive: true });
-  fs.writeFileSync(out, JSON.stringify({ at: new Date().toISOString(), scanned: files.length, total, rows }, null, 1));
+  fs.writeFileSync(out, JSON.stringify({ at: new Date().toISOString(), scanned: files.length, total, excluded: docCount, pass, rows }, null, 1));
   console.log('wrote', out);
 }
 process.exitCode = pass ? 0 : 1;

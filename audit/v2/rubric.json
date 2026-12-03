@@ -1,0 +1,102 @@
+{
+  "attio_total": 110,
+  "leadjin_total": 90,
+  "criteria": [
+    {
+      "name": "Board structure",
+      "attio": 9,
+      "ours": 7,
+      "why": "Six stage columns with one dot per stage, a real count and a real invoice total, sticky headers and pointer drag with a drop highlight; Attio still wins on the per-column add button, the column menu and the add-calculation control we do not have.",
+      "attio_img": "attio-board.jpg",
+      "ours_img": "crm-board-light-1280.png"
+    },
+    {
+      "name": "Table view",
+      "attio": 9,
+      "ours": 7,
+      "why": "Same records with sortable, resizable, hideable columns, inline edit and bulk select; no grouping, no column reorder and no sticky first column yet.",
+      "attio_img": "attio-record.jpg",
+      "ours_img": "crm-table-light-1280.png"
+    },
+    {
+      "name": "Sort and filter",
+      "attio": 9,
+      "ours": 6,
+      "why": "One-click sort with aria-sort plus stage and industry filters and saved views; sorting and filtering live in the table only, so the board cannot be sorted or filtered the way Attio's can, and only one sort key is supported.",
+      "attio_img": "attio-board.jpg",
+      "ours_img": "crm-table-filtered-light-1280.png"
+    },
+    {
+      "name": "Record panel",
+      "attio": 9,
+      "ours": 7,
+      "why": "Opens beside the list with Details, Activity, Notes and Contacts, real events only, focus trap and focus return; fields are read-only in the panel and linked records stop at same-domain contacts.",
+      "attio_img": "attio-record.jpg",
+      "ours_img": "crm-panel-light-1280.png"
+    },
+    {
+      "name": "Visual hierarchy",
+      "attio": 9,
+      "ours": 7,
+      "why": "Column headers with counts lead the eye and colour is confined to stage dots; the header metric row still competes with the board for attention more than Attio's does.",
+      "attio_img": "attio-board.jpg",
+      "ours_img": "crm-board-dark-1280.png"
+    },
+    {
+      "name": "Density and spacing",
+      "attio": 9,
+      "ours": 8,
+      "why": "4/8 spacing grid, 268px columns, compact cards with company, contact, chip, age and value; card rows are slightly tighter than Attio's and the footer line is dense.",
+      "attio_img": "attio-board.jpg",
+      "ours_img": "crm-board-light-1280.png"
+    },
+    {
+      "name": "Affordances",
+      "attio": 9,
+      "ours": 7,
+      "why": "Hover, focus-visible, pressed and drag states exist on every control and 36px+ targets on desktop; the empty column is still a label rather than an add action, and there is no per-card menu.",
+      "attio_img": "attio-board.jpg",
+      "ours_img": "crm-board-after-drag-light-1280.png"
+    },
+    {
+      "name": "Empty, loading and error states",
+      "attio": 9,
+      "ours": 8,
+      "why": "Skeleton columns while loading, explicit empty state with a next step, and an error state with retry proven by aborting the API; no per-widget error boundary.",
+      "attio_img": "attio-board.jpg",
+      "ours_img": "attack-offline-crm.png"
+    },
+    {
+      "name": "Keyboard flow",
+      "attio": 9,
+      "ours": 7,
+      "why": "Cmd/Ctrl-K palette with arrow navigation, Esc closes panel and palette, focus returns to the opener, Alt+Arrow moves a focused card; no roving tabindex across the grid and no shortcut help sheet.",
+      "attio_img": "attio-board.jpg",
+      "ours_img": "crm-palette-light-1280.png"
+    },
+    {
+      "name": "Theme quality",
+      "attio": 9,
+      "ours": 8,
+      "why": "Light and dark are separately designed palettes over one token layer and the surface measures zero axe violations in both; the app shell still carries legacy glass surfaces around the workspace.",
+      "attio_img": "attio-board.jpg",
+      "ours_img": "crm-table-dark-1280.png"
+    },
+    {
+      "name": "Data honesty",
+      "attio": 10,
+      "ours": 9,
+      "why": "Null renders as an em dash, cost per lead shows Not tracked, no fixed win probability and no invented owner or value; industry is mostly empty after the backfill because the source cannot prove it.",
+      "attio_img": "attio-board.jpg",
+      "ours_img": "crm-panel-light-1280.png"
+    },
+    {
+      "name": "Backend correctness",
+      "attio": 10,
+      "ours": 9,
+      "why": "Range filtering, ingest identity, industry provenance and the null-vs-zero contract are fixed with passing API tests; the identity rule and cleanup are proven on a copy of the database, not yet applied to live data.",
+      "attio_img": "attio-record.jpg",
+      "ours_img": "crm-board-light-1280.png"
+    }
+  ]
+}

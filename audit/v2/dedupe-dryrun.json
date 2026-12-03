@@ -1,0 +1,221 @@
+{
+  "mode": "dry-run",
+  "db": "/tmp/v2int/leadjin.db",
+  "duplicate_groups": 21,
+  "rows_that_would_be_removed": 21,
+  "seed_rows": 3,
+  "seed_rows_demo": 3,
+  "groups": [
+    {
+      "key": "d:acme.com|p:test@acme.com",
+      "user": 34,
+      "keep": "test-no-score-gate",
+      "remove": [
+        "test-no-score-1780505603940"
+      ],
+      "fields_restored": []
+    },
+    {
+      "key": "d:jlc.sa|p:fatima@jlc.sa",
+      "user": 69,
+      "keep": "mod4-lead-1793683540137",
+      "remove": [
+        "mod4-lead-1793683632460"
+      ],
+      "fields_restored": []
+    },
+    {
+      "key": "d:dig.sa|p:khalid@dig.sa",
+      "user": 69,
+      "keep": "mod5-lead-1793683540262",
+      "remove": [
+        "mod5-lead-1793683632987"
+      ],
+      "fields_restored": []
+    },
+    {
+      "key": "d:rtv.sa|p:ahmad@rtv.sa",
+      "user": 69,
+      "keep": "mod3-lead-1793683540820",
+      "remove": [
+        "mod3-lead-1793683633230"
+      ],
+      "fields_restored": []
+    },
+    {
+      "key": "d:jlc.sa|p:fatima@jlc.sa",
+      "user": 78,
+      "keep": "mod4-lead-1793684092931",
+      "remove": [
+        "mod4-lead-1793684160932"
+      ],
+      "fields_restored": []
+    },
+    {
+      "key": "d:dig.sa|p:khalid@dig.sa",
+      "user": 78,
+      "keep": "mod5-lead-1793684093056",
+      "remove": [
+        "mod5-lead-1793684161349"
+      ],
+      "fields_restored": []
+    },
+    {
+      "key": "d:rtv.sa|p:ahmad@rtv.sa",
+      "user": 78,
+      "keep": "mod3-lead-1793684093188",
+      "remove": [
+        "mod3-lead-1793684162050"
+      ],
+      "fields_restored": []
+    },
+    {
+      "key": "d:dig.sa|p:khalid@dig.sa",
+      "user": 84,
+      "keep": "mod5-lead-1793684349568",
+      "remove": [
+        "mod5-lead-1793684418491"
+      ],
+      "fields_restored": []
+    },
+    {
+      "key": "d:rtv.sa|p:ahmad@rtv.sa",
+      "user": 84,
+      "keep": "mod3-lead-1793684349716",
+      "remove": [
+        "mod3-lead-1793684418626"
+      ],
+      "fields_restored": []
+    },
+    {
+      "key": "d:jlc.sa|p:fatima@jlc.sa",
+      "user": 84,
+      "keep": "mod4-lead-1793684350202",
+      "remove": [
+        "mod4-lead-1793684419052"
+      ],
+      "fields_restored": []
+    },
+    {
+      "key": "d:jlc.sa|p:fatima@jlc.sa",
+      "user": 99,
+      "keep": "mod4-lead-1793687027132",
+      "remove": [
+        "mod4-lead-1793687095145"
+      ],
+      "fields_restored": []
+    },
+    {
+      "key": "d:dig.sa|p:khalid@dig.sa",
+      "user": 99,
+      "keep": "mod5-lead-1793687027289",
+      "remove": [
+        "mod5-lead-1793687095305"
+      ],
+      "fields_restored": []
+    },
+    {
+      "key": "d:rtv.sa|p:ahmad@rtv.sa",
+      "user": 99,
+      "keep": "mod3-lead-1793687027899",
+      "remove": [
+        "mod3-lead-1793687095826"
+      ],
+      "fields_restored": []
+    },
+    {
+      "key": "d:jlc.sa|p:fatima@jlc.sa",
+      "user": 281,
+      "keep": "mod4-lead-1795579560699",
+      "remove": [
+        "mod4-lead-1795579562505"
+      ],
+      "fields_restored": []
+    },
+    {
+      "key": "d:rtv.sa|p:ahmad@rtv.sa",
+      "user": 281,
+      "keep": "mod3-lead-1795579561240",
+      "remove": [
+        "mod3-lead-1795579563048"
+      ],
+      "fields_restored": []
+    },
+    {
+      "key": "d:dig.sa|p:khalid@dig.sa",
+      "user": 281,
+      "keep": "mod5-lead-1795579561495",
+      "remove": [
+        "mod5-lead-1795579563298"
+      ],
+      "fields_restored": []
+    },
+    {
+      "key": "d:analytix.sa|n:analytix saudi",
+      "user": 369,
+      "keep": "person-analytix.sa-10",
+      "remove": [
+        "person-analytix.sa-12"
+      ],
+      "fields_restored": []
+    },
+    {
+      "key": "d:analytix.sa|n:establishment services",
+      "user": 369,
+      "keep": "person-analytix.sa-13",
+      "remove": [
+        "person-analytix.sa-14"
+      ],
+      "fields_restored": []
+    },
+    {
+      "key": "d:code7.ai|n:riyadh office",
+      "user": 369,
+      "keep": "person-code7.ai-11",
+      "remove": [
+        "person-code7.ai-12"
+      ],
+      "fields_restored": []
+    },
+    {
+      "key": "d:najumads.com",
+      "user": 369,
+      "keep": "person-najumads.com-13",
+      "remove": [
+        "places-najumads.com"
+      ],
+      "fields_restored": [
+        "name"
+      ]
+    },
+    {
+      "key": "d:bizzuparabia.com|n:bizzup arabia",
+      "user": 369,
+      "keep": "person-bizzuparabia.com-3",
+      "remove": [
+        "person-bizzuparabia.com-5"
+      ],
+      "fields_restored": []
+    }
+  ],
+  "seeds": [
+    {
+      "lead_id": "saas_lead_001",
+      "company": "Qureos",
+      "user": 3,
+      "demo": true
+    },
+    {
+      "lead_id": "saas_lead_002",
+      "company": "FOODICS",
+      "user": 3,
+      "demo": true
+    },
+    {
+      "lead_id": "saas_lead_003",
+      "company": "Tamara",
+      "user": 3,
+      "demo": true
+    }
+  ]
+}

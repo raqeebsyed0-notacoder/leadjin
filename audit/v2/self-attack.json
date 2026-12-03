@@ -1,0 +1,52 @@
+[
+  {
+    "name": "double submit (same lead twice)",
+    "outcome": "pass",
+    "detail": "first synced=1, second synced=0 dup=1"
+  },
+  {
+    "name": "CSV confirm twice",
+    "outcome": "pass",
+    "detail": "first imported=0, second replayed=true"
+  },
+  {
+    "name": "wrong MIME type rejected",
+    "outcome": "pass",
+    "detail": "status=415"
+  },
+  {
+    "name": "oversized CSV rejected",
+    "outcome": "pass",
+    "detail": "status=413 code=TOO_MANY_ROWS"
+  },
+  {
+    "name": "expired/invalid session rejected by API",
+    "outcome": "pass",
+    "detail": "status=401"
+  },
+  {
+    "name": "offline: explicit offline/cached state, no silent stale data",
+    "outcome": "pass",
+    "detail": "banner=\"Offline — showing the last records loaded in this browser. Changes will not save\""
+  },
+  {
+    "name": "expired session in UI: no crash, auth surface shown",
+    "outcome": "pass",
+    "detail": "errors=0"
+  },
+  {
+    "name": "two tabs: second tab shows the committed change after reload",
+    "outcome": "pass",
+    "detail": "lead in Contacted column=1"
+  },
+  {
+    "name": "200% zoom: no page overflow, controls reachable",
+    "outcome": "pass",
+    "detail": "overflow=0 searchVisible=true"
+  },
+  {
+    "name": "3G throttled: CRM still reaches real rows",
+    "outcome": "pass",
+    "detail": "39122 ms to first cards"
+  }
+]

@@ -1,0 +1,77 @@
+{
+ "at": "2026-11-30T18:59:11.594Z",
+ "out": [
+  {
+   "zoomLevel": "200% of 1280x900",
+   "width": 640,
+   "view": "autopilot",
+   "overflow": 0,
+   "vw": 640,
+   "bodyFont": "16px",
+   "clipped": []
+  },
+  {
+   "zoomLevel": "200% of 1280x900",
+   "width": 640,
+   "view": "pipeline",
+   "overflow": 0,
+   "vw": 640,
+   "bodyFont": "16px",
+   "clipped": []
+  },
+  {
+   "zoomLevel": "200% of 1280x900",
+   "width": 640,
+   "view": "analytics",
+   "overflow": 0,
+   "vw": 640,
+   "bodyFont": "16px",
+   "clipped": []
+  },
+  {
+   "zoomLevel": "200% of 1280x900",
+   "width": 640,
+   "view": "settings",
+   "overflow": 0,
+   "vw": 640,
+   "bodyFont": "16px",
+   "clipped": []
+  },
+  {
+   "zoomLevel": "250% of 1280x900",
+   "width": 480,
+   "view": "autopilot",
+   "overflow": 0,
+   "vw": 480,
+   "bodyFont": "16px",
+   "clipped": []
+  },
+  {
+   "zoomLevel": "250% of 1280x900",
+   "width": 480,
+   "view": "pipeline",
+   "overflow": 0,
+   "vw": 480,
+   "bodyFont": "16px",
+   "clipped": []
+  },
+  {
+   "zoomLevel": "250% of 1280x900",
+   "width": 480,
+   "view": "analytics",
+   "overflow": 0,
+   "vw": 480,
+   "bodyFont": "16px",
+   "clipped": []
+  },
+  {
+   "zoomLevel": "250% of 1280x900",
+   "width": 480,
+   "view": "settings",
+   "overflow": 0,
+   "vw": 480,
+   "bodyFont": "16px",
+   "clipped": []
+  }
+ ]
+}

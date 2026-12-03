@@ -1,0 +1,81 @@
+{
+  "mode": "dry-run",
+  "db": "/tmp/v2int/leadjin.db",
+  "cache_domains": 199,
+  "leads": 663,
+  "sourceable": 3,
+  "unsourceable_cleared": 475,
+  "unchanged": 185,
+  "sample_matched": [
+    {
+      "lead_id": "saas_lead_002",
+      "domain": "foodics.com",
+      "was": "saas",
+      "now": "Fintech & Banking"
+    },
+    {
+      "lead_id": "saas_lead_003",
+      "domain": "tamara.com",
+      "was": "saas",
+      "now": "Fintech & Banking"
+    },
+    {
+      "lead_id": "lead_1",
+      "domain": "foodics.com",
+      "was": "saas",
+      "now": "Fintech & Banking"
+    }
+  ],
+  "sample_cleared": [
+    {
+      "lead_id": "saas_lead_001",
+      "domain": "qureos.com",
+      "was": "saas"
+    },
+    {
+      "lead_id": "lead_2",
+      "domain": "sary.com",
+      "was": "saas"
+    },
+    {
+      "lead_id": "lead_3",
+      "domain": "qawafel.sa",
+      "was": "saas"
+    },
+    {
+      "lead_id": "test-no-score-gate",
+      "domain": "acme.com",
+      "was": "Technology"
+    },
+    {
+      "lead_id": "verify-sparse-1",
+      "domain": "acmetest.com",
+      "was": "Technology"
+    },
+    {
+      "lead_id": "mod4-lead-1791983348951",
+      "domain": "jlc.sa",
+      "was": "Logistics"
+    },
+    {
+      "lead_id": "mod3-lead-1791983349467",
+      "domain": "rtv.sa",
+      "was": "Technology"
+    },
+    {
+      "lead_id": "mod5-lead-1791983349802",
+      "domain": "dig.sa",
+      "was": "Manufacturing"
+    },
+    {
+      "lead_id": "mod4-lead-1793673941728",
+      "domain": "jlc.sa",
+      "was": "Logistics"
+    },
+    {
+      "lead_id": "mod3-lead-1793673942277",
+      "domain": "rtv.sa",
+      "was": "Technology"
+    }
+  ]
+}

@@ -1,0 +1,218 @@
+[
+  {
+    "theme": "light",
+    "width": 1280,
+    "view": "autopilot",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2final/shots/v2-light-1280-autopilot.png"
+  },
+  {
+    "theme": "light",
+    "width": 1280,
+    "view": "pipeline",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2final/shots/v2-light-1280-pipeline.png"
+  },
+  {
+    "theme": "light",
+    "width": 1280,
+    "view": "analytics",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2final/shots/v2-light-1280-analytics.png"
+  },
+  {
+    "theme": "light",
+    "width": 1280,
+    "view": "settings",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2final/shots/v2-light-1280-settings.png"
+  },
+  {
+    "theme": "light",
+    "width": 1280,
+    "view": "harvest",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2final/shots/v2-light-1280-harvest.png"
+  },
+  {
+    "theme": "light",
+    "width": 1280,
+    "view": "advanced",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2final/shots/v2-light-1280-advanced.png"
+  },
+  {
+    "theme": "light",
+    "width": 390,
+    "view": "autopilot",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2final/shots/v2-light-390-autopilot.png"
+  },
+  {
+    "theme": "light",
+    "width": 390,
+    "view": "pipeline",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2final/shots/v2-light-390-pipeline.png"
+  },
+  {
+    "theme": "light",
+    "width": 390,
+    "view": "analytics",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2final/shots/v2-light-390-analytics.png"
+  },
+  {
+    "theme": "light",
+    "width": 390,
+    "view": "settings",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2final/shots/v2-light-390-settings.png"
+  },
+  {
+    "theme": "light",
+    "width": 390,
+    "view": "harvest",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2final/shots/v2-light-390-harvest.png"
+  },
+  {
+    "theme": "light",
+    "width": 390,
+    "view": "advanced",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2final/shots/v2-light-390-advanced.png"
+  },
+  {
+    "theme": "dark",
+    "width": 1280,
+    "view": "autopilot",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2final/shots/v2-dark-1280-autopilot.png"
+  },
+  {
+    "theme": "dark",
+    "width": 1280,
+    "view": "pipeline",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2final/shots/v2-dark-1280-pipeline.png"
+  },
+  {
+    "theme": "dark",
+    "width": 1280,
+    "view": "analytics",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2final/shots/v2-dark-1280-analytics.png"
+  },
+  {
+    "theme": "dark",
+    "width": 1280,
+    "view": "settings",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2final/shots/v2-dark-1280-settings.png"
+  },
+  {
+    "theme": "dark",
+    "width": 1280,
+    "view": "harvest",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2final/shots/v2-dark-1280-harvest.png"
+  },
+  {
+    "theme": "dark",
+    "width": 1280,
+    "view": "advanced",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2final/shots/v2-dark-1280-advanced.png"
+  },
+  {
+    "theme": "dark",
+    "width": 390,
+    "view": "autopilot",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2final/shots/v2-dark-390-autopilot.png"
+  },
+  {
+    "theme": "dark",
+    "width": 390,
+    "view": "pipeline",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2final/shots/v2-dark-390-pipeline.png"
+  },
+  {
+    "theme": "dark",
+    "width": 390,
+    "view": "analytics",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2final/shots/v2-dark-390-analytics.png"
+  },
+  {
+    "theme": "dark",
+    "width": 390,
+    "view": "settings",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2final/shots/v2-dark-390-settings.png"
+  },
+  {
+    "theme": "dark",
+    "width": 390,
+    "view": "harvest",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2final/shots/v2-dark-390-harvest.png"
+  },
+  {
+    "theme": "dark",
+    "width": 390,
+    "view": "advanced",
+    "violations": 0,
+    "nodes": 0,
+    "detail": [],
+    "shot": "/home/euphoria/euphoria-v2/work/leadjin/main-ci/audit/v2final/shots/v2-dark-390-advanced.png"
+  }
+]

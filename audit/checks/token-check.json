@@ -1,6 +1,18 @@
 {
- "at": "2026-11-30T17:40:06.105Z",
- "scanned": 119,
- "total": 0,
- "rows": []
+ "at": "2026-12-03T13:40:30.844Z",
+ "scanned": 143,
+ "total": 13,
+ "excluded": 256,
+ "pass": false,
+ "rows": [
+  {
+   "file": "src/components/JinTelegramPanel.tsx",
+   "count": 13,
+   "sample": [
+    "186: border-emerald-400, text-emerald-300, bg-emerald-400",
+    "188: border-amber-400, text-amber-300, bg-amber-400",
+    "260: text-amber-300"
+   ]
+  }
+ ]
 }

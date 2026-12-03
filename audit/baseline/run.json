@@ -1,0 +1,58 @@
+{
+  "base": "http://127.0.0.1:3001",
+  "at": "2026-12-01T08:48:32.907Z",
+  "pages": [
+    {
+      "theme": "light",
+      "width": 1280,
+      "consoleErrors": 6,
+      "errors": [
+        "Connecting to 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap' violates the following Content Security Policy directive: \"con",
+        "Connecting to 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap' violates the following Content Security Policy directive: \"con",
+        "Connecting to 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap' violates the following Content Security Policy directive: \"con",
+        "Connecting to 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap' violates the following Content Security Policy directive: \"con",
+        "Connecting to 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap' violates the following Content Security Policy directive: \"con",
+        "Connecting to 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap' violates the following Content Security Policy directive: \"con"
+      ]
+    },
+    {
+      "theme": "light",
+      "width": 390,
+      "consoleErrors": 6,
+      "errors": [
+        "Connecting to 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap' violates the following Content Security Policy directive: \"con",
+        "Connecting to 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap' violates the following Content Security Policy directive: \"con",
+        "Connecting to 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap' violates the following Content Security Policy directive: \"con",
+        "Connecting to 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap' violates the following Content Security Policy directive: \"con",
+        "Connecting to 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap' violates the following Content Security Policy directive: \"con",
+        "Connecting to 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap' violates the following Content Security Policy directive: \"con"
+      ]
+    },
+    {
+      "theme": "dark",
+      "width": 1280,
+      "consoleErrors": 6,
+      "errors": [
+        "Connecting to 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap' violates the following Content Security Policy directive: \"con",
+        "Connecting to 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap' violates the following Content Security Policy directive: \"con",
+        "Connecting to 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap' violates the following Content Security Policy directive: \"con",
+        "Connecting to 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap' violates the following Content Security Policy directive: \"con",
+        "Connecting to 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap' violates the following Content Security Policy directive: \"con",
+        "Connecting to 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap' violates the following Content Security Policy directive: \"con"
+      ]
+    },
+    {
+      "theme": "dark",
+      "width": 390,
+      "consoleErrors": 6,
+      "errors": [
+        "Connecting to 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap' violates the following Content Security Policy directive: \"con",
+        "Connecting to 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap' violates the following Content Security Policy directive: \"con",
+        "Connecting to 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap' violates the following Content Security Policy directive: \"con",
+        "Connecting to 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap' violates the following Content Security Policy directive: \"con",
+        "Connecting to 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap' violates the following Content Security Policy directive: \"con",
+        "Connecting to 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap' violates the following Content Security Policy directive: \"con"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,170 @@
+view,tag,role,name,result,note,instances
+autopilot,button,,"Open the CRM workspace",skip,"covered by audit/v2/verify-crm.mjs",1
+autopilot,button,,"Close navigation",fail,"click produced no change",1
+autopilot,button,,"Autopilot",fail,"click produced no change",1
+autopilot,button,,"Advanced",pass,"dom changed",1
+autopilot,button,,"Harvest",pass,"dom changed",1
+autopilot,button,,"Pipeline",pass,"dom changed",1
+autopilot,button,,"Analytics",pass,"dom changed",1
+autopilot,button,,"Majlis Mode",pass,"dom changed",1
+autopilot,button,,"Vision 2030",pass,"dom changed",1
+autopilot,button,,"Application Settings",pass,"dom changed",1
+autopilot,button,,"Dark Mode",pass,"dom changed",1
+autopilot,button,,"Open workspace and Gmail settings",pass,"dom changed",1
+autopilot,a,,"Skip to content",pass,"dom changed",1
+autopilot,button,,"Open navigation",pass,"opened overlay",1
+autopilot,button,,"Back to Autopilot",pass,"opened overlay",1
+autopilot,button,,"Switch to Arabic",pass,"opened overlay",1
+autopilot,button,,"Open advanced",fail,"control not found in the live DOM",1
+autopilot,button,,"Close live progress",fail,"control not found in the live DOM",1
+autopilot,button,,"Ask Jin",fail,"control not found in the live DOM",1
+autopilot,button,,"Toggle dock",fail,"control not found in the live DOM",1
+autopilot,input,,"Type a message",fail,"control not found in the live DOM",1
+autopilot,button,,"Send",skip,"disabled",1
+pipeline,button,,"Open the CRM workspace",skip,"covered by audit/v2/verify-crm.mjs",1
+pipeline,button,,"Close navigation",fail,"click produced no change",1
+pipeline,button,,"Autopilot",pass,"dom changed",1
+pipeline,button,,"Advanced",pass,"dom changed",1
+pipeline,button,,"Harvest",pass,"dom changed",1
+pipeline,button,,"Pipeline",pass,"dom changed",1
+pipeline,button,,"Analytics",pass,"dom changed",1
+pipeline,button,,"Majlis Mode",pass,"dom changed",1
+pipeline,button,,"Vision 2030",pass,"dom changed",1
+pipeline,button,,"Application Settings",pass,"dom changed",1
+pipeline,button,,"Dark Mode",pass,"dom changed",1
+pipeline,button,,"Open workspace and Gmail settings",pass,"dom changed",1
+pipeline,a,,"Skip to content",pass,"dom changed",1
+pipeline,button,,"Open navigation",pass,"opened overlay",1
+pipeline,button,,"Back to Autopilot",pass,"dom changed",1
+pipeline,button,,"Switch to Arabic",pass,"dom changed",1
+pipeline,input,,"Search leads...",fail,"control not found in the live DOM",1
+pipeline,button,,"all",fail,"control not found in the live DOM",1
+pipeline,button,,"hot",fail,"control not found in the live DOM",1
+pipeline,button,,"warm",fail,"control not found in the live DOM",1
+pipeline,button,,"cold",fail,"control not found in the live DOM",1
+pipeline,button,,"Refresh pipeline data",fail,"click produced no change",1
+pipeline,div,button,"Drag handle: move this lead to another stage",fail,"click produced no change",310
+pipeline,button,,"Close live progress",fail,"control not found in the live DOM",1
+pipeline,button,,"Ask Jin",fail,"control not found in the live DOM",1
+pipeline,button,,"Toggle dock",fail,"control not found in the live DOM",1
+pipeline,input,,"Type a message",fail,"control not found in the live DOM",1
+pipeline,button,,"Send",skip,"disabled",1
+analytics,button,,"Open the CRM workspace",skip,"covered by audit/v2/verify-crm.mjs",1
+analytics,button,,"Close navigation",pass,"dom changed",1
+analytics,button,,"Autopilot",pass,"dom changed",1
+analytics,button,,"Advanced",pass,"dom changed",1
+analytics,button,,"Harvest",pass,"dom changed",1
+analytics,button,,"Pipeline",pass,"dom changed",1
+analytics,button,,"Analytics",pass,"dom changed",1
+analytics,button,,"Majlis Mode",pass,"dom changed",1
+analytics,button,,"Vision 2030",pass,"dom changed",1
+analytics,button,,"Application Settings",pass,"dom changed",1
+analytics,button,,"Dark Mode",pass,"dom changed",1
+analytics,button,,"Open workspace and Gmail settings",pass,"dom changed",1
+analytics,a,,"Skip to content",pass,"dom changed",1
+analytics,button,,"Open navigation",pass,"opened overlay",1
+analytics,button,,"Back to Autopilot",pass,"dom changed",1
+analytics,button,,"Switch to Arabic",pass,"dom changed",1
+analytics,button,,"7d",pass,"dom changed",1
+analytics,button,,"30d",pass,"dom changed",1
+analytics,button,,"90d",fail,"click produced no change",1
+analytics,button,,"All",pass,"dom changed",1
+analytics,button,,"Refresh statistics for the last 30 days",fail,"control not found in the live DOM",1
+analytics,button,,"Close live progress",fail,"control not found in the live DOM",1
+analytics,button,,"Ask Jin",fail,"control not found in the live DOM",1
+analytics,button,,"Toggle dock",fail,"control not found in the live DOM",1
+analytics,input,,"Type a message",fail,"control not found in the live DOM",1
+analytics,button,,"Send",skip,"disabled",1
+settings,button,,"Open the CRM workspace",skip,"covered by audit/v2/verify-crm.mjs",1
+settings,button,,"Close navigation",fail,"click produced no change",1
+settings,button,,"Autopilot",pass,"dom changed",1
+settings,button,,"Advanced",pass,"dom changed",1
+settings,button,,"Harvest",pass,"dom changed",1
+settings,button,,"Pipeline",pass,"dom changed",1
+settings,button,,"Analytics",pass,"dom changed",1
+settings,button,,"Majlis Mode",pass,"dom changed",1
+settings,button,,"Vision 2030",pass,"dom changed",1
+settings,button,,"Application Settings",fail,"click produced no change",1
+settings,button,,"Dark Mode",pass,"dom changed",1
+settings,button,,"Open workspace and Gmail settings",pass,"dom changed",1
+settings,a,,"Skip to content",pass,"dom changed",1
+settings,button,,"Open navigation",pass,"opened overlay",1
+settings,button,,"Back to Autopilot",pass,"dom changed",1
+settings,button,,"Switch to Arabic",pass,"dom changed",1
+settings,button,,"General",fail,"control not found in the live DOM",1
+settings,button,,"Integrations",fail,"control not found in the live DOM",1
+settings,button,,"Outreach & AI",fail,"control not found in the live DOM",1
+settings,button,,"System & Engine",fail,"control not found in the live DOM",1
+settings,input,,"Acme Corp",fail,"control not found in the live DOM",1
+settings,input,,"Sales Intelligence Division",fail,"control not found in the live DOM",1
+settings,input,,"hello@acme.com",fail,"control not found in the live DOM",1
+settings,input,,"+1 555 000 0000",fail,"control not found in the live DOM",1
+settings,input,,"https://acme.com",fail,"control not found in the live DOM",1
+settings,input,,"123 Main St, City",fail,"control not found in the live DOM",1
+settings,button,,"English",fail,"control not found in the live DOM",1
+settings,button,,"العربية",fail,"control not found in the live DOM",1
+settings,button,,"Terms of Service",fail,"control not found in the live DOM",1
+settings,button,,"Privacy Policy",fail,"control not found in the live DOM",1
+settings,button,,"Technical Whitepaper",fail,"control not found in the live DOM",1
+settings,button,,"Clear All Local Data",fail,"control not found in the live DOM",1
+settings,button,,"Close live progress",fail,"control not found in the live DOM",1
+settings,button,,"Ask Jin",fail,"control not found in the live DOM",1
+settings,button,,"Toggle dock",fail,"control not found in the live DOM",1
+settings,input,,"Type a message",fail,"control not found in the live DOM",1
+settings,button,,"Send",skip,"disabled",1
+harvest,button,,"Open the CRM workspace",skip,"covered by audit/v2/verify-crm.mjs",1
+harvest,button,,"Close navigation",fail,"click produced no change",1
+harvest,button,,"Autopilot",pass,"dom changed",1
+harvest,button,,"Advanced",pass,"dom changed",1
+harvest,button,,"Harvest",fail,"click produced no change",1
+harvest,button,,"Pipeline",pass,"dom changed",1
+harvest,button,,"Analytics",pass,"dom changed",1
+harvest,button,,"Majlis Mode",pass,"dom changed",1
+harvest,button,,"Vision 2030",pass,"dom changed",1
+harvest,button,,"Application Settings",pass,"dom changed",1
+harvest,button,,"Dark Mode",pass,"dom changed",1
+harvest,button,,"Open workspace and Gmail settings",pass,"dom changed",1
+harvest,a,,"Skip to content",pass,"dom changed",1
+harvest,button,,"Open navigation",pass,"opened overlay",1
+harvest,button,,"Back to Autopilot",pass,"dom changed",1
+harvest,button,,"Switch to Arabic",pass,"dom changed",1
+harvest,button,,"Close live progress",fail,"control not found in the live DOM",1
+harvest,button,,"Ask Jin",fail,"control not found in the live DOM",1
+harvest,button,,"Toggle dock",fail,"control not found in the live DOM",1
+harvest,input,,"Type a message",fail,"control not found in the live DOM",1
+harvest,button,,"Send",skip,"disabled",1
+advanced,button,,"Open the CRM workspace",skip,"covered by audit/v2/verify-crm.mjs",1
+advanced,button,,"Close navigation",fail,"click produced no change",1
+advanced,button,,"Autopilot",pass,"dom changed",1
+advanced,button,,"Advanced",pass,"dom changed",1
+advanced,button,,"Harvest",pass,"dom changed",1
+advanced,button,,"Pipeline",pass,"dom changed",1
+advanced,button,,"Analytics",pass,"dom changed",1
+advanced,button,,"Majlis Mode",pass,"dom changed",1
+advanced,button,,"Vision 2030",pass,"dom changed",1
+advanced,button,,"Application Settings",pass,"dom changed",1
+advanced,button,,"Dark Mode",pass,"dom changed",1
+advanced,button,,"Open workspace and Gmail settings",pass,"dom changed",1
+advanced,a,,"Skip to content",pass,"dom changed",1
+advanced,button,,"Open navigation",pass,"opened overlay",1
+advanced,button,,"Back to Autopilot",pass,"dom changed",1
+advanced,button,,"Switch to Arabic",pass,"dom changed",1
+advanced,select,,"Your industry",fail,"click produced no change",1
+advanced,input,,"e.g. Cold-chain logistics and last-mile delivery",fail,"click produced no change",1
+advanced,input,,"e.g. Reduced shipping costs by 22% for a major retailer",fail,"click produced no change",1
+advanced,input,,"e.g. DHL, FedEx",fail,"click produced no change",1
+advanced,select,,"Target industry",fail,"click produced no change",1
+advanced,input,,"Company size range",fail,"click produced no change",1
+advanced,input,,"Target geography",fail,"click produced no change",1
+advanced,input,,"Target job titles",fail,"click produced no change",1
+advanced,select,,"Outreach template",fail,"click produced no change",1
+advanced,button,,"Rapid — ~5s Harvest",fail,"click produced no change",1
+advanced,button,,"Flash — ~25s Deep Scan",fail,"click produced no change",1
+advanced,button,,"Pro 2.5 — Max Intelligence",fail,"click produced no change",1
+advanced,button,,"Harvest High-Value Leads",fail,"control not found in the live DOM",1
+advanced,input,,"",fail,"no accessible name",1
+advanced,button,,"Close live progress",fail,"control not found in the live DOM",1
+advanced,button,,"Ask Jin",fail,"control not found in the live DOM",1
+advanced,button,,"Toggle dock",fail,"control not found in the live DOM",1
+advanced,input,,"Type a message",fail,"control not found in the live DOM",1
+advanced,button,,"Send",skip,"disabled",1

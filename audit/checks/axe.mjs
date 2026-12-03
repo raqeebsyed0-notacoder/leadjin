@@ -19,7 +19,7 @@ const L = {
 
 const browser = await chromium.launch();
 const api = await browser.newContext();
-const reg = await api.request.post(BASE + '/api/auth/register', { data: { email: `axe_${Date.now()}@example.invalid`, password: process.env.AUDIT_PASS || `Audit${Date.now()}aA1!` } });
+const reg = await api.request.post(BASE + '/api/auth/register', { data: { email: `axe_${Date.now()}@example.invalid`, password: process.env.AUDIT_PASS || `Audit${Date.now()}aA1!` } }); // fixture account: password from env or generated per run
 const j = await reg.json();
 const token = j.token;
 if (!token) { console.error('register failed'); process.exit(2); }

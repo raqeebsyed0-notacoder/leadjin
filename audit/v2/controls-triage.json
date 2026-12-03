@@ -1,0 +1,506 @@
+[
+  {
+    "view": "autopilot",
+    "name": "Close navigation",
+    "tag": "button",
+    "outcome": "not-applicable",
+    "detail": "hidden at 1280 (mobile-only control)"
+  },
+  {
+    "view": "autopilot",
+    "name": "Autopilot",
+    "tag": "button",
+    "outcome": "real",
+    "detail": "visible and clicking it does nothing"
+  },
+  {
+    "view": "autopilot",
+    "name": "Open advanced",
+    "tag": "button",
+    "outcome": "pass",
+    "detail": "changes the view"
+  },
+  {
+    "view": "autopilot",
+    "name": "Close live progress",
+    "tag": "button",
+    "outcome": "pass",
+    "detail": "changes the view"
+  },
+  {
+    "view": "autopilot",
+    "name": "Ask Jin",
+    "tag": "button",
+    "outcome": "pass",
+    "detail": "changes the view"
+  },
+  {
+    "view": "autopilot",
+    "name": "Toggle dock",
+    "tag": "button",
+    "outcome": "not-applicable",
+    "detail": "hidden at 1280 (mobile-only control)"
+  },
+  {
+    "view": "autopilot",
+    "name": "Type a message",
+    "tag": "input",
+    "outcome": "not-applicable",
+    "detail": "hidden at 1280 (mobile-only control)"
+  },
+  {
+    "view": "pipeline",
+    "name": "Close navigation",
+    "tag": "button",
+    "outcome": "not-applicable",
+    "detail": "hidden at 1280 (mobile-only control)"
+  },
+  {
+    "view": "pipeline",
+    "name": "Search leads...",
+    "tag": "input",
+    "outcome": "real",
+    "detail": "form field does not take focus"
+  },
+  {
+    "view": "pipeline",
+    "name": "all",
+    "tag": "button",
+    "outcome": "real",
+    "detail": "visible and clicking it does nothing"
+  },
+  {
+    "view": "pipeline",
+    "name": "hot",
+    "tag": "button",
+    "outcome": "pass",
+    "detail": "changes the view"
+  },
+  {
+    "view": "pipeline",
+    "name": "warm",
+    "tag": "button",
+    "outcome": "pass",
+    "detail": "changes the view"
+  },
+  {
+    "view": "pipeline",
+    "name": "cold",
+    "tag": "button",
+    "outcome": "pass",
+    "detail": "changes the view"
+  },
+  {
+    "view": "pipeline",
+    "name": "Refresh pipeline data",
+    "tag": "button",
+    "outcome": "pass",
+    "detail": "changes the view"
+  },
+  {
+    "view": "pipeline",
+    "name": "Drag handle: move this lead to another stage",
+    "tag": "div",
+    "outcome": "real",
+    "detail": "control is not in the DOM on a fresh page"
+  },
+  {
+    "view": "pipeline",
+    "name": "Close live progress",
+    "tag": "button",
+    "outcome": "pass",
+    "detail": "changes the view"
+  },
+  {
+    "view": "pipeline",
+    "name": "Ask Jin",
+    "tag": "button",
+    "outcome": "pass",
+    "detail": "changes the view"
+  },
+  {
+    "view": "pipeline",
+    "name": "Toggle dock",
+    "tag": "button",
+    "outcome": "not-applicable",
+    "detail": "hidden at 1280 (mobile-only control)"
+  },
+  {
+    "view": "pipeline",
+    "name": "Type a message",
+    "tag": "input",
+    "outcome": "not-applicable",
+    "detail": "hidden at 1280 (mobile-only control)"
+  },
+  {
+    "view": "analytics",
+    "name": "90d",
+    "tag": "button",
+    "outcome": "real",
+    "detail": "visible and clicking it does nothing"
+  },
+  {
+    "view": "analytics",
+    "name": "Refresh statistics for the last 30 days",
+    "tag": "button",
+    "outcome": "pass",
+    "detail": "changes the view"
+  },
+  {
+    "view": "analytics",
+    "name": "Close live progress",
+    "tag": "button",
+    "outcome": "pass",
+    "detail": "changes the view"
+  },
+  {
+    "view": "analytics",
+    "name": "Ask Jin",
+    "tag": "button",
+    "outcome": "pass",
+    "detail": "changes the view"
+  },
+  {
+    "view": "analytics",
+    "name": "Toggle dock",
+    "tag": "button",
+    "outcome": "not-applicable",
+    "detail": "hidden at 1280 (mobile-only control)"
+  },
+  {
+    "view": "analytics",
+    "name": "Type a message",
+    "tag": "input",
+    "outcome": "not-applicable",
+    "detail": "hidden at 1280 (mobile-only control)"
+  },
+  {
+    "view": "settings",
+    "name": "Close navigation",
+    "tag": "button",
+    "outcome": "not-applicable",
+    "detail": "hidden at 1280 (mobile-only control)"
+  },
+  {
+    "view": "settings",
+    "name": "Application Settings",
+    "tag": "button",
+    "outcome": "real",
+    "detail": "visible and clicking it does nothing"
+  },
+  {
+    "view": "settings",
+    "name": "General",
+    "tag": "button",
+    "outcome": "real",
+    "detail": "visible and clicking it does nothing"
+  },
+  {
+    "view": "settings",
+    "name": "Integrations",
+    "tag": "button",
+    "outcome": "pass",
+    "detail": "changes the view"
+  },
+  {
+    "view": "settings",
+    "name": "Outreach & AI",
+    "tag": "button",
+    "outcome": "pass",
+    "detail": "changes the view"
+  },
+  {
+    "view": "settings",
+    "name": "System & Engine",
+    "tag": "button",
+    "outcome": "pass",
+    "detail": "changes the view"
+  },
+  {
+    "view": "settings",
+    "name": "Acme Corp",
+    "tag": "input",
+    "outcome": "real",
+    "detail": "form field does not take focus"
+  },
+  {
+    "view": "settings",
+    "name": "Sales Intelligence Division",
+    "tag": "input",
+    "outcome": "real",
+    "detail": "form field does not take focus"
+  },
+  {
+    "view": "settings",
+    "name": "hello@acme.com",
+    "tag": "input",
+    "outcome": "real",
+    "detail": "form field does not take focus"
+  },
+  {
+    "view": "settings",
+    "name": "+1 555 000 0000",
+    "tag": "input",
+    "outcome": "real",
+    "detail": "form field does not take focus"
+  },
+  {
+    "view": "settings",
+    "name": "https://acme.com",
+    "tag": "input",
+    "outcome": "real",
+    "detail": "form field does not take focus"
+  },
+  {
+    "view": "settings",
+    "name": "123 Main St, City",
+    "tag": "input",
+    "outcome": "real",
+    "detail": "form field does not take focus"
+  },
+  {
+    "view": "settings",
+    "name": "English",
+    "tag": "button",
+    "outcome": "real",
+    "detail": "visible and clicking it does nothing"
+  },
+  {
+    "view": "settings",
+    "name": "العربية",
+    "tag": "button",
+    "outcome": "pass",
+    "detail": "changes the view"
+  },
+  {
+    "view": "settings",
+    "name": "Terms of Service",
+    "tag": "button",
+    "outcome": "real",
+    "detail": "visible and clicking it does nothing"
+  },
+  {
+    "view": "settings",
+    "name": "Privacy Policy",
+    "tag": "button",
+    "outcome": "real",
+    "detail": "visible and clicking it does nothing"
+  },
+  {
+    "view": "settings",
+    "name": "Technical Whitepaper",
+    "tag": "button",
+    "outcome": "pass",
+    "detail": "changes the view"
+  },
+  {
+    "view": "settings",
+    "name": "Clear All Local Data",
+    "tag": "button",
+    "outcome": "real",
+    "detail": "visible and clicking it does nothing"
+  },
+  {
+    "view": "settings",
+    "name": "Close live progress",
+    "tag": "button",
+    "outcome": "pass",
+    "detail": "changes the view"
+  },
+  {
+    "view": "settings",
+    "name": "Ask Jin",
+    "tag": "button",
+    "outcome": "pass",
+    "detail": "changes the view"
+  },
+  {
+    "view": "settings",
+    "name": "Toggle dock",
+    "tag": "button",
+    "outcome": "not-applicable",
+    "detail": "hidden at 1280 (mobile-only control)"
+  },
+  {
+    "view": "settings",
+    "name": "Type a message",
+    "tag": "input",
+    "outcome": "not-applicable",
+    "detail": "hidden at 1280 (mobile-only control)"
+  },
+  {
+    "view": "harvest",
+    "name": "Close navigation",
+    "tag": "button",
+    "outcome": "not-applicable",
+    "detail": "hidden at 1280 (mobile-only control)"
+  },
+  {
+    "view": "harvest",
+    "name": "Harvest",
+    "tag": "button",
+    "outcome": "real",
+    "detail": "visible and clicking it does nothing"
+  },
+  {
+    "view": "harvest",
+    "name": "Close live progress",
+    "tag": "button",
+    "outcome": "pass",
+    "detail": "changes the view"
+  },
+  {
+    "view": "harvest",
+    "name": "Ask Jin",
+    "tag": "button",
+    "outcome": "pass",
+    "detail": "changes the view"
+  },
+  {
+    "view": "harvest",
+    "name": "Toggle dock",
+    "tag": "button",
+    "outcome": "not-applicable",
+    "detail": "hidden at 1280 (mobile-only control)"
+  },
+  {
+    "view": "harvest",
+    "name": "Type a message",
+    "tag": "input",
+    "outcome": "not-applicable",
+    "detail": "hidden at 1280 (mobile-only control)"
+  },
+  {
+    "view": "advanced",
+    "name": "Close navigation",
+    "tag": "button",
+    "outcome": "not-applicable",
+    "detail": "hidden at 1280 (mobile-only control)"
+  },
+  {
+    "view": "advanced",
+    "name": "Your industry",
+    "tag": "select",
+    "outcome": "real",
+    "detail": "form field does not take focus"
+  },
+  {
+    "view": "advanced",
+    "name": "e.g. Cold-chain logistics and last-mile delivery",
+    "tag": "input",
+    "outcome": "real",
+    "detail": "form field does not take focus"
+  },
+  {
+    "view": "advanced",
+    "name": "e.g. Reduced shipping costs by 22% for a major retailer",
+    "tag": "input",
+    "outcome": "real",
+    "detail": "form field does not take focus"
+  },
+  {
+    "view": "advanced",
+    "name": "e.g. DHL, FedEx",
+    "tag": "input",
+    "outcome": "real",
+    "detail": "form field does not take focus"
+  },
+  {
+    "view": "advanced",
+    "name": "Target industry",
+    "tag": "select",
+    "outcome": "real",
+    "detail": "form field does not take focus"
+  },
+  {
+    "view": "advanced",
+    "name": "Company size range",
+    "tag": "input",
+    "outcome": "real",
+    "detail": "form field does not take focus"
+  },
+  {
+    "view": "advanced",
+    "name": "Target geography",
+    "tag": "input",
+    "outcome": "real",
+    "detail": "form field does not take focus"
+  },
+  {
+    "view": "advanced",
+    "name": "Target job titles",
+    "tag": "input",
+    "outcome": "real",
+    "detail": "form field does not take focus"
+  },
+  {
+    "view": "advanced",
+    "name": "Outreach template",
+    "tag": "select",
+    "outcome": "real",
+    "detail": "form field does not take focus"
+  },
+  {
+    "view": "advanced",
+    "name": "Rapid — ~5s Harvest",
+    "tag": "button",
+    "outcome": "real",
+    "detail": "visible and clicking it does nothing"
+  },
+  {
+    "view": "advanced",
+    "name": "Flash — ~25s Deep Scan",
+    "tag": "button",
+    "outcome": "real",
+    "detail": "visible and clicking it does nothing"
+  },
+  {
+    "view": "advanced",
+    "name": "Pro 2.5 — Max Intelligence",
+    "tag": "button",
+    "outcome": "real",
+    "detail": "visible and clicking it does nothing"
+  },
+  {
+    "view": "advanced",
+    "name": "Harvest High-Value Leads",
+    "tag": "button",
+    "outcome": "pass",
+    "detail": "changes the view"
+  },
+  {
+    "view": "advanced",
+    "name": "",
+    "tag": "input",
+    "outcome": "not-applicable",
+    "detail": "hidden at 1280 (mobile-only control)"
+  },
+  {
+    "view": "advanced",
+    "name": "Close live progress",
+    "tag": "button",
+    "outcome": "pass",
+    "detail": "changes the view"
+  },
+  {
+    "view": "advanced",
+    "name": "Ask Jin",
+    "tag": "button",
+    "outcome": "pass",
+    "detail": "changes the view"
+  },
+  {
+    "view": "advanced",
+    "name": "Toggle dock",
+    "tag": "button",
+    "outcome": "not-applicable",
+    "detail": "hidden at 1280 (mobile-only control)"
+  },
+  {
+    "view": "advanced",
+    "name": "Type a message",
+    "tag": "input",
+    "outcome": "not-applicable",
+    "detail": "hidden at 1280 (mobile-only control)"
+  }
+]
