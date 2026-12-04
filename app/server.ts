@@ -25,6 +25,15 @@ import type { LeadjinLead } from "./src/services/geminiService.ts";
 import { getGenAI, resolveModel, LEADJIN_PROVIDER } from "./src/services/genaiClient.js";
 import { waterfallEnrichment } from './src/services/waterfallEnrichment.js';
 import { enrichLead, enqueueEnrichment, enrichBatch, getQueueItem, getEnrichmentStats, type EnrichmentInput, setDatabase } from './src/services/enrichmentEngine.js';
+import {
+  checkEnrichmentCredits,
+  debitEnrichmentBatch,
+  debitEnrichmentCredits,
+  grantEnrichmentCredits,
+  initEnrichmentCredits,
+  InsufficientEnrichmentCreditsError,
+  refundEnrichmentCredits,
+} from './src/enrichmentCredits.js';
 import { initPreCrawlTables, runPreCrawlBatch, getPreCrawlStats, lookupCompany, lookupPerson, searchPeople, startPerpetualCrawl, runDailyVerification, KSA_CITIES, INDUSTRIES, CRAWL_PHASES } from './src/services/preCrawler.js';
 import { initEnrichmentTables } from './src/services/enrichmentCache.js';
 import { whatsappService } from './src/services/whatsappService.js';
@@ -1216,6 +1225,7 @@ initEnrichmentTables(db);
 
 // Wire DB into enrichment engine
 setDatabase(db);
+initEnrichmentCredits(db);
 
 // Credit transaction log table
 db.exec(`
@@ -1382,81 +1392,7 @@ const resetMonthlyIfNeeded = (userId: number) => {
     .run(thisMonth, userId, thisMonth);
 };
 
-// --- Enrichment Credit Helpers ---
-function checkEnrichmentCredits(userId: number, needed: number): { hasCredits: boolean; balance: number; needed: number } {
-  const row = db.prepare("SELECT enrichment_credits, enrichment_credits_used FROM users WHERE id = ?").get(userId) as any;
-  const balance = (row?.enrichment_credits ?? 0) - (row?.enrichment_credits_used ?? 0);
-  return { hasCredits: balance >= needed, balance, needed };
-}
 
-function debitEnrichmentCredits(userId: number, amount: number, type: string, description: string, referenceId?: string): void {
-  db.prepare("UPDATE users SET enrichment_credits_used = enrichment_credits_used + ? WHERE id = ?").run(amount, userId);
-  const row = db.prepare("SELECT enrichment_credits, enrichment_credits_used FROM users WHERE id = ?").get(userId) as any;
-  const balanceAfter = (row?.enrichment_credits ?? 0) - (row?.enrichment_credits_used ?? 0);
-  db.prepare("INSERT INTO credit_transactions (user_id, amount, balance_after, type, description, reference_id) VALUES (?, ?, ?, ?, ?, ?)")
-    .run(userId, -amount, balanceAfter, type, description, referenceId ?? null);
-}
-
-function grantEnrichmentCredits(userId: number, amount: number, type: string, description: string): void {
-  db.prepare("UPDATE users SET enrichment_credits = enrichment_credits + ? WHERE id = ?").run(amount, userId);
-  const row = db.prepare("SELECT enrichment_credits, enrichment_credits_used FROM users WHERE id = ?").get(userId) as any;
-  const balanceAfter = (row?.enrichment_credits ?? 0) - (row?.enrichment_credits_used ?? 0);
-  db.prepare("INSERT INTO credit_transactions (user_id, amount, balance_after, type, description) VALUES (?, ?, ?, ?, ?)")
-    .run(userId, amount, balanceAfter, type, description);
-}
-
-// Refund (reverse) credits — undo a debit and log a credit reversal.
-// Safe to call when nothing was charged: returns false without touching the ledger.
-function refundEnrichmentCredits(userId: number, amount: number, type: string, description: string, referenceId?: string): boolean {
-  const row = db.prepare("SELECT enrichment_credits, enrichment_credits_used FROM users WHERE id = ?").get(userId) as any;
-  const used = row?.enrichment_credits_used ?? 0;
-  if (used < amount) return false;
-  db.prepare("UPDATE users SET enrichment_credits_used = enrichment_credits_used - ? WHERE id = ?").run(amount, userId);
-  const refreshed = db.prepare("SELECT enrichment_credits, enrichment_credits_used FROM users WHERE id = ?").get(userId) as any;
-  const balanceAfter = (refreshed?.enrichment_credits ?? 0) - (refreshed?.enrichment_credits_used ?? 0);
-  db.prepare("INSERT INTO credit_transactions (user_id, amount, balance_after, type, description, reference_id) VALUES (?, ?, ?, ?, ?, ?)")
-    .run(userId, -amount, balanceAfter, 'refund', description, referenceId ?? null);
-  return true;
-}
-
-class InsufficientEnrichmentCreditsError extends Error {
-  constructor(
-    readonly balance: number,
-    readonly needed: number,
-  ) {
-    super('Insufficient enrichment credits');
-    this.name = 'InsufficientEnrichmentCreditsError';
-  }
-}
-
-/**
- * Atomically charge every item actually delivered by a bulk enrichment batch.
- * The balance check and all debits run in one SQLite transaction, so a batch is
- * never partly paid: either every delivered item is debited, or nothing is and
- * the caller is refused (402). Each ledger row gets a unique reference derived
- * from the batch id and the delivered item's index.
- */
-function debitEnrichmentBatch(
-  userId: number,
-  items: Array<{ index: number; email: boolean; phone: boolean; description: string }>,
-  batchId: string,
-): void {
-  const needed = items.reduce((sum, item) => sum + (item.email ? 1 : 0) + (item.phone ? 5 : 0), 0);
-  const chargeBatch = db.transaction(() => {
-    const row = db.prepare('SELECT enrichment_credits, enrichment_credits_used FROM users WHERE id = ?').get(userId) as any;
-    const balance = (row?.enrichment_credits ?? 0) - (row?.enrichment_credits_used ?? 0);
-    if (balance < needed) throw new InsufficientEnrichmentCreditsError(balance, needed);
-    for (const item of items) {
-      if (item.email) {
-        debitEnrichmentCredits(userId, 1, 'bulk_enrichment', item.description, `${batchId}:${item.index}:email`);
-      }
-      if (item.phone) {
-        debitEnrichmentCredits(userId, 5, 'bulk_enrichment', item.description, `${batchId}:${item.index}:phone`);
-      }
-    }
-  });
-  chargeBatch();
-}
 
 // --- Session Cleanup Job ---
 setInterval(() => {
@@ -2966,22 +2902,26 @@ app.post("/api/leads/enrich-waterfall", async (req, res) => {
       return replyOnce(res)(200, { success: false });
     }
 
-    // Debit credits based on what was found (charge only on success)
+    // Charge everything that was found in one transaction: the whole delivered
+    // set is paid or none of it is. The old path charged the email, then reversed
+    // it with a refund row written as a NEGATIVE amount when the phone could not
+    // be paid, which read as a second debit in the ledger.
     if (!founderUser) {
+      const delivered: Array<{ index: number; email: boolean; phone: boolean; description: string }> = [];
       if (result.email?.value) {
-        debitEnrichmentCredits(user.id, 1, 'email_enrichment', `Email enrichment for ${name} at ${company}`, lead_id);
+        delivered.push({ index: 0, email: true, phone: false, description: `Email enrichment for ${name} at ${company}` });
       }
       if (result.phone?.value) {
-        const phoneCheck = checkEnrichmentCredits(user.id, 5);
-        if (!phoneCheck.hasCredits) {
-          // Phone enrichment could not complete (insufficient credits): reverse the
-          // email debit only if this run actually debited it, so a partial run
-          // (email not found) is never charged or reversed.
-          if (result.email?.value) {
-            refundEnrichmentCredits(user.id, 1, 'email_enrichment', `Email enrichment for ${name} at ${company}`, lead_id);
+        delivered.push({ index: 0, email: false, phone: true, description: `Phone enrichment for ${name} at ${company}` });
+      }
+      if (delivered.length > 0) {
+        try {
+          debitEnrichmentBatch(user.id, delivered, `waterfall_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
+        } catch (err: any) {
+          if (err instanceof InsufficientEnrichmentCreditsError) {
+            return replyOnce(res)(402, { error: 'Insufficient enrichment credits', balance: err.balance, needed: err.needed });
           }
-        } else {
-          debitEnrichmentCredits(user.id, 5, 'phone_enrichment', `Phone enrichment for ${name} at ${company}`, lead_id);
+          throw err;
         }
       }
     }
@@ -3029,20 +2969,20 @@ app.post("/api/leads/enrich-bulk", async (req, res) => {
     const batchResults = await waterfallEnrichment.enrichBatch(leads, poolSize);
     let enriched = 0;
     let failed = 0;
+    // Collect what was actually delivered, then charge the whole batch in one
+    // transaction: a batch that cannot be fully covered is refused with 402 and
+    // nothing is debited, instead of paying for some items and driving the
+    // balance negative for the rest.
+    const delivered: Array<{ index: number; email: boolean; phone: boolean; description: string }> = [];
     const results = batchResults.map((result, i) => {
       const lead = leads[i];
       if (result && result.email) {
         enriched++;
-        // Debit 1 per email found
         if (!founderUser) {
-          debitEnrichmentCredits(user.id, 1, 'bulk_enrichment', `Bulk email enrichment for ${lead.name} at ${lead.company}`, lead.lead_id);
+          delivered.push({ index: i, email: true, phone: false, description: `Bulk email enrichment for ${lead.name} at ${lead.company}` });
         }
-        // Debit 5 per phone found (only if credits available)
         if (result.phone?.value && !founderUser) {
-          const phoneCheck = checkEnrichmentCredits(user.id, 5);
-          if (phoneCheck.hasCredits) {
-            debitEnrichmentCredits(user.id, 5, 'bulk_enrichment', `Bulk phone enrichment for ${lead.name} at ${lead.company}`, lead.lead_id);
-          }
+          delivered.push({ index: i, email: false, phone: true, description: `Bulk phone enrichment for ${lead.name} at ${lead.company}` });
         }
         return {
           name: lead.name,
@@ -3064,6 +3004,16 @@ app.post("/api/leads/enrich-bulk", async (req, res) => {
         };
       }
     });
+    if (!founderUser && delivered.length > 0) {
+      try {
+        debitEnrichmentBatch(user.id, delivered, `enrich_bulk_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
+      } catch (err: any) {
+        if (err instanceof InsufficientEnrichmentCreditsError) {
+          return replyOnce(res)(402, { error: 'Insufficient enrichment credits', balance: err.balance, needed: err.needed });
+        }
+        throw err;
+      }
+    }
     replyOnce(res)(200, { results, stats: { total: leads.length, enriched, failed, concurrency: poolSize, maxConcurrency: BULK_ENRICH_MAX_CONCURRENCY } });
   } catch (err: any) {
     console.error('[enrich-bulk]', err.message);
