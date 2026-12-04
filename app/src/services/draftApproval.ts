@@ -109,30 +109,38 @@ export function listPendingApprovals(db: Db, userId?: number | null): DraftAppro
     : db.prepare(sql).all()) as DraftApprovalRow[];
 }
 
-export function approveDraft(db: Db, id: number, approver: string): DraftApprovalRow {
+export function approveDraft(db: Db, id: number, userId: number, approver: string): DraftApprovalRow {
   ensureApprovalTable(db);
+  const owner = db.prepare('SELECT user_id FROM draft_approvals WHERE id = ?').get(id) as
+    | { user_id: number | null }
+    | undefined;
+  if (!owner || owner.user_id !== userId) throw new Error(`Draft ${id} not found`);
   const info = db
     .prepare(
       `UPDATE draft_approvals
           SET status = 'APPROVED', approver = ?, reason = NULL, updated_at = CURRENT_TIMESTAMP
-        WHERE id = ? AND status = 'PENDING'`,
+        WHERE id = ? AND user_id = ? AND status = 'PENDING'`,
     )
-    .run(approver, id);
+    .run(approver, id, userId);
   if (info.changes !== 1) throw new Error(`Draft ${id} is not pending`);
   const row = rowById(db, id);
   if (!row) throw new Error(`Draft ${id} not found`);
   return row;
 }
 
-export function rejectDraft(db: Db, id: number, reason: string): DraftApprovalRow {
+export function rejectDraft(db: Db, id: number, userId: number, reason: string): DraftApprovalRow {
   ensureApprovalTable(db);
+  const owner = db.prepare('SELECT user_id FROM draft_approvals WHERE id = ?').get(id) as
+    | { user_id: number | null }
+    | undefined;
+  if (!owner || owner.user_id !== userId) throw new Error(`Draft ${id} not found`);
   const info = db
     .prepare(
       `UPDATE draft_approvals
           SET status = 'REJECTED', reason = ?, updated_at = CURRENT_TIMESTAMP
-        WHERE id = ? AND status = 'PENDING'`,
+        WHERE id = ? AND user_id = ? AND status = 'PENDING'`,
     )
-    .run(reason, id);
+    .run(reason, id, userId);
   if (info.changes !== 1) throw new Error(`Draft ${id} is not pending`);
   const row = rowById(db, id);
   if (!row) throw new Error(`Draft ${id} not found`);

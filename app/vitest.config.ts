@@ -47,6 +47,7 @@ export default defineConfig({
       'tests/ui-navigation.test.tsx',
       'tests/wathq-optional.test.ts',
       'tests/tenant-lead-sync.test.ts',
+      'tests/tenant-isolation.test.ts',
     ],
   },
 });
@@ -100,6 +101,7 @@ export const isolatedTestConfig = defineConfig({
       'tests/ui-navigation.test.tsx',
       'tests/wathq-optional.test.ts',
       'tests/tenant-lead-sync.test.ts',
+      'tests/tenant-isolation.test.ts',
     ],
   },
 });

@@ -53,6 +53,7 @@ export function ensureSocialTables(db: Db): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS social_posts (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL DEFAULT 0,
       platform TEXT NOT NULL,
       body TEXT NOT NULL,
       media_url TEXT,
@@ -64,11 +65,18 @@ export function ensureSocialTables(db: Db): void {
     );
     CREATE INDEX IF NOT EXISTS idx_social_posts_status ON social_posts (status, scheduled_at);
   `);
+  // Pre-existing databases: older rows have no owner. 0 means "unowned" and is
+  // never returned to a user, so the leak closes instead of being backfilled
+  // onto whoever asks next.
+  const columns = db.prepare('PRAGMA table_info(social_posts)').all() as Array<{ name: string }>;
+  if (!columns.some((c) => c.name === 'user_id')) {
+    db.exec('ALTER TABLE social_posts ADD COLUMN user_id INTEGER NOT NULL DEFAULT 0');
+  }
 }
 
 export function createPost(
   db: Db,
-  input: { platform: SocialPlatform; body: string; mediaUrl?: string | null; scheduledAt?: string | null; queue?: boolean },
+  input: { userId: number; platform: SocialPlatform; body: string; mediaUrl?: string | null; scheduledAt?: string | null; queue?: boolean },
 ): { ok: boolean; post?: SocialPostRow; reason?: string } {
   ensureSocialTables(db);
   const lint = lintCopy(input.body);
@@ -76,18 +84,29 @@ export function createPost(
   if (!['linkedin', 'instagram', 'x'].includes(input.platform)) return { ok: false, reason: 'unknown_platform' };
   const info = db
     .prepare(
-      `INSERT INTO social_posts (platform, body, media_url, status, scheduled_at)
-       VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO social_posts (user_id, platform, body, media_url, status, scheduled_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
     )
-    .run(input.platform, input.body, input.mediaUrl ?? null, input.queue ? 'queued' : 'draft', input.scheduledAt ?? null);
+    .run(
+      input.userId,
+      input.platform,
+      input.body,
+      input.mediaUrl ?? null,
+      input.queue ? 'queued' : 'draft',
+      input.scheduledAt ?? null,
+    );
   const post = db.prepare('SELECT * FROM social_posts WHERE id = ?').get(Number(info.lastInsertRowid)) as SocialPostRow;
   return { ok: true, post };
 }
 
-export function listPosts(db: Db, status?: PostStatus): SocialPostRow[] {
+export function listPosts(db: Db, userId: number, status?: PostStatus): SocialPostRow[] {
   ensureSocialTables(db);
-  if (status) return db.prepare('SELECT * FROM social_posts WHERE status = ? ORDER BY id DESC LIMIT 100').all(status) as SocialPostRow[];
-  return db.prepare('SELECT * FROM social_posts ORDER BY id DESC LIMIT 100').all() as SocialPostRow[];
+  if (status) {
+    return db
+      .prepare('SELECT * FROM social_posts WHERE user_id = ? AND status = ? ORDER BY id DESC LIMIT 100')
+      .all(userId, status) as SocialPostRow[];
+  }
+  return db.prepare('SELECT * FROM social_posts WHERE user_id = ? ORDER BY id DESC LIMIT 100').all(userId) as SocialPostRow[];
 }
 
 export interface PublishResult {

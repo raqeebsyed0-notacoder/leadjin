@@ -4039,14 +4039,12 @@ function addUnsubscribeFooter(body: string, toEmail: string): string {
 app.get("/api/mail/accounts", (req, res) => {
   const user = getUserFromTokenCached(req);
   if (!user) return res.status(401).json({ error: 'Authentication required' });
-  const userId = parseInt(req.query.user_id as string) || undefined;
-  if (userId !== undefined) {
-    const row = db.prepare("SELECT id, address, smtp_host, created_at FROM mail_accounts WHERE user_id = ?").get(userId) as any;
-    res.json(row ? [row] : []);
-  } else {
-    const rows = db.prepare("SELECT id, address, smtp_host, created_at FROM mail_accounts").all() as any[];
-    res.json(rows);
-  }
+  // The tenant is the session's. A user_id query string is ignored, never
+  // trusted: it is not the caller and never widens the result set.
+  const rows = db
+    .prepare("SELECT id, address, smtp_host, created_at FROM mail_accounts WHERE user_id = ?")
+    .all(user.id) as any[];
+  res.json(rows);
 });
 
 app.post("/api/mail/accounts", (req, res) => {
@@ -4675,6 +4673,12 @@ app.post("/api/leads/:lead_id/interactions", (req, res) => {
   const { lead_id } = req.params;
   const { type, summary, outcome } = req.body;
   if (!type || !summary) return res.status(400).json({ error: "type and summary required" });
+  // An interaction is written on a lead the caller owns; another tenant's lead
+  // is 404, not a writable target.
+  const lead = db.prepare("SELECT user_id FROM leads WHERE lead_id = ?").get(lead_id) as
+    | { user_id: number }
+    | undefined;
+  if (!lead || lead.user_id !== user.id) return res.status(404).json({ error: "lead_not_found" });
   db.prepare("INSERT INTO activity_log (lead_id, user_id, type, description) VALUES (?, ?, ?, ?)").run(
     lead_id, user.id, type.toUpperCase(), summary
   );
@@ -8081,7 +8085,12 @@ app.post('/api/drafts/:id/approve', (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
   try {
-    const row = approveDraft(db, Number(req.params.id), String(user.email || user.id));
+    const draftId = Number(req.params.id);
+    const owned = db
+      .prepare('SELECT id FROM draft_approvals WHERE id = ? AND user_id = ?')
+      .get(draftId, Number(user.id));
+    if (!owned) return res.status(404).json({ error: 'draft_not_found' });
+    const row = approveDraft(db, draftId, Number(user.id), String(user.email || user.id));
     res.json({ status: 'approved', draft: row });
   } catch (error: any) {
     res.status(409).json({ error: error.message });
@@ -8092,7 +8101,12 @@ app.post('/api/drafts/:id/reject', (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
   try {
-    const row = rejectDraft(db, Number(req.params.id), String(req.body?.reason || 'rejected by reviewer'));
+    const draftId = Number(req.params.id);
+    const owned = db
+      .prepare('SELECT id FROM draft_approvals WHERE id = ? AND user_id = ?')
+      .get(draftId, Number(user.id));
+    if (!owned) return res.status(404).json({ error: 'draft_not_found' });
+    const row = rejectDraft(db, draftId, Number(user.id), String(req.body?.reason || 'rejected by reviewer'));
     res.json({ status: 'rejected', draft: row });
   } catch (error: any) {
     res.status(409).json({ error: error.message });
@@ -8146,8 +8160,10 @@ app.get('/api/signals/hiring', (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
   const rows = db
-    .prepare("SELECT id, company, title, url, confidence, detected_at FROM intent_signals WHERE signal_type = 'hiring' ORDER BY detected_at DESC LIMIT 100")
-    .all();
+    .prepare(
+      "SELECT id, company, title, url, confidence, detected_at FROM intent_signals WHERE signal_type = 'hiring' AND user_id = ? ORDER BY detected_at DESC LIMIT 100",
+    )
+    .all(user.id);
   res.json({ signals: rows });
 });
 
@@ -8254,13 +8270,17 @@ app.get('/api/crm/history', (req, res) => {
 app.get('/api/social/posts', (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
-  res.json({ publisher: publisherStatus(process.env), posts: listPosts(db, req.query.status as any) });
+  res.json({
+    publisher: publisherStatus(process.env),
+    posts: listPosts(db, Number(user.id), req.query.status as any),
+  });
 });
 
 app.post('/api/social/posts', (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
   const result = createPost(db, {
+    userId: Number(user.id),
     platform: String(req.body?.platform || '') as any,
     body: String(req.body?.body || ''),
     mediaUrl: req.body?.media_url ?? null,
@@ -8334,8 +8354,10 @@ app.get('/api/jin/telegram', (req, res) => {
 });
 
 app.post('/api/jin/telegram', (req, res) => {
-  const user = requireAuth(req, res) as any;
-  if (!user) return;
+  // This route writes ONE global bot configuration, not the caller's, so only
+  // an admin (secret header + is_admin session) may change it. Any other
+  // authenticated user gets 403 and the global state is untouched.
+  if (!requireAdmin(req, res)) return;
   const result = saveTelegramConfig(db, {
     token: req.body?.token,
     allowedUsers: req.body?.allowed_users ?? req.body?.allowedUsers,
