@@ -4696,9 +4696,31 @@ app.post("/api/leads/sync", (req, res) => {
   let syncedCount = 0;
   let skippedDuplicates = 0;
 
+  // A client-supplied lead_id may only ever address the caller's own row.
+  // Reject the whole batch before writing anything if an id belongs to another user.
+  const rowOwner = db.prepare(`SELECT user_id FROM leads WHERE lead_id = ?`);
+  const foreignLead = leads.find((lead: any) => {
+    if (!lead.lead_id) return false;
+    const row = rowOwner.get(lead.lead_id) as { user_id?: number } | undefined;
+    return row !== undefined && row.user_id !== user.id;
+  });
+  if (foreignLead) {
+    return res.status(403).json({ error: "Forbidden", message: "Lead belongs to another account" });
+  }
+
+  // Update by primary key with an explicit column list and an ownership guard;
+  // server-owned columns (status, stage_entered_at, created_at, flags) are never overwritten.
+  const update = db.prepare(`
+    UPDATE leads SET
+      name = ?, title = ?, company = ?, email = ?, linkedin = ?, industry = ?,
+      lead_score = ?, vision_2030_score = ?, vision_2030_program = ?, vision_2030_alignment = ?,
+      email_verified = ?, email_source = ?, meeting_ready = ?
+    WHERE lead_id = ? AND user_id = ?
+  `);
+
   const insert = db.prepare(`
-    INSERT OR REPLACE INTO leads (lead_id, name, title, company, email, linkedin, industry, lead_score, vision_2030_score, vision_2030_program, vision_2030_alignment, user_id, stage_entered_at, email_verified, email_source, meeting_ready)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT stage_entered_at FROM leads WHERE lead_id = ?), CURRENT_TIMESTAMP), ?, ?, ?)
+    INSERT INTO leads (lead_id, name, title, company, email, linkedin, industry, lead_score, vision_2030_score, vision_2030_program, vision_2030_alignment, user_id, stage_entered_at, email_verified, email_source, meeting_ready)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?)
   `);
 
   const checkDuplicate = db.prepare(`
@@ -4721,25 +4743,20 @@ app.post("/api/leads/sync", (req, res) => {
       const leadId = lead.lead_id || `lead_${randomUUID()}`;
 
       const meetingReady = lead.lead_score != null && lead.lead_score >= 80 ? 1 : 0;
-
-      insert.run(
-        leadId,
-        lead.name,
-        lead.title,
-        lead.company,
-        lead.email,
-        lead.linkedin,
-        lead.industry,
+      const content = [
+        lead.name, lead.title, lead.company, lead.email, lead.linkedin, lead.industry,
         lead.lead_score,
         lead.vision_2030_alignment?.score || 0,
         lead.vision_2030_alignment?.program || '',
-        JSON.stringify(lead.vision_2030_alignment || {}),
-        user.id,
-        leadId,
-        lead.email_verified ? 1 : 0,
-        lead.email_source || 'ai',
-        meetingReady
-      );
+        JSON.stringify(lead.vision_2030_alignment || {})
+      ];
+      const flags = [lead.email_verified ? 1 : 0, lead.email_source || 'ai', meetingReady];
+
+      if (rowOwner.get(leadId)) {
+        update.run(...content, ...flags, leadId, user.id);
+      } else {
+        insert.run(leadId, ...content, user.id, ...flags);
+      }
 
       syncedCount++;
       // Note: past_interactions from AI are NOT stored - only real interactions are logged

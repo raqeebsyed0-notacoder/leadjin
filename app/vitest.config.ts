@@ -46,6 +46,7 @@ export default defineConfig({
       'tests/purpose-gate.test.ts',
       'tests/ui-navigation.test.tsx',
       'tests/wathq-optional.test.ts',
+      'tests/tenant-lead-sync.test.ts',
     ],
   },
 });
@@ -98,6 +99,7 @@ export const isolatedTestConfig = defineConfig({
       'tests/purpose-gate.test.ts',
       'tests/ui-navigation.test.tsx',
       'tests/wathq-optional.test.ts',
+      'tests/tenant-lead-sync.test.ts',
     ],
   },
 });

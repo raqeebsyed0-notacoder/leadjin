@@ -1515,14 +1515,10 @@ function AppContent() {
   }, [gmailEmail, gmailName]);
 
 
-  useEffect(() => {
-    if (leads.length > 0) {
-      authFetch('/api/leads/sync', {
-        method: 'POST',
-        body: JSON.stringify({ leads })
-      }).catch(err => console.error('Sync failed:', err));
-    }
-  }, [leads]);
+  // No auto-sync: every write path (harvest, CSV confirm, Jin save_crm) inserts
+  // with the authenticated user_id, and lead edits go through owner-scoped
+  // endpoints. Re-POSTing the whole array on each change re-fired INSERT OR
+  // REPLACE and let a client-supplied lead_id overwrite another tenant's row.
 
   // D-09: read the provider/model the runtime is actually serving from, instead of hardcoding ''. 
   useEffect(() => {
