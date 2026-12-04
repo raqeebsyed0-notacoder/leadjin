@@ -219,12 +219,8 @@ export async function fetchWathqLead(
     };
   }
 
-  const key = process.env.WATHQ_CONSUMER_KEY;
-  let base: string;
-  base = key
-    ?.includes('wathq.sa')
-      ? process.env.WATHQ_BASE ?? 'https://api.wathq.sa/sandbox/commercial-registration'
-      : process.env.WATHQ_BASE ?? 'https://api.wathq.sa/sandbox/commercial-registration';
+  const key = process.env.WATHQ_CONSUMER_KEY ?? '';
+  const base = process.env.WATHQ_BASE ?? 'https://api.wathq.sa/sandbox/commercial-registration';
 
   // Active CRs must be queried by National Number; auto-convert a normal CR number.
   const id = await resolveNationalNumber(cr, key, base);

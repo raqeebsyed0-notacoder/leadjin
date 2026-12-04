@@ -279,12 +279,14 @@ export function getWeights(db: Database.Database, userId: string): GetWeightsRes
     return { weights: { ...DEFAULT_WEIGHTS }, source: 'defaults' };
   }
 
-  const values: number[] = ['outcome', 'reply', 'intent', 'verification', 'recency'].map((factor) => candidate[factor]);
+  const factors = ['outcome', 'reply', 'intent', 'verification', 'recency'] as const;
+  const values = factors.map((factor) => candidate[factor]);
   if (values.some((value) => typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 10)) {
     return { weights: { ...DEFAULT_WEIGHTS }, source: 'defaults' };
   }
+  const [outcome, reply, intent, verification, recency] = values as number[];
 
-  return { weights: { outcome: values[0], reply: values[1], intent: values[2], verification: values[3], recency: values[4] }, source: 'user' };
+  return { weights: { outcome, reply, intent, verification, recency }, source: 'user' };
 }
 
 export type SetManualPriorityResult =
