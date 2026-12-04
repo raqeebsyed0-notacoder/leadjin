@@ -226,7 +226,10 @@ export function getKPIMetrics(
 /**
  * Get enhanced Jin status with KPIs
  */
-export function getEnhancedJinStatus(db: Database.Database): {
+export function getEnhancedJinStatus(
+  db: Database.Database,
+  userId?: number
+): {
   today: JinKPIMetrics | null;
   thisWeek: JinKPIMetrics[];
   thisMonth: JinKPIMetrics[];
@@ -267,22 +270,25 @@ export function getEnhancedJinStatus(db: Database.Database): {
     SELECT COUNT(*) as c FROM jin_stakeholder_cache WHERE verified = 1
   `).get() as any).c || 0;
 
-  // Recent work log
+  // Recent work log (optionally scoped to the caller's tenant)
+  const ownerClause = userId !== undefined ? ' AND user_id = ?' : '';
+  const ownerParams: any[] = userId !== undefined ? [userId] : [];
   const recentWorkLog = db.prepare(`
     SELECT * FROM employee_work_log
+    WHERE 1=1${ownerClause}
     ORDER BY created_at DESC
     LIMIT 20
-  `).all();
+  `).all(...ownerParams);
 
-  // Current jobs
+  // Current jobs (optionally scoped to the caller's tenant)
   const currentJobs = db.prepare(`
     SELECT job_id, entity_domain, status, created_at
     FROM employee_work_log
-    WHERE status = 'in_progress'
+    WHERE status = 'in_progress'${ownerClause}
     GROUP BY job_id
     ORDER BY created_at DESC
     LIMIT 5
-  `).all();
+  `).all(...ownerParams);
 
   return {
     today: todayMetrics ? {
@@ -428,12 +434,14 @@ export function generatePerformanceReport(
  */
 export function getEnrichedStakeholder(
   db: Database.Database,
-  stakeholderId: string
+  stakeholderId: string,
+  userId?: number
 ): StakeholderEnrichment | null {
   // Get base stakeholder data
   const stakeholder = db.prepare(`
-    SELECT * FROM jin_stakeholder_cache WHERE stakeholder_id = ?
-  `).get(stakeholderId) as any;
+    SELECT * FROM jin_stakeholder_cache
+    WHERE stakeholder_id = ?${userId !== undefined ? ' AND user_id = ?' : ''}
+  `).get(...(userId !== undefined ? [stakeholderId, userId] : [stakeholderId])) as any;
 
   if (!stakeholder) return null;
 

@@ -119,17 +119,21 @@ export function createCompleteJinRouter(
     };
 
     try {
-      const jobId = queueExtractionJob(domain, config, companyName);
+      const jobId = queueExtractionJob(domain, config, companyName, user.id);
 
-      addWorkLogEntry(db, {
-        job_id: jobId,
-        action_type: 'discovery',
-        entity_domain: domain,
-        entity_name: companyName,
-        description: `Jin started extraction for ${domain}`,
-        status: 'in_progress',
-        metadata: { user_id: user.id, verify_emails: verifyEmails }
-      });
+      addWorkLogEntry(
+        db,
+        {
+          job_id: jobId,
+          action_type: 'discovery',
+          entity_domain: domain,
+          entity_name: companyName,
+          description: `Jin started extraction for ${domain}`,
+          status: 'in_progress',
+          metadata: { user_id: user.id, verify_emails: verifyEmails }
+        },
+        user.id
+      );
 
       res.json({
         success: true,
@@ -146,15 +150,15 @@ export function createCompleteJinRouter(
     const user = requireAuth(req, res);
     if (!user) return;
 
-    const job = getJob(req.params.jobId);
+    const job = getJob(req.params.jobId, user.id);
     if (!job) {
-      const dbLog = getWorkLogByJob(db, req.params.jobId);
+      const dbLog = getWorkLogByJob(db, req.params.jobId, user.id);
       if (dbLog.length > 0) {
         return res.json({
           jobId: req.params.jobId,
           status: 'completed',
           workLog: dbLog,
-          stakeholders: getStakeholdersByDomain(db, dbLog[0].entity_domain)
+          stakeholders: getStakeholdersByDomain(db, dbLog[0].entity_domain, user.id)
         });
       }
       return res.status(404).json({ error: 'Job not found' });
@@ -166,7 +170,7 @@ export function createCompleteJinRouter(
   router.get('/jobs', (req: Request, res: Response) => {
     const user = requireAuth(req, res);
     if (!user) return;
-    res.json({ jobs: getAllJobs(), total: getAllJobs().length });
+    res.json({ jobs: getAllJobs(user.id), total: getAllJobs(user.id).length });
   });
 
   // ============================================================================
@@ -229,6 +233,15 @@ export function createCompleteJinRouter(
       return res.status(400).json({ error: 'stakeholderId is required' });
     }
 
+    // A foreign stakeholder id is a 404: the caller must own the record before
+    // any verification runs or any verification status is written.
+    const ownedStakeholder = db
+      .prepare('SELECT stakeholder_id FROM jin_stakeholder_cache WHERE stakeholder_id = ? AND user_id = ?')
+      .get(stakeholderId, user.id);
+    if (!ownedStakeholder) {
+      return res.status(404).json({ error: 'Stakeholder not found' });
+    }
+
     try {
       const result = await performTripleCheck(
         stakeholderId,
@@ -245,8 +258,8 @@ export function createCompleteJinRouter(
         db.prepare(`
           UPDATE jin_stakeholder_cache 
           SET verified = 1, last_verified_at = CURRENT_TIMESTAMP
-          WHERE stakeholder_id = ?
-        `).run(stakeholderId);
+          WHERE stakeholder_id = ? AND user_id = ?
+        `).run(stakeholderId, user.id);
       }
 
       res.json(result);
@@ -375,8 +388,8 @@ export function createCompleteJinRouter(
     const user = requireAuth(req, res);
     if (!user) return;
 
-    const status = getEnhancedJinStatus(db);
-    const activeJobs = getAllJobs().filter(j => j.status !== 'completed' && j.status !== 'failed');
+    const status = getEnhancedJinStatus(db, user.id);
+    const activeJobs = getAllJobs(user.id).filter(j => j.status !== 'completed' && j.status !== 'failed');
 
     res.json({
       employee: {
@@ -405,7 +418,7 @@ export function createCompleteJinRouter(
     if (!user) return;
 
     const limit = Math.min(parseInt(req.query.limit as string) || 20, 100);
-    const workLog = getRecentWorkLog(db, limit);
+    const workLog = getRecentWorkLog(db, limit, user.id);
     res.json({ workLog });
   });
 
@@ -448,7 +461,7 @@ export function createCompleteJinRouter(
     const user = requireAuth(req, res);
     if (!user) return;
 
-    const stakeholder = getEnrichedStakeholder(db, req.params.stakeholderId);
+    const stakeholder = getEnrichedStakeholder(db, req.params.stakeholderId, user.id);
     if (!stakeholder) {
       return res.status(404).json({ error: 'Stakeholder not found' });
     }
@@ -464,6 +477,10 @@ export function createCompleteJinRouter(
 
     let sql = 'SELECT * FROM jin_stakeholder_cache WHERE 1=1';
     const params: any[] = [];
+
+    // A tenant sees only its own stakeholder cache.
+    sql += ' AND user_id = ?';
+    params.push(user.id);
 
     if (domain) {
       sql += ' AND domain = ?';
@@ -487,6 +504,14 @@ export function createCompleteJinRouter(
 
     const { content, noteType } = req.body;
     if (!content) return res.status(400).json({ error: 'content is required' });
+
+    // A foreign stakeholder id is a 404: the caller must own the record before a note is written.
+    const ownedStakeholder = db
+      .prepare('SELECT stakeholder_id FROM jin_stakeholder_cache WHERE stakeholder_id = ? AND user_id = ?')
+      .get(req.params.stakeholderId, user.id);
+    if (!ownedStakeholder) {
+      return res.status(404).json({ error: 'Stakeholder not found' });
+    }
 
     try {
       addStakeholderNote(db, req.params.stakeholderId, content, noteType || 'general', `user:${user.id}`);
@@ -514,15 +539,19 @@ export function createCompleteJinRouter(
     try {
       const decision = await brain.analyzeLeadIntent(lead);
 
-      addWorkLogEntry(db, {
-        job_id: `analysis-${Date.now()}`,
-        action_type: 'analysis',
-        entity_domain: lead.domain || 'unknown',
-        entity_name: lead.company,
-        description: `Analyzed ${lead.name} - Decision: ${decision.decision}`,
-        status: 'completed',
-        metadata: { decision, lead_id: lead.leadId }
-      });
+      addWorkLogEntry(
+        db,
+        {
+          job_id: `analysis-${Date.now()}`,
+          action_type: 'analysis',
+          entity_domain: lead.domain || 'unknown',
+          entity_name: lead.company,
+          description: `Analyzed ${lead.name} - Decision: ${decision.decision}`,
+          status: 'completed',
+          metadata: { decision, lead_id: lead.leadId, user_id: user.id }
+        },
+        user.id
+      );
 
       res.json(decision);
     } catch (error: any) {
@@ -615,7 +644,7 @@ export function createCompleteJinRouter(
         source = 'tool_calls';
       } else {
         // No local model — the stub path stays; just report the tool call.
-        const jinStatus = getEnhancedJinStatus(db);
+        const jinStatus = getEnhancedJinStatus(db, user.id);
         const metrics = (jinStatus.allTime || {}) as any;
         reply =
           `[STUBBED — no local model configured] ` +
@@ -667,7 +696,7 @@ export function createCompleteJinRouter(
       source = 'local';
     } else {
       // No local model available — stub using existing Jin verify/status data.
-      const jinStatus = getEnhancedJinStatus(db);
+      const jinStatus = getEnhancedJinStatus(db, user.id);
       const metrics = (jinStatus.allTime || {}) as any;
       reply =
         `[STUBBED — no local model configured] ` +

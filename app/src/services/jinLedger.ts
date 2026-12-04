@@ -60,9 +60,19 @@ export function initJinTables(db: Database.Database): void {
       description TEXT NOT NULL,
       status TEXT DEFAULT 'in_progress',
       metadata TEXT,
+      user_id INTEGER,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
   `);
+
+  // Legacy databases: the ownership column is added idempotently so a row can
+  // never be attributed to more than one tenant (rows without it stay unowned
+  // and are excluded from every tenant's work log).
+  try {
+    db.exec('ALTER TABLE employee_work_log ADD COLUMN user_id INTEGER');
+  } catch {
+    // Column already exists (fresh databases and re-initialised ones).
+  }
   
   // Indexes for work log queries
   db.exec(`CREATE INDEX IF NOT EXISTS idx_worklog_job ON employee_work_log(job_id)`);
@@ -145,12 +155,20 @@ export function initJinTables(db: Database.Database): void {
  */
 export function addWorkLogEntry(
   db: Database.Database,
-  entry: EmployeeWorkLogEntry
+  entry: EmployeeWorkLogEntry,
+  userId?: number
 ): number {
+  // Ownership comes from the explicit argument or the entry metadata; rows
+  // with neither stay unowned and are excluded from every tenant's log.
+  const ownerId =
+    userId ??
+    (entry.metadata?.user_id !== undefined && entry.metadata.user_id !== null
+      ? Number(entry.metadata.user_id)
+      : null);
   const stmt = db.prepare(`
     INSERT INTO employee_work_log 
-    (job_id, action_type, entity_domain, entity_name, description, status, metadata)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    (job_id, action_type, entity_domain, entity_name, description, status, metadata, user_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `);
   
   const result = stmt.run(
@@ -160,7 +178,8 @@ export function addWorkLogEntry(
     entry.entity_name || null,
     entry.description,
     entry.status,
-    entry.metadata ? JSON.stringify(entry.metadata) : null
+    entry.metadata ? JSON.stringify(entry.metadata) : null,
+    ownerId
   );
   
   return result.lastInsertRowid as number;
@@ -171,15 +190,16 @@ export function addWorkLogEntry(
  */
 export function getWorkLogByJob(
   db: Database.Database,
-  jobId: string
+  jobId: string,
+  userId?: number
 ): EmployeeWorkLogEntry[] {
   const stmt = db.prepare(`
     SELECT * FROM employee_work_log 
-    WHERE job_id = ? 
+    WHERE job_id = ?${userId !== undefined ? ' AND user_id = ?' : ''}
     ORDER BY created_at ASC
   `);
   
-  const rows = stmt.all(jobId) as any[];
+  const rows = (userId !== undefined ? stmt.all(jobId, userId) : stmt.all(jobId)) as any[];
   return rows.map(row => ({
     ...row,
     metadata: row.metadata ? JSON.parse(row.metadata) : undefined
@@ -191,15 +211,17 @@ export function getWorkLogByJob(
  */
 export function getRecentWorkLog(
   db: Database.Database,
-  limit: number = 50
+  limit: number = 50,
+  userId?: number
 ): EmployeeWorkLogEntry[] {
   const stmt = db.prepare(`
     SELECT * FROM employee_work_log 
+    WHERE 1=1${userId !== undefined ? ' AND user_id = ?' : ''}
     ORDER BY created_at DESC 
     LIMIT ?
   `);
   
-  const rows = stmt.all(limit) as any[];
+  const rows = (userId !== undefined ? stmt.all(userId, limit) : stmt.all(limit)) as any[];
   return rows.map(row => ({
     ...row,
     metadata: row.metadata ? JSON.parse(row.metadata) : undefined
@@ -310,15 +332,16 @@ export function saveStakeholder(
  */
 export function getStakeholdersByDomain(
   db: Database.Database,
-  domain: string
+  domain: string,
+  userId?: number
 ): any[] {
   const stmt = db.prepare(`
     SELECT * FROM jin_stakeholder_cache 
-    WHERE domain = ? 
+    WHERE domain = ?${userId !== undefined ? ' AND user_id = ?' : ''}
     ORDER BY confidence_score DESC
   `);
   
-  return stmt.all(domain) as any[];
+  return (userId !== undefined ? stmt.all(domain, userId) : stmt.all(domain)) as any[];
 }
 
 /**

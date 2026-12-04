@@ -97,6 +97,7 @@ export interface JinStakeholder {
 
 export interface JinExtractionJob {
   jobId: string;
+  userId?: number;
   domain: string;
   companyName?: string;
   status: 'queued' | 'scanning' | 'extracting' | 'verifying' | 'completed' | 'failed';
@@ -130,9 +131,14 @@ const activeJobs = new Map<string, JinExtractionJob>();
 /**
  * Initialize a new extraction job for Jin
  */
-export function createExtractionJob(domain: string, companyName?: string): JinExtractionJob {
+export function createExtractionJob(
+  domain: string,
+  companyName?: string,
+  userId?: number
+): JinExtractionJob {
   const job: JinExtractionJob = {
     jobId: `jin-${randomUUID()}`,
+    userId,
     domain,
     companyName,
     status: 'queued',
@@ -154,15 +160,19 @@ export function createExtractionJob(domain: string, companyName?: string): JinEx
 /**
  * Get job status
  */
-export function getJob(jobId: string): JinExtractionJob | undefined {
-  return activeJobs.get(jobId);
+export function getJob(jobId: string, userId?: number): JinExtractionJob | undefined {
+  const job = activeJobs.get(jobId);
+  if (!job) return undefined;
+  if (userId !== undefined && job.userId !== userId) return undefined;
+  return job;
 }
 
 /**
  * Get all active jobs for Jin's dashboard
  */
-export function getAllJobs(): JinExtractionJob[] {
-  return Array.from(activeJobs.values()).sort(
+export function getAllJobs(userId?: number): JinExtractionJob[] {
+  const jobs = Array.from(activeJobs.values()).filter((j) => userId === undefined || j.userId === userId);
+  return jobs.sort(
     (a, b) => new Date(b.startedAt || 0).getTime() - new Date(a.startedAt || 0).getTime()
   );
 }
@@ -727,9 +737,10 @@ export async function runStealthExtraction(
 export function queueExtractionJob(
   domain: string,
   config: JinExtractionConfig,
-  companyName?: string
+  companyName?: string,
+  userId?: number
 ): string {
-  const job = createExtractionJob(domain, companyName);
+  const job = createExtractionJob(domain, companyName, userId);
   
   // Run in background
   setImmediate(async () => {
