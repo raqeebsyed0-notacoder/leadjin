@@ -65,9 +65,14 @@ function asArray(value: string | string[] | undefined): string[] {
  * orphan signals excluded. Returns count 0 with an empty member list rather
  * than any invented row.
  */
-export function buildCohort(db: Db, filters: CohortFilters = {}): CohortResult {
-  const where: string[] = ['s.dismissed = 0', 's.lead_id IS NOT NULL', 's.lead_id != \'\''];
-  const params: unknown[] = [];
+export function buildCohort(db: Db, filters: CohortFilters = {}, userId: number): CohortResult {
+  const where: string[] = [
+    's.dismissed = 0',
+    's.lead_id IS NOT NULL',
+    "s.lead_id != ''",
+    's.user_id = ?',
+  ];
+  const params: unknown[] = [userId];
 
   const types = asArray(filters.signalType);
   if (types.length) {
@@ -78,7 +83,8 @@ export function buildCohort(db: Db, filters: CohortFilters = {}): CohortResult {
     where.push('COALESCE(s.confidence, 0) >= ?');
     params.push(filters.minConfidence);
   }
-  where.push('EXISTS (SELECT 1 FROM leads l WHERE l.lead_id = s.lead_id)');
+  where.push('EXISTS (SELECT 1 FROM leads l WHERE l.lead_id = s.lead_id AND l.user_id = ?)');
+  params.push(userId);
 
   const limit = Math.min(Math.max(filters.limit ?? 500, 1), 2000);
   const sql = `
@@ -130,11 +136,11 @@ export function saveCohort(db: Db, name: string, filters: CohortFilters, userId?
   return { id: row.id, name: row.name, filters: JSON.parse(row.filters) as CohortFilters, created_at: row.created_at };
 }
 
-export function listCohorts(db: Db): SavedCohort[] {
+export function listCohorts(db: Db, userId: number): SavedCohort[] {
   ensureCohortTables(db);
   const rows = db
-    .prepare('SELECT id, name, filters, created_at FROM signal_cohorts ORDER BY id DESC')
-    .all() as Array<{ id: number; name: string; filters: string; created_at: string }>;
+    .prepare('SELECT id, name, filters, created_at FROM signal_cohorts WHERE user_id = ? ORDER BY id DESC')
+    .all(userId) as Array<{ id: number; name: string; filters: string; created_at: string }>;
   return rows.map((r) => ({
     id: r.id,
     name: r.name,

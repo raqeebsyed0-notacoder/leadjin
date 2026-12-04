@@ -112,6 +112,7 @@ export function ensureVoiceTables(db: Db): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS voice_calls (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER,
       call_id TEXT NOT NULL UNIQUE,
       locale TEXT NOT NULL DEFAULT 'ar',
       transcript TEXT NOT NULL DEFAULT '',
@@ -121,24 +122,34 @@ export function ensureVoiceTables(db: Db): void {
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     )
   `);
+  // Legacy tables created before calls were tenant-owned gain the column in
+  // place; old rows stay NULL and are therefore never returned.
+  const columns = db.prepare('PRAGMA table_info(voice_calls)').all() as Array<{ name: string }>;
+  if (columns.length && !columns.some((column) => column.name === 'user_id')) {
+    db.exec('ALTER TABLE voice_calls ADD COLUMN user_id INTEGER');
+  }
 }
 
 export function recordCall(
   db: Db,
   input: { callId: string; locale: Locale; transcript: string; turns: number; outcome: CallAction; leadId?: string | null },
+  userId?: number,
 ): void {
   ensureVoiceTables(db);
   db.prepare(
-    `INSERT INTO voice_calls (call_id, locale, transcript, turns, outcome, lead_id)
-     VALUES (?, ?, ?, ?, ?, ?)
+    `INSERT INTO voice_calls (user_id, call_id, locale, transcript, turns, outcome, lead_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(call_id) DO UPDATE SET
+       user_id = excluded.user_id,
        transcript = excluded.transcript, turns = excluded.turns, outcome = excluded.outcome, lead_id = excluded.lead_id`,
-  ).run(input.callId, input.locale, input.transcript, input.turns, input.outcome, input.leadId ?? null);
+  ).run(userId ?? null, input.callId, input.locale, input.transcript, input.turns, input.outcome, input.leadId ?? null);
 }
 
-export function listCalls(db: Db, limit = 50): unknown[] {
+export function listCalls(db: Db, userId: number, limit = 50): unknown[] {
   ensureVoiceTables(db);
-  return db.prepare('SELECT * FROM voice_calls ORDER BY id DESC LIMIT ?').all(Math.min(Math.max(limit, 1), 200));
+  return db
+    .prepare('SELECT * FROM voice_calls WHERE user_id = ? ORDER BY id DESC LIMIT ?')
+    .all(userId, Math.min(Math.max(limit, 1), 200));
 }
 
 /** Local speech to text. A missing command is a typed reason, never a guess. */
@@ -186,16 +197,17 @@ export async function transcribeAudio(
 /** A whole call: greeting, then a reply per caller turn, then the recorded outcome. */
 export function createVoiceAgent(options: {
   db: Db;
+  userId?: number;
   transportConfigured?: boolean;
   onBook?: (leadId: string, slot: string | null) => string | null;
 }) {
-  const { db } = options;
+  const { db, userId } = options;
   const history: Record<string, Turn[]> = {};
 
   return {
     greeting(callId: string, locale: Locale = 'ar'): AnswerResult {
       history[callId] = [{ role: 'agent', text: SCRIPTS[locale].greeting }];
-      recordCall(db, { callId, locale, transcript: '', turns: 0, outcome: 'clarify' });
+      recordCall(db, { callId, locale, transcript: '', turns: 0, outcome: 'clarify' }, userId);
       return answerTurn({ transcript: '', locale, history: history[callId] });
     },
     async turn(callId: string, transcript: string, locale: Locale = 'ar'): Promise<AnswerResult & { leadId?: string | null }> {
@@ -218,7 +230,7 @@ export function createVoiceAgent(options: {
         turns: thread.filter((t) => t.role === 'caller').length,
         outcome: result.action,
         leadId,
-      });
+      }, userId);
       return { ...result, leadId };
     },
     history(callId: string): Turn[] {

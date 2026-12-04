@@ -188,6 +188,18 @@ export function ensurePrivacyRequestsSchema(db: Database.Database): void {
       detail TEXT
     );
   `);
+  // Legacy databases created before the current shape lack columns the
+  // service queries (lane E's 500: "no such column: due_at/fulfilled_at").
+  // Add them in place; rows are unaffected and fulfil/list then work.
+  const columns = db.prepare('PRAGMA table_info(privacy_requests)').all() as Array<{ name: string }>;
+  if (columns.length) {
+    const names = new Set(columns.map((column) => column.name));
+    for (const column of ['due_at', 'fulfilled_at', 'note', 'evidence_ref']) {
+      if (!names.has(column)) {
+        db.exec(`ALTER TABLE privacy_requests ADD COLUMN ${column} TEXT`);
+      }
+    }
+  }
 }
 
 function appendEvent(

@@ -120,11 +120,13 @@ export interface PublishResult {
 export async function publishPost(
   db: Db,
   postId: number,
-  options: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch } = {},
+  options: { userId: number; env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch },
 ): Promise<PublishResult> {
   ensureSocialTables(db);
   const env = options.env ?? process.env;
-  const post = db.prepare('SELECT * FROM social_posts WHERE id = ?').get(postId) as SocialPostRow | undefined;
+  const post = db
+    .prepare('SELECT * FROM social_posts WHERE id = ? AND user_id = ?')
+    .get(postId, options.userId) as SocialPostRow | undefined;
   if (!post) return { ok: false, status: 'failed', reason: 'post_not_found' };
 
   const status = publisherStatus(env);

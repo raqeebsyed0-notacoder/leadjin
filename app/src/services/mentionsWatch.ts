@@ -84,6 +84,7 @@ export function ensureMentionTable(db: Db): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS brand_mentions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER,
       brand TEXT NOT NULL,
       title TEXT NOT NULL,
       url TEXT NOT NULL UNIQUE,
@@ -93,30 +94,41 @@ export function ensureMentionTable(db: Db): void {
       seen_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     )
   `);
+  // Legacy tables created before mentions were tenant-owned gain the column
+  // in place; old rows stay NULL and are therefore never returned.
+  const columns = db.prepare('PRAGMA table_info(brand_mentions)').all() as Array<{ name: string }>;
+  if (columns.length && !columns.some((column) => column.name === 'user_id')) {
+    db.exec('ALTER TABLE brand_mentions ADD COLUMN user_id INTEGER');
+  }
 }
 
-export function saveMentions(db: Db, brand: string, items: MentionItem[]): { written: number; skipped: number } {
+export function saveMentions(
+  db: Db,
+  brand: string,
+  items: MentionItem[],
+  userId: number,
+): { written: number; skipped: number } {
   ensureMentionTable(db);
   let written = 0;
   let skipped = 0;
   const stmt = db.prepare(
-    `INSERT INTO brand_mentions (brand, title, url, source, snippet, published_at)
-     VALUES (?, ?, ?, ?, ?, ?)
+    `INSERT INTO brand_mentions (user_id, brand, title, url, source, snippet, published_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(url) DO NOTHING`,
   );
   for (const item of items) {
-    const info = stmt.run(brand, item.title, item.url, item.source, item.snippet, item.publishedAt);
+    const info = stmt.run(userId, brand, item.title, item.url, item.source, item.snippet, item.publishedAt);
     if (info.changes > 0) written += 1;
     else skipped += 1;
   }
   return { written, skipped };
 }
 
-export function listMentions(db: Db, limit = 50): unknown[] {
+export function listMentions(db: Db, userId: number, limit = 50): unknown[] {
   ensureMentionTable(db);
   return db
-    .prepare('SELECT brand, title, url, source, published_at, seen_at FROM brand_mentions ORDER BY id DESC LIMIT ?')
-    .all(Math.min(Math.max(limit, 1), 200));
+    .prepare('SELECT brand, title, url, source, published_at, seen_at FROM brand_mentions WHERE user_id = ? ORDER BY id DESC LIMIT ?')
+    .all(userId, Math.min(Math.max(limit, 1), 200));
 }
 
 export interface ScanResult {
@@ -131,7 +143,7 @@ export interface ScanResult {
 /** Fetch + parse + match + store for one brand across the given sources. */
 export async function scanMentions(
   db: Db,
-  options: { brand: string; sources?: MentionSource[]; locale?: string; fetchImpl?: typeof fetch },
+  options: { brand: string; sources?: MentionSource[]; locale?: string; userId: number; fetchImpl?: typeof fetch },
 ): Promise<ScanResult> {
   const brand = String(options.brand || '').trim();
   const base: ScanResult = { brand, fetched: 0, matched: 0, written: 0, skipped: 0 };
@@ -161,7 +173,7 @@ export async function scanMentions(
     base.fetched += parsed.items.length;
     const matched = matchMentions(parsed.items, brand);
     base.matched += matched.length;
-    const saved = saveMentions(db, brand, matched);
+    const saved = saveMentions(db, brand, matched, options.userId);
     base.written += saved.written;
     base.skipped += saved.skipped;
   }

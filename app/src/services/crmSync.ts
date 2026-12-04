@@ -237,10 +237,28 @@ export async function pushDeal(
   return { ok: status === 'pushed', adapter, status, externalId, reason: reason || 'pushed' };
 }
 
-export function crmHistory(db: Db, leadId?: string): unknown[] {
+export function crmHistory(db: Db, leadId: string | undefined, userId: number): unknown[] {
   ensureCrmSyncTable(db);
+  // The history is the caller's own CRM sync log, joined to the leads they own.
+  // A lead_id that is not theirs can only ever produce an empty, non-leaking
+  // result; the route turns that into a 404 before calling.
   if (leadId) {
-    return db.prepare('SELECT * FROM crm_sync_log WHERE lead_id = ? ORDER BY id DESC').all(leadId);
+    return db
+      .prepare(
+        `SELECT c.* FROM crm_sync_log c
+          JOIN leads l ON l.lead_id = c.lead_id
+         WHERE c.lead_id = ? AND l.user_id = ?
+         ORDER BY c.id DESC`,
+      )
+      .all(leadId, userId);
   }
-  return db.prepare('SELECT * FROM crm_sync_log ORDER BY id DESC LIMIT 100').all();
+  return db
+    .prepare(
+      `SELECT c.* FROM crm_sync_log c
+        JOIN leads l ON l.lead_id = c.lead_id
+       WHERE l.user_id = ?
+       ORDER BY c.id DESC
+       LIMIT 100`,
+    )
+    .all(userId);
 }

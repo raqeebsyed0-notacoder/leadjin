@@ -185,13 +185,18 @@ export interface PersistResult {
  * Write one hiring signal per company. A signal already recorded for the same
  * company and source URL is not duplicated.
  */
-export function persistHiringSignals(db: Db, signals: HiringSignal[], leadId?: string | null): PersistResult {
+export function persistHiringSignals(
+  db: Db,
+  signals: HiringSignal[],
+  leadId?: string | null,
+  userId?: number | null,
+): PersistResult {
   let written = 0;
   let skipped = 0;
   try {
     const stmt = db.prepare(
-      `INSERT INTO intent_signals (lead_id, company, signal_type, title, description, source, url, confidence, dismissed)
-       VALUES (?, ?, 'hiring', ?, ?, 'job_board', ?, ?, 0)`,
+      `INSERT INTO intent_signals (lead_id, company, signal_type, title, description, source, url, confidence, dismissed, user_id)
+       VALUES (?, ?, 'hiring', ?, ?, 'job_board', ?, ?, 0, ?)`,
     );
     const exists = db.prepare(
       "SELECT id FROM intent_signals WHERE company = ? AND url = ? AND signal_type = 'hiring' LIMIT 1",
@@ -208,6 +213,7 @@ export function persistHiringSignals(db: Db, signals: HiringSignal[], leadId?: s
         `${signal.roleCount} open roles, ${signal.matchingRoles.length} matching our targets`,
         signal.sourceUrl,
         signal.confidence,
+        userId ?? null,
       );
       written += 1;
     }
