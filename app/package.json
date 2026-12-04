@@ -23,7 +23,7 @@
     "check:tokens": "node ../audit/checks/check-tokens.mjs"
   },
   "dependencies": {
-    "@capacitor/android": "^8.2.0",
+    "@capacitor/android": "^8.6.3",
     "@capacitor/cli": "^8.2.0",
     "@capacitor/core": "^8.2.0",
     "@dnd-kit/core": "^6.3.1",
@@ -42,7 +42,7 @@
     "cors": "^2.8.6",
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
-    "express-rate-limit": "^8.3.1",
+    "express-rate-limit": "8.7.5",
     "google-auth-library": "^10.6.1",
     "googleapis": "^171.4.0",
     "helmet": "^8.1.0",
@@ -52,8 +52,8 @@
     "jspdf": "^4.2.0",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
-    "nodemailer": "^8.0.1",
-    "puppeteer": "^24.40.0",
+    "nodemailer": "^10.1.5",
+    "puppeteer": "^26.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "recharts": "^3.7.0",
@@ -81,5 +81,21 @@
     "typescript": "~5.8.2",
     "vite": "^6.2.0",
     "vitest": "^4.1.2"
+  },
+  "overrides": {
+    "@protobufjs/utf8": "1.1.2",
+    "@xmldom/xmldom": "0.9.12",
+    "body-parser": "1.20.9",
+    "cross-spawn": "7.1.2",
+    "dompurify": "3.5.1",
+    "fflate": "0.8.3",
+    "ip-address": "10.7.7",
+    "path-to-regexp": "0.1.13",
+    "protobufjs": "7.6.6",
+    "proxy-addr": "2.0.8",
+    "tar": "^8.1.2",
+    "glob": "^15.0.0",
+    "minimatch": "^11.0.10",
+    "qs": "^6.17.1"
   }
 }

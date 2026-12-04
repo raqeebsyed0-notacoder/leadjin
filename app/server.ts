@@ -10,6 +10,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSy
 import { fileURLToPath } from "url";
 import dotenv from "dotenv";
 import nodemailer from "nodemailer";
+import type { Transporter } from "nodemailer";
 import { google } from "googleapis";
 import Database from "better-sqlite3";
 import { sendViaAgentMail, AgentMailError, agentMailConfigured } from "./src/services/agentmailTransport.js";
@@ -3714,13 +3715,15 @@ app.post("/api/leads/upload-csv/confirm", async (req, res) => {
         results.forEach((result, idx) => {
           const leadIdx = toEnrich[idx].i;
           const lead = leads[leadIdx];
-          const email = Boolean(result?.email?.value);
-          const phone = Boolean(result?.phone?.value && !lead.phone);
-          if (email) {
-            lead.email = result.email.value;
+          const emailValue: string | null = result?.email?.value ?? null;
+          const phoneValue: string | null = result?.phone?.value ?? null;
+          const email = Boolean(emailValue);
+          const phone = Boolean(phoneValue && !lead.phone);
+          if (emailValue) {
+            lead.email = emailValue;
           }
-          if (phone) {
-            lead.phone = result.phone.value;
+          if (phoneValue && !lead.phone) {
+            lead.phone = phoneValue;
           }
           if (email || phone) {
             items.push({
@@ -4177,7 +4180,7 @@ const smtpPort = process.env.SMTP_PORT;
 const smtpUser = process.env.SMTP_USER;
 const smtpPass = process.env.SMTP_PASS;
 
-let transporter: nodemailer.Transporter | null = null;
+let transporter: Transporter | null = null;
 
 if (smtpHost && smtpPort && smtpUser && smtpPass) {
   transporter = nodemailer.createTransport({
@@ -4199,7 +4202,7 @@ if (smtpHost && smtpPort && smtpUser && smtpPass) {
 }
 
 type MailTransport =
-  | { kind: 'smtp'; transporter: nodemailer.Transporter }
+  | { kind: 'smtp'; transporter: Transporter }
   | { kind: 'agentmail' }
   | null;
 
