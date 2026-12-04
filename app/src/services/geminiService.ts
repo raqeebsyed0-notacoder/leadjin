@@ -130,6 +130,15 @@ function generateGSSEMetadata(lead: any, geography: string[]): LeadjinLead['gsse
   };
 }
 
+// The discovery section must be labelled by whether grounding actually ran.
+// When the Google Search tool call failed, the companies come from model
+// knowledge and must never be presented as search-verified.
+export function discoverySectionLabel(discoveryGrounded: boolean): string {
+  return discoveryGrounded
+    ? 'VERIFIED COMPANIES (from Google Search):'
+    : 'DISCOVERY INPUT (model knowledge — NOT search-verified):';
+}
+
 export const generateLeadjinLeads = async (params: {
   userIndustry: string;
   userServices: string;
@@ -179,6 +188,7 @@ Format each as: COMPANY | WEBSITE | PERSON NAME | TITLE | LINKEDIN`;
 
   // Try googleSearch grounding for real data; fall back to knowledge-only if rate limited
   let discoveredCompanies = "";
+  let discoveryGrounded = true;
   try {
     const discoveryResponse = await ai.models.generateContent({
       model: params.model === "flash-lite" ? "flash" : params.model,
@@ -189,6 +199,7 @@ Format each as: COMPANY | WEBSITE | PERSON NAME | TITLE | LINKEDIN`;
     });
     discoveredCompanies = discoveryResponse.text || "";
   } catch (e: any) {
+    discoveryGrounded = false;
     console.warn('[Discovery] Google Search grounding failed, falling back to model knowledge:', e.message);
     // Fallback: use model knowledge without grounding
     const fallbackResponse = await ai.models.generateContent({
@@ -209,7 +220,7 @@ Format each as: COMPANY | WEBSITE | PERSON NAME | TITLE | LINKEDIN`;
   // Task 1E: Data-Driven Lead Scoring - Updated synthesis prompt with explicit rubric
   const synthesisPrompt = `Convert these REAL companies into a JSON array of B2B leads.
 
-VERIFIED COMPANIES (from Google Search):
+${discoverySectionLabel(discoveryGrounded)}
 ${discoveredCompanies}
 
 Target Job Titles: ${params.job_titles.join(", ")}

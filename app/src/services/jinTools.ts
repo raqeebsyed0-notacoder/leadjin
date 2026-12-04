@@ -27,7 +27,6 @@
  *   null   -> ordinary conversation; the model answers unchanged.
  *   JinToolResult -> a real tool ran; the chat route reports it via tool_calls.
  */
-import { runLeadDiscovery, type LeadDiscoveryInput } from './leadDiscoveryPipeline.js';
 import { performTripleCheck } from './jinHandsVerifier.js';
 import { craftOutreach, type LeadProfile, type OutreachContext } from './visionStrategist.js';
 
@@ -125,13 +124,15 @@ interface SaveParams {
 }
 
 function parseSaveCommand(text: string): SaveParams {
-  const company = (text.match(/\b(the )?([A-Z][\w&'\- ]+?(?=\s+(?:is|leads?|of|at|\.))\.?)/i) || [])[0] || '';
+  const company = (text.match(/\b(the )?([A-Z][-\w&' ]+?(?=\s+(?:is|leads?|of|at|\.))\.?)/i) || [])[0] || '';
   return {
     name: '',
     title: '',
-    company: company || 'Unknown',
+    company: company || '',
     industry: '',
-    email: '',
+    // A supplied address is the only email this tool may persist. It never
+    // synthesises one: an @example.com address is not a lead.
+    email: (text.match(/[\w.%-]+@[\w.-]+\.[\w]{2,}/) || [])[0] || '',
     phone: '',
     website: '',
   };
@@ -163,6 +164,10 @@ function parseOutreachCommand(text: string): { lead: LeadProfile; context: Outre
 // dispatchJinCommand — the deterministic router
 // ---------------------------------------------------------------------------
 
+// The discovery pipeline imports the Express server (for its cache helper), so it
+// is loaded lazily only when a discover command actually runs. A static import
+// would pull the HTTP server into every consumer of the router (including the
+// Jin CLI and tests) as a side effect.
 export async function dispatchJinCommand(
   text: string,
   ctx: JinCtx
@@ -174,6 +179,7 @@ export async function dispatchJinCommand(
   if (DISCOVER_RE.test(trimmed)) {
     const params = parseDiscoverCommand(trimmed);
     try {
+      const { runLeadDiscovery } = await import('./leadDiscoveryPipeline.js');
       const result = await runLeadDiscovery({
         targetIndustry: params.targetIndustry,
         userServices: '',
@@ -250,17 +256,19 @@ export async function dispatchJinCommand(
         lead_score, email_source, created_at, provenance_url
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
       const now = new Date().toISOString();
-      const info = params.company || 'Unknown';
-      const infoParts = info.split(' ');
       const leadId = `jin_tool_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      const infoName = infoParts.length >= 3 ? infoParts.slice(0, 3).join(' ') : info;
-      const infoCompany = infoParts.length >= 3 ? infoParts.slice(2).join(' ') : info;
-      const infoEmail = params.email || `${info.toLowerCase().replace(/\s+/g, '.').replace(/[^a-z0-9]/g, '')}@example.com`;
-      const infoPhone = params.phone || '';
-      const infoWebsite = params.website || `https://${info.toLowerCase().replace(/\s+/g, '.').replace(/[^a-z0-9]/g, '')}.com`;
-      const infoIndustry = params.industry || 'Technology';
-      const infoTitle = params.title || 'Decision Maker';
-      const infoLeadScore = 60;
+      // No invented contact data: an unknown email/website/title/industry/score
+      // stays NULL and the row is explicitly labelled unverified tool output,
+      // so it can never be mistaken for a fetched or verified lead.
+      const infoName = params.name || null;
+      const infoTitle = params.title || null;
+      const infoCompany = params.company || null;
+      const infoIndustry = params.industry || null;
+      const infoEmail = params.email || null;
+      const infoPhone = params.phone || null;
+      const infoWebsite = params.website || null;
+      const infoLeadScore = null;
+      const infoEmailSource = 'jin_tool_unverified';
       insertLead.run(
         leadId,
         ctx.userId ?? 0,
@@ -270,18 +278,21 @@ export async function dispatchJinCommand(
         infoIndustry,
         infoEmail,
         infoPhone,
-        '',
-        '',
+        null,
+        null,
         infoWebsite,
         infoLeadScore,
-        'jin_tool',
+        infoEmailSource,
         now,
         null
       );
+      const suppliedContact = [params.email, params.website].filter(Boolean).length;
       return {
         tool: 'save_crm',
         ok: true,
-        summary: `Jin saved 1 lead to the CRM (lead_id ${leadId}).`,
+        summary: suppliedContact
+          ? `Jin saved 1 lead to the CRM (lead_id ${leadId}).`
+          : `Jin saved 1 lead to the CRM (lead_id ${leadId}) with no contact details; unverified.`,
         data: { leadId, email: infoEmail },
       };
     } catch (error: any) {

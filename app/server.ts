@@ -8573,6 +8573,11 @@ app.post('/api/crm/push', async (req, res) => {
   if (!user) return;
   const leadId = String(req.body?.lead_id || '').trim();
   if (!leadId) return res.status(400).json({ error: 'lead_id is required' });
+  // A push may only move the caller's own lead. Another user's id is a 404, not
+  // a 403, so the endpoint does not leak whether the lead exists.
+  if (!ownedLead(db, leadId, user.id)) {
+    return res.status(404).json({ error: 'lead_not_found' });
+  }
   const result = await pushDeal(db, { leadId, stage: req.body?.stage, adapter: req.body?.adapter, validStages: VALID_LEAD_STATUSES });
   res.status(result.status === 'unconfigured' ? 503 : 200).json(result);
 });
