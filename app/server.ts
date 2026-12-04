@@ -12,6 +12,7 @@ import dotenv from "dotenv";
 import nodemailer from "nodemailer";
 import { google } from "googleapis";
 import Database from "better-sqlite3";
+import { sendViaAgentMail, AgentMailError, agentMailConfigured } from "./src/services/agentmailTransport.js";
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "crypto";
 import bcrypt from "bcryptjs";
 import rateLimit from "express-rate-limit";
@@ -60,6 +61,7 @@ import { crmStatus, pushDeal, crmHistory } from './src/services/crmSync.js';
 import { publisherStatus, createPost, listPosts, publishPost } from './src/services/socialPosting.js';
 import { answerTurn as voiceTurn, listCalls } from './src/services/voiceAnswering.js';
 import { createWorkspace, resolveWorkspace, listWorkspaceLeads, workspaceSummary } from './src/services/tenantContext.js';
+import { ownedLead, ownedPost, ownedPrivacyRequest } from './src/services/tenantScope.js';
 // Jin's Telegram channel (settings > integrations).
 import { saveConfig as saveTelegramConfig, status as telegramStatus, testConnection as testTelegram, sendMessage as sendTelegramMessage, SETUP_STEPS as TELEGRAM_SETUP_STEPS } from './src/services/jinTelegram.js';
 import { ensureAutopilotRunsSchema, ensureDecisionInboxSchema, startRun, finishRun, listRuns, getRun, pendingDecisions, resolveDecision } from './src/services/runHistory.js';
@@ -93,6 +95,7 @@ import {
   listRequests,
   accessReport,
   fulfilRequest,
+  ensurePrivacyRequestsSchema,
   PRIVACY_REQUEST_TYPES,
   PRIVACY_REQUEST_STATUSES,
   type CreateRequestResult,
@@ -1580,13 +1583,14 @@ app.post("/api/auth/forgot", async (req, res) => {
   const resetUrl = `${appUrl}/api/auth/reset?reset=${token}`;
   const body = `<p>Click the link below to reset your password. It expires in 1 hour.</p><p><a href="${resetUrl}">${resetUrl}</a></p><p>If you didn't request this, ignore this email.</p>`;
 
-  if (!transporter) {
+  if (!resolveMailTransport()) {
     // Do not answer 200 for a mail that cannot be sent. The token is still
     // issued, but the queue row is FAILED with the reason, so nothing sits
     // PENDING pretending a delivery is coming.
+    const reason = `${noMailTransportReason()} — the password reset link cannot be delivered`;
     db.prepare(
       "INSERT INTO email_queue (lead_id, to_email, subject, body, user_id, status, last_error) VALUES (?, ?, ?, ?, ?, 'FAILED', ?)",
-    ).run('system', email, 'Reset your LEADJIN password', body, user.id, 'SMTP not configured: no transport to deliver system mail');
+    ).run('system', email, 'Reset your LEADJIN password', body, user.id, reason);
     return res.status(503).json({
       error: 'email_transport_unavailable',
       message: 'No email transport is configured, so the password reset link cannot be delivered.',
@@ -1930,6 +1934,8 @@ app.get("/api/admin/dashboard", (req, res) => {
   const env = {
     googleOAuth: !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
     smtp: !!process.env.SMTP_HOST,
+    agentmail: agentMailConfigured(),
+    mailTransport: process.env.SMTP_HOST ? 'smtp' : (agentMailConfigured() ? 'agentmail' : 'none'),
     adminSecret: !!process.env.LEADJIN_ADMIN_SECRET,
     appUrl: process.env.APP_URL || 'http://localhost:3000',
   };
@@ -4137,6 +4143,59 @@ if (smtpHost && smtpPort && smtpUser && smtpPass) {
   console.warn('[SMTP] Set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS environment variables.');
 }
 
+type MailTransport =
+  | { kind: 'smtp'; transporter: nodemailer.Transporter }
+  | { kind: 'agentmail' }
+  | null;
+
+// Resolution order: SMTP when present, AgentMail as the fallback for system
+// mail, and neither only at send time. The AgentMail key is read by the
+// transport at call time; this only decides whether a transport exists.
+function resolveMailTransport(): MailTransport {
+  if (transporter) return { kind: 'smtp', transporter };
+  if (agentMailConfigured()) return { kind: 'agentmail' };
+  return null;
+}
+
+function noMailTransportReason(): string {
+  return 'No mail transport: SMTP not configured and AgentMail not configured';
+}
+
+// Additive column: record the AgentMail message id on the queue row instead of
+// a bare SENT. Safe to run on every startup; no-op when the column exists.
+try {
+  const queueColumns = db.prepare("PRAGMA table_info(email_queue)").all() as Array<{ name: string }>;
+  if (!queueColumns.some((column) => column.name === 'agentmail_message_id')) {
+    db.prepare('ALTER TABLE email_queue ADD COLUMN agentmail_message_id TEXT').run();
+  }
+} catch (error: any) {
+  console.error('[EmailWorker] Could not add email_queue.agentmail_message_id:', error.message);
+}
+
+function recordSendFailure(emailId: number, error: any): void {
+  // A 4xx from the transport (other than 429) will not succeed on retry, so it
+  // fails the row immediately; 5xx and network errors keep the three-attempt
+  // budget.
+  const permanent =
+    error instanceof AgentMailError &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 429;
+
+  db.prepare("UPDATE email_queue SET attempt_count = COALESCE(attempt_count, 0) + 1, last_error = ? WHERE id = ?").run(
+    error.message,
+    emailId,
+  );
+
+  const updated = db.prepare("SELECT attempt_count FROM email_queue WHERE id = ?").get(emailId) as any;
+  if ((updated && updated.attempt_count >= 3) || permanent) {
+    db.prepare("UPDATE email_queue SET status = 'FAILED' WHERE id = ?").run(emailId);
+    console.error(
+      `[EmailWorker] Email ${emailId} marked as FAILED${permanent ? ' (permanent transport error)' : ' after 3 attempts'}`,
+    );
+  }
+}
+
 // Inject tracking pixel and wrap links for tracking
 function injectEmailTracking(body: string, emailQueueId: number): string {
   const appUrl = process.env.APP_URL || 'http://localhost:3000';
@@ -4266,48 +4325,66 @@ async function processEmailQueue() {
         continue;
       }
 
-      // Check if SMTP is configured
-      if (!transporter) {
-        console.error(`[EmailWorker] Cannot send system email ${email.id}: SMTP not configured`);
-        db.prepare("UPDATE email_queue SET status = 'FAILED', last_error = 'SMTP not configured' WHERE id = ?").run(email.id);
+      // Resolution order: SMTP -> AgentMail -> a clear FAILED row naming both.
+      const mail = resolveMailTransport();
+      if (!mail) {
+        const reason = `${noMailTransportReason()} — system email ${email.id} was not sent`;
+        console.error(`[EmailWorker] Cannot send system email ${email.id}: ${reason}`);
+        db.prepare("UPDATE email_queue SET status = 'FAILED', last_error = ? WHERE id = ?").run(reason, email.id);
         continue;
       }
 
       // Update last_attempt_at
       db.prepare("UPDATE email_queue SET last_attempt_at = CURRENT_TIMESTAMP WHERE id = ?").run(email.id);
 
-      // Sanitize, add tracking, and send via SMTP (system emails don't use Gmail OAuth)
+      // Sanitize, add tracking, and send (system emails don't use Gmail OAuth)
       const sanitizedBody = sanitizeHtml(email.body);
       const bodyWithTracking = injectEmailTracking(sanitizedBody, email.id);
       const bodyWithFooter = addUnsubscribeFooter(bodyWithTracking, email.to_email);
-      // PDPL consent gate (F7): fail closed before the system-SMTP send site.
-      const pdpl = assertSendAllowed(db, String(email.lead_id || email.to_email || ''), 'email');
+      // PDPL consent gate (F7): fail closed before the send site. System mail is
+      // transactional account servicing to the address that owns the account,
+      // not outreach to a lead: there is no contact row for 'system', and
+      // requiring one would cancel every password reset. The hard suppression
+      // gate above still applies.
+      const pdpl = email.lead_id === 'system'
+        ? { allowed: true as const }
+        : assertSendAllowed(db, String(email.lead_id || email.to_email || ''), 'email');
       if (!pdpl.allowed) {
         const pdplReason = 'reason' in pdpl ? pdpl.reason : 'send_not_permitted';
         db.prepare("INSERT INTO email_events (email_queue_id, event_type, metadata) VALUES (?, 'pdpl_blocked', ?)").run(
-          email.id, JSON.stringify({ reason: pdplReason, path: 'system_smtp' })
+          email.id, JSON.stringify({ reason: pdplReason, path: mail.kind === 'smtp' ? 'system_smtp' : 'system_agentmail' })
         );
         db.prepare("UPDATE email_queue SET status = 'CANCELLED', last_error = ? WHERE id = ?").run(`pdpl:${pdplReason}`, email.id);
         continue;
       }
-      await transporter.sendMail({
-        from: process.env.SMTP_FROM || '"LEADJIN" <outreach@leadjin.ai>',
-        to: email.to_email,
-        subject: email.subject,
-        html: bodyWithFooter,
-      });
 
-      db.prepare("UPDATE email_queue SET status = 'SENT', sent_at = CURRENT_TIMESTAMP WHERE id = ?").run(email.id);
-      console.log(`[EmailWorker] System email ${email.id} sent successfully via SMTP`);
+      if (mail.kind === 'smtp') {
+        await mail.transporter.sendMail({
+          from: process.env.SMTP_FROM || '"LEADJIN" <outreach@leadjin.ai>',
+          to: email.to_email,
+          subject: email.subject,
+          html: bodyWithFooter,
+        });
+        db.prepare("UPDATE email_queue SET status = 'SENT', sent_at = CURRENT_TIMESTAMP WHERE id = ?").run(email.id);
+        console.log(`[EmailWorker] System email ${email.id} sent successfully via SMTP`);
+      } else {
+        // The stored system body is HTML; AgentMail requires a text part, so
+        // send a tag-stripped fallback plus the full HTML body.
+        const plainText = email.body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+        const sent = await sendViaAgentMail({
+          to: email.to_email,
+          subject: email.subject,
+          text: plainText,
+          html: bodyWithFooter,
+        });
+        db.prepare("UPDATE email_queue SET status = 'SENT', sent_at = CURRENT_TIMESTAMP, agentmail_message_id = ? WHERE id = ?").run(
+          sent.message_id, email.id,
+        );
+        console.log(`[EmailWorker] System email ${email.id} sent successfully via AgentMail message_id=${sent.message_id}`);
+      }
     } catch (error: any) {
       console.error(`[EmailWorker] Failed to send system email ${email.id}:`, error.message);
-      db.prepare("UPDATE email_queue SET attempt_count = COALESCE(attempt_count, 0) + 1, last_error = ? WHERE id = ?").run(error.message, email.id);
-
-      const updated = db.prepare("SELECT attempt_count FROM email_queue WHERE id = ?").get(email.id) as any;
-      if (updated && updated.attempt_count >= 3) {
-        db.prepare("UPDATE email_queue SET status = 'FAILED' WHERE id = ?").run(email.id);
-        console.error(`[EmailWorker] System email ${email.id} marked as FAILED after 3 attempts`);
-      }
+      recordSendFailure(email.id, error);
     }
   }
 
@@ -4477,7 +4554,9 @@ async function processEmailQueue() {
 }
 
 // Run queue processor every 60 seconds (was 10s - reduced frequency)
-setInterval(processEmailQueue, 60000);
+// Test/ops knob: default keeps the 60s production cadence.
+const emailWorkerIntervalMs = Number(process.env.EMAIL_WORKER_INTERVAL_MS);
+setInterval(processEmailQueue, Number.isFinite(emailWorkerIntervalMs) && emailWorkerIntervalMs > 0 ? emailWorkerIntervalMs : 60000);
 
 // Initial call on server startup
 processEmailQueue();
@@ -8003,9 +8082,13 @@ app.post('/api/privacy/requests', (req, res) => {
   const raw = req.body ?? {};
   const type = toEnum(raw.type as string, PRIVACY_REQUEST_TYPES);
   if (type === undefined) return res.status(400).json({ error: 'invalid_type' });
+  const leadId = String(raw.lead_id ?? '');
+  // A DSAR can only be opened on a lead the caller owns; the tenant comes from
+  // the session, never from the body.
+  if (!ownedLead(db, leadId, user.id)) return res.status(404).json({ error: 'lead_not_found' });
   const result = createRequest(db, {
-    lead_id: String(raw.lead_id ?? ''),
-    user_id: user.id,
+    lead_id: leadId,
+    user_id: String(user.id),
     type,
   });
   if (isCreateRequestError(result)) return res.status(400).json({ error: result.reason });
@@ -8029,6 +8112,12 @@ app.get('/api/privacy/requests', (req, res) => {
 app.post('/api/privacy/requests/:id/fulfil', (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
+  // Migrate the shape first so a legacy table does not 500 before the check,
+  // then refuse a request the caller does not own.
+  ensurePrivacyRequestsSchema(db);
+  if (!ownedPrivacyRequest(db, req.params.id, user.id)) {
+    return res.status(404).json({ error: 'request_not_found' });
+  }
   const result = fulfilRequest(db, req.params.id);
   if (isRequestResultError(result)) return res.status(400).json({ error: result.reason });
   res.json(result);
@@ -8362,7 +8451,7 @@ app.post('/api/public/book/:token', (req, res) => {
 app.get('/api/cohorts', (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
-  res.json({ cohorts: listCohorts(db) });
+  res.json({ cohorts: listCohorts(db, Number(user.id)) });
 });
 
 app.post('/api/cohorts', (req, res) => {
@@ -8371,9 +8460,9 @@ app.post('/api/cohorts', (req, res) => {
   const filters = (req.body?.filters ?? {}) as Record<string, unknown>;
   if (req.body?.name) {
     const saved = saveCohort(db, String(req.body.name), filters as any, Number(user.id));
-    return res.json({ saved, preview: buildCohort(db, filters as any) });
+    return res.json({ saved, preview: buildCohort(db, filters as any, Number(user.id)) });
   }
-  res.json({ preview: buildCohort(db, filters as any) });
+  res.json({ preview: buildCohort(db, filters as any, Number(user.id)) });
 });
 
 app.get('/api/signals/hiring', (req, res) => {
@@ -8388,8 +8477,15 @@ app.get('/api/signals/hiring', (req, res) => {
 });
 
 app.post('/api/signals/hiring/scan', async (req, res) => {
-  const user = requireAuth(req, res) as any;
-  if (!user) return;
+  // This trigger hits a third-party board and persists a signal, so only an
+  // admin (secret header + is_admin session) may start one. A non-admin gets
+  // 403 before any fetch or write; the signal is stored under the admin.
+  if (!requireAdmin(req, res)) return;
+  const admin = getUserFromTokenCached(req) as any;
+  if (!admin) {
+    res.status(403).json({ error: 'admin access requires authenticated admin user' });
+    return;
+  }
   const kind = String(req.body?.kind || '');
   const handle = String(req.body?.handle || '');
   if (!['greenhouse', 'lever', 'ashby', 'workable'].includes(kind) || !handle) {
@@ -8397,7 +8493,7 @@ app.post('/api/signals/hiring/scan', async (req, res) => {
   }
   const scan = await scanBoard(kind as any, handle, fetch);
   if (!scan.signal) return res.json({ signal: null, reason: scan.reason ?? 'no_matching_role' });
-  const stored = persistHiringSignals(db, [scan.signal]);
+  const stored = persistHiringSignals(db, [scan.signal], null, Number(admin.id));
   res.json({ signal: scan.signal, stored });
 });
 
@@ -8454,7 +8550,7 @@ app.post('/api/verification/check', async (req, res) => {
 app.get('/api/mentions', (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
-  res.json({ mentions: listMentions(db, Number(req.query.limit || 50)) });
+  res.json({ mentions: listMentions(db, Number(user.id), Number(req.query.limit || 50)) });
 });
 
 app.post('/api/mentions/scan', async (req, res) => {
@@ -8462,7 +8558,7 @@ app.post('/api/mentions/scan', async (req, res) => {
   if (!user) return;
   const brand = String(req.body?.brand || '').trim();
   if (!brand) return res.status(400).json({ error: 'brand is required' });
-  const scan = await scanMentions(db, { brand, locale: req.body?.locale });
+  const scan = await scanMentions(db, { brand, locale: req.body?.locale, userId: Number(user.id) });
   res.json(scan);
 });
 
@@ -8484,7 +8580,12 @@ app.post('/api/crm/push', async (req, res) => {
 app.get('/api/crm/history', (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
-  res.json({ history: crmHistory(db, req.query.lead_id ? String(req.query.lead_id) : undefined) });
+  const leadId = req.query.lead_id ? String(req.query.lead_id) : undefined;
+  // A lead id the caller does not own is a 404, not an empty cross-tenant view.
+  if (leadId && !ownedLead(db, leadId, user.id)) {
+    return res.status(404).json({ error: 'lead_not_found' });
+  }
+  res.json({ history: crmHistory(db, leadId, Number(user.id)) });
 });
 
 app.get('/api/social/posts', (req, res) => {
@@ -8514,7 +8615,8 @@ app.post('/api/social/posts', (req, res) => {
 app.post('/api/social/posts/:id/publish', async (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
-  const result = await publishPost(db, Number(req.params.id));
+  const result = await publishPost(db, Number(req.params.id), { userId: Number(user.id) });
+  if (result.reason === 'post_not_found') return res.status(404).json(result);
   res.status(result.status === 'unconfigured' ? 503 : 200).json(result);
 });
 
@@ -8530,7 +8632,7 @@ app.post('/api/voice/inbound', (req, res) => {
 app.get('/api/voice/calls', (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
-  res.json({ calls: listCalls(db, Number(req.query.limit || 50)) });
+  res.json({ calls: listCalls(db, Number(user.id), Number(req.query.limit || 50)) });
 });
 
 app.get('/api/workspaces', (req, res) => {

@@ -1,0 +1,274 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { spawn, type ChildProcess } from 'child_process';
+import { createServer as createHttpServer, type Server } from 'http';
+import { createServer as createNetServer } from 'net';
+import { existsSync, mkdtempSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
+import { join, resolve } from 'path';
+import Database from 'better-sqlite3';
+
+/**
+ * R-03b — the mail worker's transport wiring, offline.
+ *
+ * Both servers are throwaway: their own temp database, their own port, and
+ * DOTENV_CONFIG_PATH pointed at nothing so no real .env (and therefore no real
+ * key) is read. The only outbound call is a local stub that answers 400
+ * {code:'validation_error'}, so no test ever reaches api.agentmail.to and no
+ * real email is sent.
+ */
+
+const APP = resolve(__dirname, '..');
+const NO_TRANSPORT_PORT = 3242;
+const AGENTMAIL_PORT = 3243;
+const STUB_PORT = 3999;
+const INBOX = 'inbox-under-test';
+const DUMMY_KEY = 'dummy-test-key-never-real';
+const FIXTURE_DB = resolve(APP, 'data/test-gate1.db');
+
+let stub: Server;
+const stubRequests: Array<{ method?: string; url?: string; headers: Record<string, any>; body: any }> = [];
+let noTransport: ChildProcess | null = null;
+let agentmail: ChildProcess | null = null;
+const dirs: string[] = [];
+
+async function freePort(port: number): Promise<void> {
+  // A previous run can leave a listener in TIME_WAIT or an orphan that is
+  // still releasing the port; wait briefly before failing.
+  const deadline = Date.now() + 3_000;
+  for (;;) {
+    try {
+      await new Promise<void>((resolvePort, reject) => {
+        const probe = createNetServer();
+        probe.once('error', (err: any) =>
+          reject(new Error(`port ${port} is already in use (${err.code}); kill the stale test server first`)),
+        );
+        probe.once('listening', () => probe.close(() => resolvePort()));
+        probe.listen(port, '127.0.0.1');
+      });
+      return;
+    } catch (error) {
+      if (Date.now() > deadline) throw error;
+      await new Promise((r) => setTimeout(r, 150));
+    }
+  }
+}
+
+async function copyFixtureDb(dest: string): Promise<void> {
+  if (!existsSync(FIXTURE_DB)) {
+    throw new Error(`fixture database ${FIXTURE_DB} is missing; run the suite once through global-setup first`);
+  }
+  const src = new Database(FIXTURE_DB, { readonly: true });
+  const dst = new Database(dest);
+  try {
+    await src.backup(dest);
+  } finally {
+    dst.close();
+    src.close();
+  }
+}
+
+function killServer(child: ChildProcess | null): void {
+  if (!child || child.exitCode !== null) return;
+  try {
+    process.kill(-child.pid!, 'SIGKILL');
+  } catch {
+    try {
+      child.kill('SIGKILL');
+    } catch {
+      /* already gone */
+    }
+  }
+}
+
+function startServer(port: number, dbPath: string, extra: Record<string, string>): ChildProcess {
+  const env: Record<string, string | undefined> = { ...process.env };
+  for (const key of [
+    'AGENTMAIL_API_KEY',
+    'AGENTMAIL_INBOX_ID',
+    'AGENTMAIL_BASE_URL',
+    'SMTP_HOST',
+    'SMTP_PORT',
+    'SMTP_USER',
+    'SMTP_PASS',
+  ]) {
+    delete env[key];
+  }
+  Object.assign(env, {
+    PORT: String(port),
+    DATABASE_PATH: dbPath,
+    NODE_ENV: 'production',
+    DOTENV_CONFIG_PATH: '/nonexistent/leadjin-test-no-dotenv.env',
+    // Test fixture only: the server refuses to start without an admin secret.
+    // It is not a production credential and is never printed.
+    LEADJIN_ADMIN_SECRET: 'leadjin-test-admin-secret',
+    ...extra,
+  });
+  const child = spawn('npx', ['tsx', join(APP, 'server.ts')], {
+    cwd: APP,
+    env,
+    stdio: 'ignore',
+    // Detached so the process group can be killed as a unit: npx is a shim and
+    // killing it alone would orphan the node server holding the test port.
+    detached: true,
+  });
+  child.on('exit', (code) => console.error(`[test-server:${port}] exited early code=${code}`));
+  return child;
+}
+
+async function waitForHealth(port: number): Promise<void> {
+  const url = `http://127.0.0.1:${port}/api/health`;
+  for (let i = 0; i < 120; i += 1) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) return;
+    } catch {
+      /* not up yet */
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error(`server on ${port} did not become healthy`);
+}
+
+async function register(port: number): Promise<string> {
+  const email = `am_${Date.now()}_${Math.random().toString(36).slice(2, 8)}@example.test`;
+  const password = `Test-${Date.now()}-Ab9!`;
+  const res = await fetch(`http://127.0.0.1:${port}/api/auth/register`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  });
+  expect(res.status, `register on ${port} -> ${res.status}`).toBe(200);
+  return email;
+}
+
+async function forgot(port: number, email: string): Promise<Response> {
+  return fetch(`http://127.0.0.1:${port}/api/auth/forgot`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+}
+
+function queueRows(dbPath: string, email: string): Array<Record<string, any>> {
+  const db = new Database(dbPath, { readonly: true });
+  try {
+    return db.prepare('SELECT * FROM email_queue WHERE to_email = ? ORDER BY id DESC').all(email) as any[];
+  } finally {
+    db.close();
+  }
+}
+
+async function waitForFailure(
+  dbPath: string,
+  email: string,
+  timeoutMs = 20_000,
+): Promise<Record<string, any>> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const rows = queueRows(dbPath, email);
+    const failed = rows.find((r) => r.status === 'FAILED');
+    if (failed) return failed;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error(`queue row for ${email} never reached FAILED; saw ${JSON.stringify(queueRows(dbPath, email))}`);
+}
+
+beforeAll(
+  async () => {
+    await freePort(NO_TRANSPORT_PORT);
+    await freePort(AGENTMAIL_PORT);
+    await freePort(STUB_PORT);
+
+    stub = createHttpServer((req, res) => {
+      let raw = '';
+      req.on('data', (chunk) => (raw += chunk));
+      req.on('end', () => {
+        stubRequests.push({
+          method: req.method,
+          url: req.url,
+          headers: req.headers,
+          body: raw ? JSON.parse(raw) : null,
+        });
+        res.writeHead(400, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ code: 'validation_error', message: 'Invalid recipient' }));
+      });
+    });
+    await new Promise<void>((r) => stub.listen(STUB_PORT, '127.0.0.1', r));
+
+    try {
+      const noTransportDir = mkdtempSync(join(tmpdir(), 'leadjin-notransport-'));
+      dirs.push(noTransportDir);
+      const noTransportDb = join(noTransportDir, 'test.db');
+      await copyFixtureDb(noTransportDb);
+      noTransport = startServer(NO_TRANSPORT_PORT, noTransportDb, {});
+
+      const agentmailDir = mkdtempSync(join(tmpdir(), 'leadjin-agentmail-'));
+      dirs.push(agentmailDir);
+      const agentmailDb = join(agentmailDir, 'test.db');
+      await copyFixtureDb(agentmailDb);
+      agentmail = startServer(AGENTMAIL_PORT, agentmailDb, {
+        AGENTMAIL_API_KEY: DUMMY_KEY,
+        AGENTMAIL_INBOX_ID: INBOX,
+        AGENTMAIL_BASE_URL: `http://127.0.0.1:${STUB_PORT}`,
+        EMAIL_WORKER_INTERVAL_MS: '200',
+      });
+
+      await waitForHealth(NO_TRANSPORT_PORT);
+      await waitForHealth(AGENTMAIL_PORT);
+    } catch (error) {
+      killServer(noTransport);
+        killServer(agentmail);
+      throw error;
+    }
+  },
+  30_000,
+);
+
+afterAll(async () => {
+  // SIGKILL: these are throwaway servers, and SIGTERM can leave the listener
+  // held long enough for the next run to hit EADDRINUSE.
+  killServer(noTransport);
+    killServer(agentmail);
+  await new Promise((r) => setTimeout(r, 300));
+  if (stub) await new Promise<void>((r) => stub.close(() => r()));
+  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+});
+
+describe('R-03b worker transport', () => {
+  it('fails loudly with the 503 path when neither SMTP nor AgentMail is configured', async () => {
+    const email = await register(NO_TRANSPORT_PORT);
+    const res = await forgot(NO_TRANSPORT_PORT, email);
+
+    expect(res.status).toBe(503);
+    const body: any = await res.json();
+    expect(body.error).toBe('email_transport_unavailable');
+
+    const rows = queueRows(join(dirs[0], 'test.db'), email);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].status).toBe('FAILED');
+    expect(String(rows[0].last_error)).toMatch(/SMTP/);
+    expect(String(rows[0].last_error)).toMatch(/AgentMail/);
+  });
+
+  it('turns a 400 validation_error from AgentMail into a FAILED queue row after the real send attempt', async () => {
+    const email = await register(AGENTMAIL_PORT);
+    const res = await forgot(AGENTMAIL_PORT, email);
+
+    // A transport exists, so the reset is queued rather than refused.
+    expect(res.status).toBe(200);
+    const body: any = await res.json();
+    expect(body.status).toBe('ok');
+
+    const failed = await waitForFailure(join(dirs[1], 'test.db'), email);
+
+    expect(String(failed.last_error)).toMatch(/validation_error/);
+    expect(Number(failed.attempt_count)).toBeGreaterThan(0);
+
+    // The worker really called the AgentMail endpoint through the transport.
+    const sent = stubRequests.find((r) => r.url === `/v0/inboxes/${INBOX}/messages/send`);
+    expect(sent, 'the transport was never called').toBeTruthy();
+    expect(sent?.method).toBe('POST');
+    expect(String(sent?.headers.authorization ?? '')).toMatch(/^Bearer /);
+    expect(sent?.body).toMatchObject({ to: email, subject: 'Reset your LEADJIN password' });
+  });
+});
