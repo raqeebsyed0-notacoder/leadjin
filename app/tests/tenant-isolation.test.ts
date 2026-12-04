@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import request from 'supertest';
 import Database from 'better-sqlite3';
+import { resolve } from 'path';
 
 /**
  * R-12a — cross-tenant isolation for the seven proven leak routes.
@@ -16,7 +17,14 @@ import Database from 'better-sqlite3';
  */
 
 const API_URL = process.env.API_URL || 'http://localhost:3133';
-const DB_PATH = process.env.TEST_DB_PATH || '/tmp/r12a/r12a.db';
+// The harness (tests/global-setup.ts) starts the throwaway server with
+// DATABASE_PATH=<app>/data/test-gate1.db. The fixture must open THAT database,
+// never a path private to whoever wrote the test - a hardcoded scratch path made
+// the suite pass only in its author's run.
+const DB_PATH =
+  process.env.TEST_DB_PATH ||
+  process.env.DATABASE_PATH ||
+  resolve(__dirname, '../data/test-gate1.db');
 
 const unique = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
