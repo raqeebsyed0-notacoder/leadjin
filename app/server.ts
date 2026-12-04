@@ -5078,6 +5078,13 @@ app.post("/api/leads/status", (req, res) => {
     return res.status(400).json({ error: `Invalid status. Must be one of: ${VALID_LEAD_STATUSES.join(', ')}` });
   }
 
+  // A stranger's lead id is a 404 before any write: the UPDATE is already
+  // owner-scoped, but the activity row below was not, which let a foreign
+  // caller forge STATUS_CHANGE entries on someone else's lead.
+  if (!ownedLead(db, String(id), user.id)) {
+    return res.status(404).json({ error: 'lead_not_found' });
+  }
+
   // Update stage_entered_at when status changes
   db.prepare("UPDATE leads SET status = ?, stage_entered_at = CURRENT_TIMESTAMP WHERE lead_id = ? AND user_id = ?").run(status, id, user.id);
 
