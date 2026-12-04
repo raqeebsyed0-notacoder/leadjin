@@ -3056,9 +3056,52 @@ app.post("/api/leads/enrich-v2", async (req, res) => {
   const { lead_id, name, company, domain } = req.body;
   if (!name || !company) return res.status(400).json({ error: "name and company required" });
 
+  const freshUser = db.prepare("SELECT email, is_founder FROM users WHERE id = ?").get(user.id) as any;
+  const founderUser = freshUser?.is_founder || isFounder(freshUser?.email || '');
+
+  // A zero (or exhausted) balance must never reach enrichment: same 402 as the
+  // bulk route. The delivered item is re-checked atomically below, because only
+  // the enrichment result is known to cost credits.
+  if (!founderUser) {
+    const creditCheck = checkEnrichmentCredits(user.id, 1);
+    if (!creditCheck.hasCredits) {
+      return res.status(402).json({ error: "Insufficient enrichment credits", balance: creditCheck.balance, needed: 1 });
+    }
+  }
+
   try {
     const input: EnrichmentInput = { name, company, domain, leadId: lead_id };
     const result = await enrichLead(input);
+
+    // Charge the single delivered item in one atomic transaction before the
+    // enriched values are persisted: a refused charge must not write data for
+    // free. One email is 1 credit and one phone is 5, with the same unique
+    // reference scheme as the bulk route.
+    if (!founderUser) {
+      try {
+        debitEnrichmentBatch(
+          user.id,
+          [
+            {
+              index: 0,
+              email: Boolean(result?.email),
+              phone: Boolean(result?.phone),
+              description: `Lead enrichment for ${name} at ${company}`,
+            },
+          ],
+          `enrich_v2_single_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`,
+        );
+      } catch (err: any) {
+        if (err instanceof InsufficientEnrichmentCreditsError) {
+          return replyOnce(res)(402, {
+            error: "Insufficient enrichment credits",
+            balance: err.balance,
+            needed: err.needed,
+          });
+        }
+        throw err;
+      }
+    }
 
     // Update lead in DB if lead_id provided
     if (lead_id) {
@@ -3525,6 +3568,39 @@ app.post("/api/leads/upload-csv", async (req, res) => {
   });
 });
 
+/**
+ * CSV enrichment source.
+ *
+ * The CSV confirm used the legacy provider waterfall for every contact. That
+ * path cannot serve a contact the pre-built cache already knows and makes a
+ * provider call for data the app already holds. Resolve cache hits first (the
+ * same layer the v2 route uses) and fall back to the waterfall only for
+ * contacts the cache does not cover, so uncached behaviour is unchanged.
+ */
+async function enrichCsvContacts(contacts: { name: string; company: string; domain?: string }[]) {
+  return Promise.all(
+    contacts.map(async (contact) => {
+      const cached = lookupPerson(db, contact.name, contact.domain || '');
+      if (cached?.email) {
+        return {
+          email: {
+            value: cached.email,
+            confidence: cached.email_verified ? 95 : 75,
+            source: 'person_cache',
+            verified: cached.email_verified,
+          },
+          phone: cached.phone
+            ? { value: cached.phone, confidence: 80, source: 'person_cache', verified: false }
+            : null,
+          verification: null,
+          providersAttempted: ['person_cache'],
+        };
+      }
+      return waterfallEnrichment.enrichContact(contact);
+    }),
+  );
+}
+
 // --- CSV Upload: Confirm and import ---
 app.post("/api/leads/upload-csv/confirm", async (req, res) => {
   const user = requireAuth(req, res) as any;
@@ -3564,6 +3640,7 @@ app.post("/api/leads/upload-csv/confirm", async (req, res) => {
       .filter(({ lead }) => !lead.email && lead.name && lead.company);
 
     if (toEnrich.length > 0) {
+      let items: { index: number; email: boolean; phone: boolean; description: string }[] = [];
       try {
         const contacts = toEnrich.map(({ lead }) => ({
           name: lead.name,
@@ -3571,32 +3648,52 @@ app.post("/api/leads/upload-csv/confirm", async (req, res) => {
           domain: lead.domain || undefined,
         }));
 
-        const results = await waterfallEnrichment.enrichBatch(contacts);
+        const results = await enrichCsvContacts(contacts);
 
         results.forEach((result, idx) => {
           const leadIdx = toEnrich[idx].i;
-          if (result?.email?.value) {
-            leads[leadIdx].email = result.email.value;
-            // Debit 1 per email found (only on success)
-            if (!csvFounder) {
-              debitEnrichmentCredits(user.id, 1, 'bulk_enrichment', `CSV upload email enrichment for ${leads[leadIdx].name} at ${leads[leadIdx].company}`);
-            }
-            if (result.phone?.value && !leads[leadIdx].phone) {
-              leads[leadIdx].phone = result.phone.value;
-              // Debit 5 per phone found (only if credits available)
-              if (!csvFounder) {
-                const phoneCheck = checkEnrichmentCredits(user.id, 5);
-                if (phoneCheck.hasCredits) {
-                  debitEnrichmentCredits(user.id, 5, 'bulk_enrichment', `CSV upload phone enrichment for ${leads[leadIdx].name} at ${leads[leadIdx].company}`);
-                }
-              }
-            }
-            enrichedCount++;
+          const lead = leads[leadIdx];
+          const email = Boolean(result?.email?.value);
+          const phone = Boolean(result?.phone?.value && !lead.phone);
+          if (email) {
+            lead.email = result.email.value;
           }
+          if (phone) {
+            lead.phone = result.phone.value;
+          }
+          if (email || phone) {
+            items.push({
+              index: idx,
+              email,
+              phone,
+              description: `CSV upload enrichment for ${lead.name} at ${lead.company}`,
+            });
+          }
+          if (email) enrichedCount++;
         });
       } catch (err: any) {
         console.error('[upload-csv/confirm] enrichment error:', err.message);
         // Non-fatal — continue with what we have
+      }
+
+      // Charge the whole delivered batch in one transaction. A total that does
+      // not fit the balance is refused before anything is imported, so a batch
+      // is never partly paid.
+      if (!csvFounder && items.length > 0) {
+        const batchId = `csv_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+        try {
+          debitEnrichmentBatch(user.id, items, batchId);
+        } catch (err: any) {
+          if (err instanceof InsufficientEnrichmentCreditsError) {
+            return replyOnce(res)(402, {
+              error: 'Insufficient enrichment credits',
+              balance: err.balance,
+              needed: err.needed,
+            });
+          }
+          console.error('[upload-csv/confirm] credit charge failed:', err.message);
+          return replyOnce(res)(500, { error: 'internal server error' });
+        }
       }
     }
   }
