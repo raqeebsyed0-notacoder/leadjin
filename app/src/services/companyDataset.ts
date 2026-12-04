@@ -110,8 +110,12 @@ export interface DatasetStatsResult {
 // Configuration
 // ---------------------------------------------------------------------------
 
-export const DEFAULT_DATASET_DIR =
-  '/home/euphoria/euphoria-v2/work/leadjin/intelligence';
+export const DEFAULT_DATASET_DIR = path.resolve(
+  process.cwd(),
+  '..',
+  '..',
+  'intelligence'
+);
 
 export function resolveDatasetDir(configDir?: string): string {
   return configDir || process.env.LEADJIN_DATASET_DIR || DEFAULT_DATASET_DIR;
