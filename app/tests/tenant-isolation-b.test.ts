@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import request from 'supertest';
 import Database from 'better-sqlite3';
 import { resolve } from 'path';
+import { ADMIN_SECRET } from './admin-secret';
 
 /**
  * R-12b — the unscoped routes part A did not close.
@@ -328,8 +329,9 @@ describe('R-12b tenant isolation: the routes part A did not close', () => {
   it('7. POST /api/signals/hiring/scan does not let a non-admin trigger a scan', async () => {
     const A = await register();
     const B = await register();
-    const adminSecret = process.env.LEADJIN_ADMIN_SECRET;
-    expect(adminSecret, 'the scan test needs LEADJIN_ADMIN_SECRET in the server environment').toBeTruthy();
+    // The harness supplies the test-only admin secret (tests/admin-secret.ts),
+    // so the positive control below works with a clean environment too.
+    const adminSecret = ADMIN_SECRET;
 
     // A is the admin positive control; B is the non-admin who must be refused
     // before any board fetch or signal write happens.

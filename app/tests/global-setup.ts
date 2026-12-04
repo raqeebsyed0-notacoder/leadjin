@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { mkdirSync, writeFileSync } from 'fs';
 import { dirname, resolve } from 'path';
+import { ADMIN_SECRET } from './admin-secret';
 
 const API_URL = process.env.API_URL || 'http://localhost:3001';
 const ISOLATED = Boolean(process.env.API_URL);
@@ -18,7 +19,13 @@ export default async function setup() {
     // fatally when its DATABASE_PATH directory does not exist.
     mkdirSync(dirname(dbPath), { recursive: true });
     const proc = spawn('npx', ['tsx', SERVER_PATH], {
-      env: { ...process.env, DATABASE_PATH: dbPath, PORT, NODE_ENV: 'production' },
+      env: {
+        ...process.env,
+        DATABASE_PATH: dbPath,
+        PORT,
+        NODE_ENV: 'production',
+        LEADJIN_ADMIN_SECRET: ADMIN_SECRET,
+      },
       stdio: 'ignore',
       detached: true,
     });
