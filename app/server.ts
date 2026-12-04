@@ -1574,16 +1574,40 @@ app.post("/api/auth/forgot", async (req, res) => {
   const expires = new Date(Date.now() + 60 * 60 * 1000).toISOString().replace('T', ' ').split('.')[0]; // 1 hour
   db.prepare("INSERT INTO password_reset_tokens (user_id, token, expires_at) VALUES (?, ?, ?)").run(user.id, token, expires);
 
+  // The link must hit the reset handler. A link to the app root is a shell
+  // that can never accept the token, so the path is the API route.
+  const appUrl = (process.env.APP_URL || 'http://localhost:3000').replace(/\/+$/, '');
+  const resetUrl = `${appUrl}/api/auth/reset?reset=${token}`;
+  const body = `<p>Click the link below to reset your password. It expires in 1 hour.</p><p><a href="${resetUrl}">${resetUrl}</a></p><p>If you didn't request this, ignore this email.</p>`;
+
+  if (!transporter) {
+    // Do not answer 200 for a mail that cannot be sent. The token is still
+    // issued, but the queue row is FAILED with the reason, so nothing sits
+    // PENDING pretending a delivery is coming.
+    db.prepare(
+      "INSERT INTO email_queue (lead_id, to_email, subject, body, user_id, status, last_error) VALUES (?, ?, ?, ?, ?, 'FAILED', ?)",
+    ).run('system', email, 'Reset your LEADJIN password', body, user.id, 'SMTP not configured: no transport to deliver system mail');
+    return res.status(503).json({
+      error: 'email_transport_unavailable',
+      message: 'No email transport is configured, so the password reset link cannot be delivered.',
+    });
+  }
+
   // Queue reset email
-  const resetUrl = `${process.env.APP_URL || 'http://localhost:3000'}?reset=${token}`;
   db.prepare("INSERT INTO email_queue (lead_id, to_email, subject, body, user_id) VALUES (?, ?, ?, ?, ?)").run(
     'system', email,
     'Reset your LEADJIN password',
-    `<p>Click the link below to reset your password. It expires in 1 hour.</p><p><a href="${resetUrl}">${resetUrl}</a></p><p>If you didn't request this, ignore this email.</p>`,
+    body,
     user.id
   );
 
   res.json({ status: "ok" });
+});
+
+// Password reset is POST-only. A GET must fail loudly instead of falling
+// through to the SPA shell, which would look like the link worked.
+app.get("/api/auth/reset", (req, res) => {
+  res.status(405).json({ error: "Use POST /api/auth/reset with token and password" });
 });
 
 // Password reset: confirm with token
@@ -4910,6 +4934,13 @@ app.post("/api/email/queue", (req, res) => {
     return res.status(400).json({ error: "Body must be under 50KB" });
   }
 
+  // A suppressed address is refused at queue time: the opt-out is synchronous,
+  // no row is written, and the worker never sees a mail it would cancel later.
+  const sendable = assertSendable(db, to_email);
+  if (!sendable.ok) {
+    return res.status(409).json({ error: 'address_suppressed', reason: sendable.reason });
+  }
+
   // Basic rate limiting check (50/hour) - founder bypass
   if (!isFounder(user.email)) {
     const sentInLastHour = db.prepare("SELECT COUNT(*) as count FROM email_queue WHERE user_id = ? AND sent_at > datetime('now', '-1 hour')").get(user.id) as any;
@@ -4944,29 +4975,85 @@ app.post("/api/email/queue", (req, res) => {
 });
 
 // Email: Unsubscribe endpoint (GET for email client compatibility)
+type UnsubscribeTarget =
+  | { ok: true; email: string }
+  | { ok: false; status: number; error: string };
+
+const escapeHtml = (value: string): string =>
+  value.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch] as string));
+
+/**
+ * Verify the HMAC unsubscribe link and return the address it names.
+ *
+ * One check shared by the token-gated /api/unsubscribe and the public
+ * /unsubscribe page, so a link cannot be valid in one place and decorative in
+ * the other. The address is taken from the query string, never from a body.
+ */
+function unsubscribeTarget(email: unknown, token: unknown): UnsubscribeTarget {
+  if (!email || !token) return { ok: false, status: 400, error: 'Email and token are required' };
+  const address = String(email).trim();
+  const expectedToken = createHmac('sha256', process.env.LEADJIN_ADMIN_SECRET || 'leadjin-unsubscribe-fallback').update(address).digest('hex').slice(0, 16);
+  if (String(token) !== expectedToken) {
+    return { ok: false, status: 400, error: 'Invalid unsubscribe link' };
+  }
+  return { ok: true, email: address };
+}
+
+function isUnsubscribed(target: UnsubscribeTarget): target is Extract<UnsubscribeTarget, { ok: true }> {
+  return target.ok === true;
+}
+
+/** Withdraw consent: cancel pending mail, flag the lead, key the list on the address. */
+function applyUnsubscribe(email: string): void {
+  db.prepare("UPDATE email_queue SET status = 'CANCELLED' WHERE to_email = ? AND status = 'PENDING'").run(email);
+  db.prepare("UPDATE leads SET do_not_contact = 1 WHERE email = ?").run(email);
+  // Suppression is address-keyed: this also blocks a future address with no lead row.
+  suppress(db, email, 'unsubscribed', 'unsubscribe_get');
+}
+
 app.get("/api/unsubscribe", (req, res) => {
-  const { email, token } = req.query;
-
-  if (!email || !token) {
-    return replyOnce(res)(400, { error: "Email and token are required" });
+  const target = unsubscribeTarget(req.query.email, req.query.token);
+  if (!isUnsubscribed(target)) {
+    return replyOnce(res)(target.status, { error: target.error });
   }
 
-  // Verify HMAC-based unsubscribe token
-  const expectedToken = createHmac('sha256', process.env.LEADJIN_ADMIN_SECRET || 'leadjin-unsubscribe-fallback').update(email as string).digest('hex').slice(0, 16);
-  if (token !== expectedToken) {
-    return replyOnce(res)(400, { error: "Invalid unsubscribe link" });
-  }
-
-  // Mark all pending emails for this address as cancelled and set do_not_contact
   try {
-    db.prepare("UPDATE email_queue SET status = 'CANCELLED' WHERE to_email = ? AND status = 'PENDING'").run(email);
-    db.prepare("UPDATE leads SET do_not_contact = 1 WHERE email = ?").run(email);
-    // Suppression is address-keyed: this also blocks a future address with no lead row.
-    suppress(db, email as string, 'unsubscribed', 'unsubscribe_get');
+    applyUnsubscribe(target.email);
     replyOnce(res)(200, { status: "ok", message: "You have been unsubscribed from future emails." });
   } catch (error: any) {
     replyOnce(res)(500, { error: "Failed to process unsubscribe request" });
   }
+});
+
+// Public unsubscribe link from email footers. Same HMAC check and the same
+// suppression write as /api/unsubscribe; rendered as HTML so a mail client can
+// open it with a browser. A link either withdraws consent or is refused — it
+// can never silently do nothing.
+app.get("/unsubscribe", (req, res) => {
+  const target = unsubscribeTarget(req.query.email, req.query.token);
+  if (!isUnsubscribed(target)) {
+    return res.status(target.status).type('html').send(
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Unsubscribe link not valid</title></head>` +
+      `<body style="font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;color:#111">` +
+      `<h1>Link not valid</h1><p>${escapeHtml(target.error)}</p><p><a href="/">Return to LEADJIN</a></p></body></html>`,
+    );
+  }
+
+  try {
+    applyUnsubscribe(target.email);
+  } catch (error: any) {
+    return res.status(500).type('html').send(
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Unsubscribe failed</title></head>` +
+      `<body style="font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;color:#111">` +
+      `<h1>Could not unsubscribe</h1><p>Please try again in a moment.</p></body></html>`,
+    );
+  }
+
+  res.type('html').send(
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Unsubscribed</title></head>` +
+    `<body style="font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;color:#111">` +
+    `<h1>You have been unsubscribed</h1><p>You will no longer receive emails from LEADJIN.</p><p><a href="/">Return to LEADJIN</a></p></body></html>`,
+  );
 });
 
 // --- Quotation Routes ---

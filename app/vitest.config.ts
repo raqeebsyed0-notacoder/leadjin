@@ -50,6 +50,7 @@ export default defineConfig({
       'tests/wathq-optional.test.ts',
       'tests/tenant-lead-sync.test.ts',
       'tests/tenant-isolation.test.ts',
+      'tests/reset-and-unsubscribe.test.ts',
     ],
   },
 });
