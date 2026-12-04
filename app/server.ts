@@ -1419,6 +1419,45 @@ function refundEnrichmentCredits(userId: number, amount: number, type: string, d
   return true;
 }
 
+class InsufficientEnrichmentCreditsError extends Error {
+  constructor(
+    readonly balance: number,
+    readonly needed: number,
+  ) {
+    super('Insufficient enrichment credits');
+    this.name = 'InsufficientEnrichmentCreditsError';
+  }
+}
+
+/**
+ * Atomically charge every item actually delivered by a bulk enrichment batch.
+ * The balance check and all debits run in one SQLite transaction, so a batch is
+ * never partly paid: either every delivered item is debited, or nothing is and
+ * the caller is refused (402). Each ledger row gets a unique reference derived
+ * from the batch id and the delivered item's index.
+ */
+function debitEnrichmentBatch(
+  userId: number,
+  items: Array<{ index: number; email: boolean; phone: boolean; description: string }>,
+  batchId: string,
+): void {
+  const needed = items.reduce((sum, item) => sum + (item.email ? 1 : 0) + (item.phone ? 5 : 0), 0);
+  const chargeBatch = db.transaction(() => {
+    const row = db.prepare('SELECT enrichment_credits, enrichment_credits_used FROM users WHERE id = ?').get(userId) as any;
+    const balance = (row?.enrichment_credits ?? 0) - (row?.enrichment_credits_used ?? 0);
+    if (balance < needed) throw new InsufficientEnrichmentCreditsError(balance, needed);
+    for (const item of items) {
+      if (item.email) {
+        debitEnrichmentCredits(userId, 1, 'bulk_enrichment', item.description, `${batchId}:${item.index}:email`);
+      }
+      if (item.phone) {
+        debitEnrichmentCredits(userId, 5, 'bulk_enrichment', item.description, `${batchId}:${item.index}:phone`);
+      }
+    }
+  });
+  chargeBatch();
+}
+
 // --- Session Cleanup Job ---
 setInterval(() => {
   try {
@@ -3090,6 +3129,19 @@ app.post("/api/leads/enrich-v2/bulk", async (req, res) => {
     return res.status(400).json({ error: "max 100 leads per batch" });
   }
 
+  const freshUser = db.prepare("SELECT email, is_founder FROM users WHERE id = ?").get(user.id) as any;
+  const founderUser = freshUser?.is_founder || isFounder(freshUser?.email || '');
+
+  // A zero (or exhausted) balance must never reach enrichment: same 402 as the
+  // sibling enrich-bulk route. The full batch is re-checked atomically below,
+  // because only the delivered items are known to cost credits.
+  if (!founderUser) {
+    const creditCheck = checkEnrichmentCredits(user.id, 1);
+    if (!creditCheck.hasCredits) {
+      return res.status(402).json({ error: "Insufficient enrichment credits", balance: creditCheck.balance, needed: 1 });
+    }
+  }
+
   try {
     const inputs: EnrichmentInput[] = leads.map((l: any) => ({
       name: l.name,
@@ -3099,6 +3151,40 @@ app.post("/api/leads/enrich-v2/bulk", async (req, res) => {
     }));
 
     const results = await enrichBatch(inputs, 3);
+
+    if (!founderUser) {
+      const delivered = results
+        .map((result, index) => ({
+          index,
+          email: Boolean(result?.email),
+          phone: Boolean(result?.phone),
+        }))
+        .filter((item) => item.email || item.phone)
+        .map((item) => ({
+          ...item,
+          description: `Bulk enrichment for ${inputs[item.index].name} at ${inputs[item.index].company}`,
+        }));
+      if (delivered.length > 0) {
+        const batchId = `enrich_v2_bulk_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+        try {
+          debitEnrichmentBatch(
+            user.id,
+            delivered.map(({ index, email, phone, description }) => ({ index, email, phone, description })),
+            batchId,
+          );
+        } catch (err: any) {
+          if (err instanceof InsufficientEnrichmentCreditsError) {
+            return replyOnce(res)(402, {
+              error: "Insufficient enrichment credits",
+              balance: err.balance,
+              needed: err.needed,
+            });
+          }
+          throw err;
+        }
+      }
+    }
+
     replyOnce(res)(200, { results, total: results.length });
   } catch (err: any) {
     console.error('[enrich-v2/bulk]', err.message);
