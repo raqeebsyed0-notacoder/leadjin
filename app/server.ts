@@ -1421,6 +1421,34 @@ const requireAuth = (req: express.Request, res: express.Response): any | null =>
   return user;
 };
 
+/**
+ * R-04c — the only writer for an activity_log row that is attributed to a lead.
+ *
+ * Writes the row only when `leadId` exists and belongs to `userId`; returns
+ * false (and writes nothing) for a foreign or unknown lead. The user id always
+ * comes from the session and the lead id must be the caller's, so a route can
+ * never turn a caller-supplied id into an audit entry on someone else's lead.
+ * Callers that need a 404 before any other side effect must test the return
+ * value (or the ownedLead check they already have) before writing.
+ */
+function logActivity(
+  db: any,
+  leadId: string | number | null | undefined,
+  userId: number | string | null | undefined,
+  type: string,
+  description: string,
+): boolean {
+  if (leadId === null || leadId === undefined || userId === null || userId === undefined) return false;
+  if (!ownedLead(db, String(leadId), Number(userId))) return false;
+  db.prepare("INSERT INTO activity_log (lead_id, user_id, type, description) VALUES (?, ?, ?, ?)").run(
+    String(leadId),
+    Number(userId),
+    type,
+    description,
+  );
+  return true;
+}
+
 const resetMonthlyIfNeeded = (userId: number) => {
   const thisMonth = new Date().toISOString().slice(0, 7);
   db.prepare("UPDATE users SET monthly_searches_used = 0, monthly_reset_date = ? WHERE id = ? AND monthly_reset_date != ?")
@@ -2468,19 +2496,21 @@ function applyMeetingReadyTrigger(
   const isReady = computeMeetingReady({ lead_score: nextScore }) === 1;
   if (!isReady || wasReady) return false;
 
-  db.prepare("UPDATE leads SET meeting_ready = 1 WHERE lead_id = ? AND user_id = ?")
+  const updated = db.prepare("UPDATE leads SET meeting_ready = 1 WHERE lead_id = ? AND user_id = ?")
     .run(leadId, userId);
+  if (updated.changes === 0) return false;
   try {
-    db.prepare("INSERT INTO activity_log (lead_id, user_id, type, description) VALUES (?, ?, 'MEETING_READY', ?)")
-      .run(
-        leadId,
-        userId,
-        `Meeting-Ready trigger fired: lead score reached ${nextScore} (threshold ${MEETING_READY_THRESHOLD}). Calendar booking flow unlocked.`,
-      );
+    return logActivity(
+      db,
+      leadId,
+      userId,
+      'MEETING_READY',
+      `Meeting-Ready trigger fired: lead score reached ${nextScore} (threshold ${MEETING_READY_THRESHOLD}). Calendar booking flow unlocked.`,
+    );
   } catch {
     // The trigger must not fail just because the activity log is unavailable.
+    return false;
   }
-  return true;
 }
 
 // --- Pre-Crawl Cache Helpers ---
@@ -4589,12 +4619,9 @@ async function processEmailQueue() {
 
       db.prepare("UPDATE email_queue SET status = 'SENT', sent_at = CURRENT_TIMESTAMP WHERE id = ?").run(email.id);
 
-      db.prepare("INSERT INTO activity_log (lead_id, user_id, type, description) VALUES (?, ?, ?, ?)").run(
-        email.lead_id,
-        email.user_id,
-        "EMAIL_SENT",
-        `Email sent: ${email.subject}`
-      );
+      // The queue row must belong to the lead's owner or the row is not
+      // written; the helper is the last line of defence if a bad row exists.
+      logActivity(db, email.lead_id, email.user_id, "EMAIL_SENT", `Email sent: ${email.subject}`);
 
       console.log(`[EmailWorker] Email ${email.id} sent successfully`);
     } catch (error: any) {
@@ -4936,9 +4963,7 @@ app.put("/api/leads/:lead_id", (req, res) => {
 
   // Log the change
   const changes = Object.keys(req.body).filter(k => ['name', 'email', 'company', 'title'].includes(k)).join(', ');
-  db.prepare("INSERT INTO activity_log (lead_id, user_id, type, description) VALUES (?, ?, ?, ?)").run(
-    lead_id, user.id, "LEAD_UPDATED", `Lead updated: ${changes}`
-  );
+  logActivity(db, lead_id, user.id, "LEAD_UPDATED", `Lead updated: ${changes}`);
 
   // Return updated lead
   const updatedLead = db.prepare("SELECT * FROM leads WHERE lead_id = ? AND user_id = ?").get(lead_id, user.id);
@@ -4967,15 +4992,11 @@ app.post("/api/leads/:lead_id/interactions", (req, res) => {
   const { lead_id } = req.params;
   const { type, summary, outcome } = req.body;
   if (!type || !summary) return res.status(400).json({ error: "type and summary required" });
-  // An interaction is written on a lead the caller owns; another tenant's lead
-  // is 404, not a writable target.
-  const lead = db.prepare("SELECT user_id FROM leads WHERE lead_id = ?").get(lead_id) as
-    | { user_id: number }
-    | undefined;
-  if (!lead || lead.user_id !== user.id) return res.status(404).json({ error: "lead_not_found" });
-  db.prepare("INSERT INTO activity_log (lead_id, user_id, type, description) VALUES (?, ?, ?, ?)").run(
-    lead_id, user.id, type.toUpperCase(), summary
-  );
+  // The helper refuses a foreign or unknown lead and returns false, so the
+  // 404 happens before any row is written.
+  if (!logActivity(db, lead_id, user.id, type.toUpperCase(), summary)) {
+    return res.status(404).json({ error: "lead_not_found" });
+  }
   res.json({ status: "ok" });
 });
 
@@ -5088,9 +5109,7 @@ app.post("/api/leads/status", (req, res) => {
   // Update stage_entered_at when status changes
   db.prepare("UPDATE leads SET status = ?, stage_entered_at = CURRENT_TIMESTAMP WHERE lead_id = ? AND user_id = ?").run(status, id, user.id);
 
-  db.prepare("INSERT INTO activity_log (lead_id, user_id, type, description) VALUES (?, ?, ?, ?)").run(
-    id, user.id, "STATUS_CHANGE", `Status updated to ${status}`
-  );
+  logActivity(db, id, user.id, "STATUS_CHANGE", `Status updated to ${status}`);
   res.json({ status: "ok" });
 });
 
@@ -5150,6 +5169,14 @@ app.get("/api/email/templates", (req, res) => {
 app.post("/api/email/queue", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
+
+  // R-04c: the email worker logs the send against the queue row's lead with
+  // the queueing user's id. A lead the caller does not own is a 404 before the
+  // subscription gate or any row is written.
+  if (req.body?.lead_id && !ownedLead(db, String(req.body.lead_id), user.id)) {
+    return res.status(404).json({ error: 'lead_not_found' });
+  }
+
   // Trial/subscription gate
   const emailUser = db.prepare("SELECT email, subscription_plan, subscription_expires_at, trial_ends_at, is_founder FROM users WHERE id = ?").get(user.id) as any;
   const emailSubStatus = getSubscriptionStatus(emailUser);
@@ -5725,6 +5752,12 @@ app.post("/api/calendar/book", async (req: express.Request, res: express.Respons
       suggested_time: prayerCheck.suggestedTime,
       message: `Meeting time overlaps with ${prayerCheck.prayer} prayer. Suggested: ${prayerCheck.suggestedTime}`
     });
+  }
+
+  // R-04c: the booking and its confirmation emails are written against a lead.
+  // A lead the caller does not own is a 404 before the booking or any queue row.
+  if (lead_id && !ownedLead(db, String(lead_id), user.id)) {
+    return replyOnce(res)(404, { error: 'lead_not_found' });
   }
 
   try {
@@ -7361,8 +7394,7 @@ async function processWaSequences() {
       if (!lead.phone) {
         console.warn(`[WaSeqProcessor] Lead ${enrollment.lead_id} (${lead.name || 'unknown'}) has no phone — skipping enrollment ${enrollment.id}`);
         db.prepare("UPDATE wa_enrollments SET status = 'paused' WHERE id = ?").run(enrollment.id);
-        db.prepare("INSERT INTO activity_log (lead_id, user_id, type, description) VALUES (?, ?, ?, ?)")
-          .run(lead.lead_id, enrollment.user_id, 'WA_SEQUENCE_SKIP', `Sequence "${enrollment.seq_name}" skipped: no phone number`);
+        logActivity(db, lead.lead_id, enrollment.user_id, 'WA_SEQUENCE_SKIP', `Sequence "${enrollment.seq_name}" skipped: no phone number`);
         continue;
       }
 
@@ -7384,8 +7416,7 @@ async function processWaSequences() {
       if (inboundReply) {
         console.log(`[WaSeqProcessor] Lead ${enrollment.lead_id} replied — auto-pausing enrollment ${enrollment.id}`);
         db.prepare("UPDATE wa_enrollments SET status = 'paused' WHERE id = ?").run(enrollment.id);
-        db.prepare("INSERT INTO activity_log (lead_id, user_id, type, description) VALUES (?, ?, ?, ?)")
-          .run(lead.lead_id, enrollment.user_id, 'WA_SEQUENCE_PAUSED', `Sequence "${enrollment.seq_name}" auto-paused: lead replied`);
+        logActivity(db, lead.lead_id, enrollment.user_id, 'WA_SEQUENCE_PAUSED', `Sequence "${enrollment.seq_name}" auto-paused: lead replied`);
         continue;
       }
 
@@ -7395,8 +7426,7 @@ async function processWaSequences() {
       if (!pdpl.allowed) {
         const pdplReason = 'reason' in pdpl ? pdpl.reason : 'send_not_permitted';
         console.warn(`[WaSeqProcessor] Lead ${enrollment.lead_id} PDPL reach not permitted (${pdplReason}) — skipping step ${currentStepIndex + 1} of "${enrollment.seq_name}"`);
-        db.prepare("INSERT INTO activity_log (lead_id, user_id, type, description) VALUES (?, ?, ?, ?)")
-          .run(lead.lead_id, enrollment.user_id, 'WA_SEQUENCE_SKIP', `Sequence "${enrollment.seq_name}" step ${currentStepIndex + 1} skipped: PDPL reach not permitted (${pdplReason})`);
+        logActivity(db, lead.lead_id, enrollment.user_id, 'WA_SEQUENCE_SKIP', `Sequence "${enrollment.seq_name}" step ${currentStepIndex + 1} skipped: PDPL reach not permitted (${pdplReason})`);
         continue;
       }
 
@@ -7428,8 +7458,7 @@ async function processWaSequences() {
         // bridge outage does not consume the contact's one permitted touch.
         releaseReach(db, String(lead.lead_id));
         // Log failure but don't stop the enrollment — it will retry next cycle
-        db.prepare("INSERT INTO activity_log (lead_id, user_id, type, description) VALUES (?, ?, ?, ?)")
-          .run(lead.lead_id, enrollment.user_id, 'WA_SEQUENCE_ERROR', `Sequence "${enrollment.seq_name}" step ${currentStepIndex + 1} failed: ${sendResult.error}`);
+        logActivity(db, lead.lead_id, enrollment.user_id, 'WA_SEQUENCE_ERROR', `Sequence "${enrollment.seq_name}" step ${currentStepIndex + 1} failed: ${sendResult.error}`);
         continue;
       }
 
@@ -7440,8 +7469,7 @@ async function processWaSequences() {
       `).run(enrollment.user_id, enrollment.lead_id, sendResult.messageId || null, formattedPhone, messageType, messageContent);
 
       // Log to activity_log
-      db.prepare("INSERT INTO activity_log (lead_id, user_id, type, description) VALUES (?, ?, ?, ?)")
-        .run(lead.lead_id, enrollment.user_id, 'WA_SEQUENCE_SENT', `Sequence "${enrollment.seq_name}" step ${currentStepIndex + 1}/${steps.length} sent`);
+      logActivity(db, lead.lead_id, enrollment.user_id, 'WA_SEQUENCE_SENT', `Sequence "${enrollment.seq_name}" step ${currentStepIndex + 1}/${steps.length} sent`);
 
       console.log(`[WaSeqProcessor] Sent step ${currentStepIndex + 1}/${steps.length} to lead ${enrollment.lead_id} (${lead.name || 'unknown'})`);
 
@@ -7713,9 +7741,7 @@ app.post("/api/sequences/:id/enroll", (req, res) => {
       const r = insertEnrollment.run(seq.id, lead_id, user.id, nextSendAt);
       if (r.changes > 0) {
         enrolled++;
-        db.prepare("INSERT INTO activity_log (lead_id, user_id, type, description) VALUES (?, ?, ?, ?)").run(
-          lead_id, user.id, 'SEQUENCE_ENROLLED', `Enrolled in sequence: ${seq.name}`
-        );
+        logActivity(db, lead_id, user.id, 'SEQUENCE_ENROLLED', `Enrolled in sequence: ${seq.name}`);
       } else {
         skipped++; // UNIQUE constraint — already enrolled
       }
@@ -7747,9 +7773,7 @@ app.post("/api/sequences/:id/unenroll", (req, res) => {
       ).run(seq.id, lead_id, user.id);
       if (r.changes > 0) {
         unenrolled++;
-        db.prepare("INSERT INTO activity_log (lead_id, user_id, type, description) VALUES (?, ?, ?, ?)").run(
-          lead_id, user.id, 'SEQUENCE_UNENROLLED', `Unenrolled from sequence ${seq.id}`
-        );
+        logActivity(db, lead_id, user.id, 'SEQUENCE_UNENROLLED', `Unenrolled from sequence ${seq.id}`);
       }
     }
   });
@@ -7865,10 +7889,7 @@ async function processEmailSequences() {
 
           if (engagementCheck) {
             db.prepare("UPDATE sequence_enrollments SET status = 'paused' WHERE id = ?").run(enrollment.id);
-            db.prepare("INSERT INTO activity_log (lead_id, user_id, type, description) VALUES (?, ?, ?, ?)").run(
-              lead.lead_id, enrollment.user_id, 'SEQUENCE_PAUSED',
-              `Sequence "${enrollment.seq_name}" auto-paused — engagement (open/click) detected`
-            );
+            logActivity(db, lead.lead_id, enrollment.user_id, 'SEQUENCE_PAUSED', `Sequence "${enrollment.seq_name}" auto-paused — engagement (open/click) detected`);
             console.log(`[SequenceWorker] Enrollment ${enrollment.id} auto-paused — engagement for lead ${lead.lead_id}`);
             continue;
           }
@@ -7888,10 +7909,7 @@ async function processEmailSequences() {
             "INSERT INTO email_queue (lead_id, user_id, to_email, subject, body) VALUES (?, ?, ?, ?, ?)"
           ).run(lead.lead_id, enrollment.user_id, lead.email, subject, body);
 
-          db.prepare("INSERT INTO activity_log (lead_id, user_id, type, description) VALUES (?, ?, ?, ?)").run(
-            lead.lead_id, enrollment.user_id, 'SEQUENCE_EMAIL_QUEUED',
-            `Sequence "${enrollment.seq_name}" step ${currentStepIdx + 1} queued: ${subject}`
-          );
+          logActivity(db, lead.lead_id, enrollment.user_id, 'SEQUENCE_EMAIL_QUEUED', `Sequence "${enrollment.seq_name}" step ${currentStepIdx + 1} queued: ${subject}`);
         } else {
           // No email yet — advance step without sending (lead may be enriched later)
           console.log(`[SequenceWorker] Lead ${lead.lead_id} has no email — advancing step without send`);

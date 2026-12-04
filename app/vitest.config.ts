@@ -54,11 +54,12 @@ export default defineConfig({
       'tests/tenant-isolation-b.test.ts',
       'tests/tenant-isolation-jin.test.ts',
       'tests/tenant-isolation-status.test.ts',
+      'tests/tenant-isolation-activity.test.ts',
       'tests/lead-provenance.test.ts',
       'tests/reset-and-unsubscribe.test.ts',
       'tests/agentmail-transport.test.ts',
       'tests/security-hardening.test.ts',
-            'tests/agentmail-worker.test.ts',
+      'tests/agentmail-worker.test.ts',
     ],
   },
 });
