@@ -429,6 +429,27 @@ const PROJECT_ROOT = process.env.LEADJIN_PROJECT_ROOT || __dirname;
 const app = express();
 const PORT = parseInt(process.env.PORT || '3001', 10);
 
+// Reverse-proxy trust: only the hops the operator names are trusted, and only
+// then is the leftmost X-Forwarded-For entry used as the client address. With
+// the default (empty) list no X-Forwarded-For is honoured, so a client that
+// reaches the app directly cannot forge its IP to bypass the rate limiter or
+// skew audit logs. Behind a proxy set LEADJIN_TRUSTED_PROXIES to the proxy's
+// address (e.g. 127.0.0.1, or the docker gateway), never a wildcard.
+const TRUSTED_PROXIES = new Set(
+  (process.env.LEADJIN_TRUSTED_PROXIES || '')
+    .split(',')
+    .map((ip) => ip.trim())
+    .filter(Boolean),
+);
+// Node reports the peer as ::ffff:a.b.c.d on dual-stack sockets; normalize so
+// the operator's plain IPv4 entry still matches.
+const isTrustedProxy = (ip: string | undefined) => {
+  const raw = String(ip || '');
+  const normalized = raw.startsWith('::ffff:') ? raw.slice(7) : raw;
+  return TRUSTED_PROXIES.has(normalized);
+};
+app.set('trust proxy', isTrustedProxy);
+
 // Security middleware - relaxed for Vite dev mode
 app.use(helmet({
   contentSecurityPolicy: {
@@ -448,6 +469,16 @@ app.use(helmet({
   },
   hsts: false, // No HSTS — app served over HTTP on LAN
 }));
+// HSTS is only emitted on HTTPS. Behind the trusted proxy above, Express
+// derives req.secure from X-Forwarded-Proto; a direct client cannot set it
+// because its peer is not a trusted proxy. Helmet's own HSTS stays disabled.
+app.use((req, res, next) => {
+  if (req.secure) {
+    res.setHeader('Strict-Transport-Security', 'max-age=15552000; includeSubDomains');
+  }
+  next();
+});
+
 // CORS: explicit allowlist only — never reflect an arbitrary origin with credentials.
 // LEADJIN_WEB_ORIGINS is a comma-separated list of permitted web origins;
 // defaults to the production web app. The cors package (2.8.x) skips ALL CORS
@@ -1629,6 +1660,9 @@ app.post("/api/auth/reset", async (req, res) => {
   db.prepare("DELETE FROM password_reset_tokens WHERE token = ?").run(token);
   // Invalidate all existing sessions for security
   db.prepare("DELETE FROM sessions WHERE user_id = ?").run(row.user_id);
+  // The 60 s session cache would otherwise keep those tokens usable: drop the
+  // cached entries for this user as well as the rows.
+  revokeCachedSessions(row.user_id);
 
   res.json({ status: "ok" });
 });
@@ -1744,7 +1778,8 @@ app.put("/api/user/preferences", (req, res) => {
 });
 
 // --- In-Memory Session Cache ---
-const sessionCache = new Map<string, { user: any; expires: number }>();
+const sessionCache = new Map<string, { user: any; expires: number; userId: number }>();
+const sessionCacheByUser = new Map<number, Set<string>>();
 const SESSION_CACHE_TTL = 60_000; // 1 minute
 
 // Prune expired cache entries every 5 minutes
@@ -1774,15 +1809,35 @@ const getUserFromTokenCached = (req: express.Request): any | null => {
 
   const user = db.prepare("SELECT * FROM users WHERE id = ?").get(session.user_id);
   if (user) {
-    // Store in cache
-    sessionCache.set(token, { user, expires: Date.now() + SESSION_CACHE_TTL });
+    // Store in cache, indexed by user so a bulk revocation can drop it.
+    sessionCache.set(token, { user, expires: Date.now() + SESSION_CACHE_TTL, userId: session.user_id });
+    let tokens = sessionCacheByUser.get(session.user_id);
+    if (!tokens) sessionCacheByUser.set(session.user_id, (tokens = new Set()));
+    tokens.add(token);
   }
   return user;
 };
 
+// Drop every cached token for a user. Call this whenever the database rows for
+// a user's sessions are deleted, or the cache keeps them alive for up to TTL.
+const revokeCachedSessions = (userId: number) => {
+  const tokens = sessionCacheByUser.get(userId);
+  if (!tokens) return;
+  for (const token of tokens) sessionCache.delete(token);
+  sessionCacheByUser.delete(userId);
+};
+
 // Clear cache on logout
 const clearSessionCache = (token: string) => {
+  const entry = sessionCache.get(token);
   sessionCache.delete(token);
+  if (entry) {
+    const tokens = sessionCacheByUser.get(entry.userId);
+    if (tokens) {
+      tokens.delete(token);
+      if (tokens.size === 0) sessionCacheByUser.delete(entry.userId);
+    }
+  }
 };
 
 // --- LeadJin campaign board data (real lead rows only) ---

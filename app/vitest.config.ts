@@ -55,6 +55,7 @@ export default defineConfig({
       'tests/lead-provenance.test.ts',
       'tests/reset-and-unsubscribe.test.ts',
       'tests/agentmail-transport.test.ts',
+      'tests/security-hardening.test.ts',
             'tests/agentmail-worker.test.ts',
     ],
   },

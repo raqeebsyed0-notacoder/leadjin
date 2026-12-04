@@ -14,7 +14,14 @@ export default async function setup() {
     const { setTimeout: sleep } = await import('timers/promises');
     const SERVER_PATH = resolve(__dirname, '../server.ts');
     const PORT = new URL(API_URL).port;
-    const dbPath = resolve(__dirname, '../data/test-gate1.db');
+    // Honor TEST_DB_PATH when set (tests read the same path), else the
+    // throwaway fixture database. The harness also declares 127.0.0.2 as a
+    // trusted proxy so the hardening lane can drive a test-only reverse proxy
+    // from that loopback alias; direct test clients use 127.0.0.1 and are not
+    // trusted, which is what the proxy-rating test asserts.
+    const dbPath = process.env.TEST_DB_PATH
+      ? resolve(process.env.TEST_DB_PATH)
+      : resolve(__dirname, '../data/test-gate1.db');
     // The fixture directory may be absent on a fresh checkout; the server exits
     // fatally when its DATABASE_PATH directory does not exist.
     mkdirSync(dirname(dbPath), { recursive: true });
@@ -25,6 +32,8 @@ export default async function setup() {
         PORT,
         NODE_ENV: 'production',
         LEADJIN_ADMIN_SECRET: ADMIN_SECRET,
+        // Test-only trusted proxy hop (see the header comment on this file).
+        LEADJIN_TRUSTED_PROXIES: process.env.LEADJIN_TRUSTED_PROXIES || '127.0.0.2',
       },
       stdio: 'ignore',
       detached: true,
