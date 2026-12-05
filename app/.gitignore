@@ -13,6 +13,10 @@ coverage/
 *.sqlite
 *.sqlite3
 
+# CI gate fixture, committed on purpose: the validated test gate runs against
+# this exact database and a fresh checkout cannot rebuild it from an empty file.
+!data/test-gate1.db
+
 # SQLite WAL/SHM runtime artifacts (SSD write-ahead cache; never committed)
 *.db-shm
 *.db-wal

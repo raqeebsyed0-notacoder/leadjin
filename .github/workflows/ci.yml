@@ -2,12 +2,17 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
 
 permissions:
   contents: read
   pull-requests: read
+
+# github.ref only keys this group; it is never interpolated into a run: shell.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-and-test:
@@ -17,7 +22,11 @@ jobs:
       run:
         working-directory: app
     env:
+      # Fake placeholder only; no real credential is stored in this file.
       LEADJIN_ADMIN_SECRET: ci-test-secret-not-real
+      # Mirrors tests/global-setup.ts, which starts the isolated service with
+      # this value so the security-hardening proxy tests see a trusted hop.
+      LEADJIN_TRUSTED_PROXIES: 127.0.0.2
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -31,17 +40,40 @@ jobs:
         run: npm ci
       - name: Lint
         run: npm run lint
-      - name: Build server
+      - name: Typecheck
         run: npm run build:server
-      - name: Build app
+      - name: Dependency audit
+        run: npm audit --omit=dev --audit-level=high
+      - name: Build
         run: npm run build
       - name: Start service
         run: |
-          npm run start > /tmp/leadjin-ci.log 2>&1 &
+          # Step cwd is app/ (job defaults.run.working-directory), so
+          # data/test-gate1.db is the repo-root app/data/test-gate1.db.
+          # The copy must happen before the service starts: the service and
+          # the test readers must share one file, so a copy made in the test
+          # step would give the tests a snapshot the service is not writing to.
+          TEST_DB_PATH="${RUNNER_TEMP}/test-gate1.db"
+          if [ ! -f data/test-gate1.db ]; then
+            echo "ERROR: app/data/test-gate1.db is not in the checkout." >&2
+            echo "It is gitignored (*.db); force-add it or seed it before this gate can run." >&2
+            exit 1
+          fi
+          cp data/test-gate1.db "$TEST_DB_PATH"
+          echo "TEST_DB_PATH=$TEST_DB_PATH" >> "$GITHUB_ENV"
+          DATABASE_PATH="$TEST_DB_PATH" npm run start > /tmp/leadjin-ci.log 2>&1 &
           for i in $(seq 1 40); do
             if curl -sf http://127.0.0.1:3001/api/health > /dev/null; then echo "service up"; exit 0; fi
             sleep 2
           done
           echo "service failed to start"; tail -30 /tmp/leadjin-ci.log; exit 1
       - name: Tests
-        run: npx vitest run
+        env:
+          API_URL: http://127.0.0.1:3001
+        run: |
+          # The gate database was copied once in the Start service step and
+          # shared by the service and the tests; re-copying here would not be
+          # the same file the service writes to.
+          test -f "$TEST_DB_PATH"
+          echo "Testing against $TEST_DB_PATH"
+          npx vitest run
