@@ -4449,6 +4449,7 @@ async function processEmailQueue() {
       if (mail.kind === 'smtp') {
         await mail.transporter.sendMail({
           from: process.env.SMTP_FROM || '"LEADJIN" <outreach@leadjin.ai>',
+          replyTo: process.env.MAIL_REPLY_TO?.trim() || process.env.SMTP_FROM?.trim() || undefined,
           to: email.to_email,
           subject: email.subject,
           html: bodyWithFooter,
@@ -4609,6 +4610,7 @@ async function processEmailQueue() {
         const bodyWithFooter = addUnsubscribeFooter(bodyWithTracking, email.to_email);
         await transporter.sendMail({
           from: process.env.SMTP_FROM || '"LEADJIN" <outreach@leadjin.ai>',
+          replyTo: process.env.MAIL_REPLY_TO?.trim() || process.env.SMTP_FROM?.trim() || undefined,
           to: email.to_email,
           subject: email.subject,
           html: bodyWithFooter,
