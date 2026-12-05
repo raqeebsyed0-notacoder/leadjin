@@ -313,6 +313,10 @@ async function runWithTransport(
 }
 
 describe('nodemailer reply-to (R-03c)', () => {
+  // Each test boots a real server and an SMTP sink and waits for the queue to
+  // drain, which needs more than the 5s default under full-suite load.
+  // Assertions are unchanged; only the per-test budget is raised.
+
   it('carries MAIL_REPLY_TO as the reply-to on the system reset message', async () => {
     const { replyTo, headers, queue } = await runWithTransport({ MAIL_REPLY_TO: 'replyto@example.test' });
 
@@ -337,4 +341,4 @@ describe('nodemailer reply-to (R-03c)', () => {
     expect(replyTo).toBeUndefined();
     expect(headers['reply-to']).toBeUndefined();
   });
-});
+}, 30_000);
