@@ -27,6 +27,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
+import { fileURLToPath } from 'url';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -110,7 +111,24 @@ export interface DatasetStatsResult {
 // Configuration
 // ---------------------------------------------------------------------------
 
+// The module lives at <repo>/app/src/services, so three levels up is the repo
+// root: the dataset ships inside the checkout at <repo>/intelligence. Resolving
+// from this module (not process.cwd()) means the path is identical whether the
+// suite, the server or a bundle is started from app/, the repo root, or a fresh
+// clone — cwd-relative resolution pointed two levels above the workspace on a
+// clean checkout and made the four dataset tests fail with ENOENT.
+const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
+
 export const DEFAULT_DATASET_DIR = path.resolve(
+  MODULE_DIR,
+  '../../../intelligence'
+);
+
+// Last resort for a host layout that keeps the dataset outside the checkout
+// (app/../../intelligence). Only consulted when the vendored copy is absent,
+// so a broken checkout still fails loudly instead of silently reading a stale
+// host tree.
+const CWD_DATASET_DIR = path.resolve(
   process.cwd(),
   '..',
   '..',
@@ -118,7 +136,12 @@ export const DEFAULT_DATASET_DIR = path.resolve(
 );
 
 export function resolveDatasetDir(configDir?: string): string {
-  return configDir || process.env.LEADJIN_DATASET_DIR || DEFAULT_DATASET_DIR;
+  if (configDir) return path.resolve(configDir);
+  if (process.env.LEADJIN_DATASET_DIR) {
+    return path.resolve(process.env.LEADJIN_DATASET_DIR);
+  }
+  if (fs.existsSync(DEFAULT_DATASET_DIR)) return DEFAULT_DATASET_DIR;
+  return CWD_DATASET_DIR;
 }
 
 // ---------------------------------------------------------------------------

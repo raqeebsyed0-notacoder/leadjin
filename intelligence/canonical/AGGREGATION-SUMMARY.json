@@ -1,0 +1,18 @@
+{
+  "raw_files": [
+    "business-yellowpages.jsonl",
+    "dbpedia.jsonl",
+    "findsaudi.jsonl",
+    "gleif-full.jsonl",
+    "gludo.jsonl",
+    "listinsaudi.jsonl",
+    "saudidir.jsonl",
+    "wikidata.jsonl"
+  ],
+  "raw_records_read": 6792,
+  "parse_errors": 0,
+  "canonical_companies": 6701,
+  "duplicates_merged": 91,
+  "output": "/home/euphoria/euphoria-v2/work/leadjin/intelligence/canonical/companies.jsonl",
+  "parse_error_samples": []
+}
