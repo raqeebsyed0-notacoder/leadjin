@@ -30,7 +30,7 @@ export default async function setup() {
         ...process.env,
         DATABASE_PATH: dbPath,
         PORT,
-        NODE_ENV: 'production',
+        NODE_ENV: 'test',
         LEADJIN_ADMIN_SECRET: ADMIN_SECRET,
         // Test-only trusted proxy hop (see the header comment on this file).
         LEADJIN_TRUSTED_PROXIES: process.env.LEADJIN_TRUSTED_PROXIES || '127.0.0.2',
