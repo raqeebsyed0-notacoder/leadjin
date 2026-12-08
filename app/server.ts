@@ -93,9 +93,12 @@ import {
 import type { LeadSignals, WeightSettings } from './src/services/leadPrioritization.js';
 import {
   createRequest,
+  correctData,
+  deleteData,
   listRequests,
   accessReport,
   fulfilRequest,
+  refuseRequest,
   ensurePrivacyRequestsSchema,
   PRIVACY_REQUEST_TYPES,
   PRIVACY_REQUEST_STATUSES,
@@ -8208,6 +8211,54 @@ app.post('/api/privacy/requests/:id/fulfil', (req, res) => {
   res.json(result);
 });
 
+// G8 DSAR actions. A request is a data action, not a status toggle: the caller
+// resolves their own request through the same ownership guard the fulfil route
+// uses, then the correction writes the person fields or the deletion scrubs the
+// row inside one transaction. A request the caller does not own is a 404, so the
+// route cannot be used to read, mutate or close another tenant's request.
+app.post('/api/privacy/requests/:id/correct', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  ensurePrivacyRequestsSchema(db);
+  if (!ownedPrivacyRequest(db, req.params.id, user.id)) {
+    return res.status(404).json({ error: 'request_not_found' });
+  }
+  const body = (req.body ?? {}) as { updates?: Record<string, unknown> };
+  const updates =
+    body.updates !== null && typeof body.updates === 'object'
+      ? body.updates
+      : (body as Record<string, unknown>);
+  const result = db.transaction(() =>
+    correctData(db, { requestId: String(req.params.id), updates }),
+  )();
+  if (!result.ok) return res.status(400).json({ error: result.reason });
+  res.json(result);
+});
+
+app.post('/api/privacy/requests/:id/delete', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  ensurePrivacyRequestsSchema(db);
+  if (!ownedPrivacyRequest(db, req.params.id, user.id)) {
+    return res.status(404).json({ error: 'request_not_found' });
+  }
+  const result = db.transaction(() => deleteData(db, String(req.params.id)))();
+  if (!result.ok) return res.status(400).json({ error: result.reason });
+  res.json(result);
+});
+
+app.post('/api/privacy/requests/:id/refuse', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  ensurePrivacyRequestsSchema(db);
+  if (!ownedPrivacyRequest(db, req.params.id, user.id)) {
+    return res.status(404).json({ error: 'request_not_found' });
+  }
+  const result = db.transaction(() => refuseRequest(db, String(req.params.id)))();
+  if (!result.ok) return res.status(400).json({ error: result.reason });
+  res.json(result);
+});
+
 app.get('/api/privacy/access/:leadId', (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
@@ -8707,7 +8758,14 @@ app.post('/api/social/posts/:id/publish', async (req, res) => {
   if (!user) return;
   const result = await publishPost(db, Number(req.params.id), { userId: Number(user.id) });
   if (result.reason === 'post_not_found') return res.status(404).json(result);
-  res.status(result.status === 'unconfigured' ? 503 : 200).json(result);
+  if (result.status === 'unconfigured') return res.status(503).json(result);
+  if (result.status === 'failed') {
+    // The publisher answered (or threw): nothing was published. Report it as a
+    // service failure instead of a 200 with ok:false, so a failed publish can
+    // never be read as a successful no-op by the caller or by an automation.
+    return res.status(503).json({ ...result, error: 'publisher_unavailable' });
+  }
+  res.status(200).json(result);
 });
 
 // A caller has no account, so the voice turn endpoint is public: it answers in
