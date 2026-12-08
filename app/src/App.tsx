@@ -14,6 +14,7 @@ import { AutopilotHome, type DecisionItem, type ReportSummary } from './componen
 import { AskJinDock, type AskJinMessage } from './components/autopilot/AskJinDock';
 // Locale singleton read by AutopilotHome / AskJinDock (task lj-ar/layout-fix2).
 import { i18n } from './services/i18n';
+import AiConnectionSettings from './components/AiConnectionSettings';
 // Layout fixes B/C/D for the docked working pane and floating launcher.
 import './components/autopilot/jin-layout.css';
 // Task 2G: Lazy load LandingPage for performance
@@ -1285,7 +1286,7 @@ function AppContent() {
       return null;
     }
   });
-  const [settingsTab, setSettingsTab] = useState<'general' | 'integrations' | 'outreach' | 'system'>('general');
+  const [settingsTab, setSettingsTab] = useState<'general' | 'integrations' | 'ai' | 'outreach' | 'system'>('general');
   const [dbStats, setDbStats] = useState<any>(null);
 
   // Integrations panel state
@@ -3893,6 +3894,12 @@ const canvas = await html2canvas(element, {
                       <Key size={18} /> {t.settingsIntegrations}
                     </button>
                     <button
+                      onClick={() => setSettingsTab('ai')}
+                      className={`w-full text-left rtl:text-right px-5 py-4 rounded-2xl text-sm font-medium transition-all flex items-center gap-3 ${settingsTab === 'ai' ? 'bg-app-accent text-app-bg shadow-lg' : 'glass hover:bg-app-accent/10'}`}
+                    >
+                      <Cpu size={18} /> {i18n.t('aiSectionTitle')}
+                    </button>
+                    <button
                       onClick={() => setSettingsTab('outreach')}
                       className={`w-full text-left rtl:text-right px-5 py-4 rounded-2xl text-sm font-medium transition-all flex items-center gap-3 ${settingsTab === 'outreach' ? 'bg-app-accent text-app-bg shadow-lg' : 'glass hover:bg-app-accent/10'}`}
                     >
@@ -4319,6 +4326,12 @@ const canvas = await html2canvas(element, {
                             </div>
                           )}
                         </section>
+                      </div>
+                    )}
+
+                    {settingsTab === 'ai' && (
+                      <div className="space-y-10 animate-in fade-in slide-in-from-bottom-4 duration-500">
+                        <AiConnectionSettings authToken={authToken} />
                       </div>
                     )}
 
