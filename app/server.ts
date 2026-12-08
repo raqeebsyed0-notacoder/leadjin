@@ -8232,7 +8232,10 @@ app.post('/api/privacy/requests/:id/correct', (req, res) => {
   const result = db.transaction(() =>
     correctData(db, { requestId: String(req.params.id), updates }),
   )();
-  if (!result.ok) return res.status(400).json({ error: result.reason });
+  if (!result.ok) {
+    const failure = result as Extract<typeof result, { ok: false }>;
+    return res.status(400).json({ error: failure.reason });
+  }
   res.json(result);
 });
 
@@ -8244,7 +8247,10 @@ app.post('/api/privacy/requests/:id/delete', (req, res) => {
     return res.status(404).json({ error: 'request_not_found' });
   }
   const result = db.transaction(() => deleteData(db, String(req.params.id)))();
-  if (!result.ok) return res.status(400).json({ error: result.reason });
+  if (!result.ok) {
+    const failure = result as Extract<typeof result, { ok: false }>;
+    return res.status(400).json({ error: failure.reason });
+  }
   res.json(result);
 });
 
@@ -8256,7 +8262,10 @@ app.post('/api/privacy/requests/:id/refuse', (req, res) => {
     return res.status(404).json({ error: 'request_not_found' });
   }
   const result = db.transaction(() => refuseRequest(db, String(req.params.id)))();
-  if (!result.ok) return res.status(400).json({ error: result.reason });
+  if (!result.ok) {
+    const failure = result as Extract<typeof result, { ok: false }>;
+    return res.status(400).json({ error: failure.reason });
+  }
   res.json(result);
 });
 
