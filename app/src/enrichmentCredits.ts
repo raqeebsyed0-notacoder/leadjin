@@ -74,8 +74,20 @@ export function checkEnrichmentCredits(userId: number, needed: number): { hasCre
   return { hasCredits: balance >= needed, balance, needed };
 }
 
-const referenceFor = (batchId: string, item: LedgerItem): string =>
-  `${batchId}:${item.index}:${item.email ? 'email' : 'phone'}`;
+/**
+ * The ledger reference for ONE field of one delivered item.
+ *
+ * The field is part of the key, not just the item index: a single item can
+ * deliver both an email (1 credit) and a phone (5 credits), and those are two
+ * separate charges, each of which must be idempotent on its own. Deriving the
+ * key from "email if present else phone" handed both inserts the same string,
+ * so the phone insert hit the ledger's unique reference index and rolled the
+ * whole batch back (or, on a ledger without that index, could be skipped or
+ * double-counted on retry). Email-only and phone-only items keep exactly the
+ * reference they always had: `<batchId>:<index>:email` / `<batchId>:<index>:phone`.
+ */
+const referenceFor = (batchId: string, item: LedgerItem, field: 'email' | 'phone'): string =>
+  `${batchId}:${item.index}:${field}`;
 
 const existsReference = (database: Database.Database, referenceId: string): boolean =>
   Boolean(
@@ -168,9 +180,12 @@ export function refundEnrichmentCredits(userId: number, amount: number, type: st
  * Atomically charge every item actually delivered by a bulk enrichment batch.
  * The balance check and all debits run in one SQLite transaction, so a batch is
  * never partly paid: either every delivered item is debited, or nothing is and
- * the caller is refused (402). Each ledger row gets a unique reference derived
- * from the batch id and the delivered item's index. Re-running the same batchId
- * is a no-op for items already charged, which makes a retry safe.
+ * the caller is refused (402). Each field of each delivered item gets its own
+ * reference derived from the batch id, the item index and the field:
+ * `<batchId>:<index>:email` for the 1-credit email, `<batchId>:<index>:phone`
+ * for the 5-credit phone. An item can carry both, and each is idempotent on its
+ * own, so re-running the same batchId charges 0 more for what is already in the
+ * ledger and only what is still owed.
  */
 export function debitEnrichmentBatch(userId: number, items: LedgerItem[], batchId: string): void {
   const database = getDb();
@@ -178,17 +193,28 @@ export function debitEnrichmentBatch(userId: number, items: LedgerItem[], batchI
     const row = database.prepare('SELECT enrichment_credits, enrichment_credits_used FROM users WHERE id = ?').get(userId) as any;
     if (!row) throw new Error(`unknown user ${userId}`);
     const balance = (row.enrichment_credits ?? 0) - (row.enrichment_credits_used ?? 0);
-    const todo = items.filter(
-      (item) => (item.email || item.phone) && !existsReference(database, referenceFor(batchId, item)),
-    );
-    const needed = todo.reduce((sum, item) => sum + (item.email ? 1 : 0) + (item.phone ? 5 : 0), 0);
-    if (needed > balance) throw new InsufficientEnrichmentCreditsError(balance, needed);
-    for (const item of todo) {
-      if (item.email) {
-        insertDebit(database, userId, 1, 'bulk_enrichment', item.description, referenceFor(batchId, item));
+    // Charges this item still owes: one per field, each under that field's own
+    // reference. A field already in the ledger is not owed again, so a retry
+    // resumes instead of redoing the field that was paid.
+    const pendingFor = (item: LedgerItem): { referenceId: string; amount: number }[] => {
+      const pending: { referenceId: string; amount: number }[] = [];
+      if (item.email && !existsReference(database, referenceFor(batchId, item, 'email'))) {
+        pending.push({ referenceId: referenceFor(batchId, item, 'email'), amount: 1 });
       }
-      if (item.phone) {
-        insertDebit(database, userId, 5, 'bulk_enrichment', item.description, referenceFor(batchId, item));
+      if (item.phone && !existsReference(database, referenceFor(batchId, item, 'phone'))) {
+        pending.push({ referenceId: referenceFor(batchId, item, 'phone'), amount: 5 });
+      }
+      return pending;
+    };
+    const owed = items
+      .filter((item) => item.email || item.phone)
+      .map((item) => ({ item, debits: pendingFor(item) }))
+      .filter((entry) => entry.debits.length > 0);
+    const needed = owed.reduce((sum, entry) => sum + entry.debits.reduce((sum, debit) => sum + debit.amount, 0), 0);
+    if (needed > balance) throw new InsufficientEnrichmentCreditsError(balance, needed);
+    for (const { item, debits } of owed) {
+      for (const { referenceId, amount } of debits) {
+        insertDebit(database, userId, amount, 'bulk_enrichment', item.description, referenceId);
       }
     }
   });
