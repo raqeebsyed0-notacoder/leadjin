@@ -431,7 +431,7 @@ export function createCompleteJinRouter(
       return res.status(400).json({ error: 'startDate and endDate are required' });
     }
 
-    const metrics = getKPIMetrics(db, startDate as string, endDate as string);
+    const metrics = getKPIMetrics(db, startDate as string, endDate as string, user.id);
     res.json({ metrics });
   });
 
@@ -451,7 +451,8 @@ export function createCompleteJinRouter(
       db,
       p as 'daily' | 'weekly' | 'monthly',
       startDate as string | undefined,
-      endDate as string | undefined
+      endDate as string | undefined,
+      user.id
     );
 
     res.json(report);

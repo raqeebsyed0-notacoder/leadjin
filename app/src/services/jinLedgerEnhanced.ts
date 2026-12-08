@@ -79,14 +79,30 @@ export interface StakeholderEnrichment {
 }
 
 /**
+ * Ownership predicate for the Jin tables that carry a tenant column.
+ *
+ * A session user always sees only their own rows. A row with a NULL user_id is
+ * never attributed to a tenant: it is excluded rather than folded into an
+ * unauthenticated aggregate, so an unowned row cannot be counted once per user.
+ */
+function tenantScope(userId: number | undefined): { clause: string; params: any[] } {
+  return userId !== undefined
+    ? { clause: ' AND user_id = ?', params: [userId] }
+    : { clause: ' AND user_id IS NOT NULL', params: [] };
+}
+
+/**
  * Initialize enhanced Jin tables
  */
 export function initEnhancedJinTables(db: Database.Database): void {
-  // Enhanced KPI tracking table
+  // Enhanced KPI tracking table. user_id is part of the definition so a fresh
+  // database is correct from the start; the pragma check below migrates the
+  // databases created before the column existed.
   db.exec(`
     CREATE TABLE IF NOT EXISTS jin_daily_metrics (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       date TEXT UNIQUE NOT NULL,
+      user_id INTEGER,
       extraction_count INTEGER DEFAULT 0,
       stakeholder_count INTEGER DEFAULT 0,
       verification_success_rate REAL DEFAULT 0,
@@ -101,6 +117,16 @@ export function initEnhancedJinTables(db: Database.Database): void {
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
   `);
+
+  // Idempotent migration for databases created before the ownership column:
+  // add it in place so existing rows survive. They stay NULL and are excluded
+  // from every tenant's aggregates instead of being attributed to one.
+  const metricColumns = db.prepare(`PRAGMA table_info(jin_daily_metrics)`).all() as Array<{ name: string }>;
+  if (!metricColumns.some((col) => col.name === 'user_id')) {
+    db.exec('ALTER TABLE jin_daily_metrics ADD COLUMN user_id INTEGER');
+  }
+
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_daily_metrics_user ON jin_daily_metrics(user_id)`);
 
   // Stakeholder outreach history
   db.exec(`
@@ -157,15 +183,17 @@ export function initEnhancedJinTables(db: Database.Database): void {
 export function recordDailyMetrics(
   db: Database.Database,
   date: string,
-  updates: Partial<JinKPIMetrics>
+  updates: Partial<JinKPIMetrics>,
+  userId?: number
 ): void {
   const stmt = db.prepare(`
     INSERT INTO jin_daily_metrics (
-      date, extraction_count, stakeholder_count, verification_success_rate,
+      date, user_id, extraction_count, stakeholder_count, verification_success_rate,
       outreach_sent, outreach_opened, outreach_replied, meetings_scheduled,
       deals_closed, vision_2030_alignment_avg, avg_verification_score
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(date) DO UPDATE SET
+      user_id = COALESCE(user_id, excluded.user_id),
       extraction_count = extraction_count + COALESCE(excluded.extraction_count, 0),
       stakeholder_count = stakeholder_count + COALESCE(excluded.stakeholder_count, 0),
       verification_success_rate = (verification_success_rate + COALESCE(excluded.verification_success_rate, 0)) / 2,
@@ -181,6 +209,7 @@ export function recordDailyMetrics(
 
   stmt.run(
     date,
+    userId ?? null,
     updates.extractionCount || 0,
     updates.stakeholderCount || 0,
     updates.verificationSuccessRate || 0,
@@ -200,15 +229,17 @@ export function recordDailyMetrics(
 export function getKPIMetrics(
   db: Database.Database,
   startDate: string,
-  endDate: string
+  endDate: string,
+  userId?: number
 ): JinKPIMetrics[] {
+  const { clause: scopeClause, params: scopeParams } = tenantScope(userId);
   const stmt = db.prepare(`
     SELECT * FROM jin_daily_metrics
-    WHERE date BETWEEN ? AND ?
+    WHERE date BETWEEN ? AND ?${scopeClause}
     ORDER BY date ASC
   `);
 
-  return (stmt.all(startDate, endDate) as any[]).map(row => ({
+  return (stmt.all(startDate, endDate, ...scopeParams) as any[]).map(row => ({
     date: row.date,
     extractionCount: row.extraction_count,
     stakeholderCount: row.stakeholder_count,
@@ -247,14 +278,19 @@ export function getEnhancedJinStatus(
   const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
   const monthAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
 
+  const { clause: scopeClause, params: scopeParams } = tenantScope(userId);
+
   // Today's metrics
-  const todayMetrics = db.prepare('SELECT * FROM jin_daily_metrics WHERE date = ?').get(today) as any;
+  const todayMetrics = db.prepare(`
+    SELECT * FROM jin_daily_metrics
+    WHERE date = ?${scopeClause}
+  `).get(today, ...scopeParams) as any;
 
   // This week
-  const thisWeek = getKPIMetrics(db, weekAgo, today);
+  const thisWeek = getKPIMetrics(db, weekAgo, today, userId);
 
   // This month
-  const thisMonth = getKPIMetrics(db, monthAgo, today);
+  const thisMonth = getKPIMetrics(db, monthAgo, today, userId);
 
   // All time stats
   const allTimeStats = db.prepare(`
@@ -264,11 +300,13 @@ export function getEnhancedJinStatus(
       COALESCE(SUM(meetings_scheduled), 0) as total_meetings,
       COALESCE(AVG(vision_2030_alignment_avg), 0) as avg_alignment
     FROM jin_daily_metrics
-  `).get() as any;
+    WHERE 1=1${scopeClause}
+  `).get(...scopeParams) as any;
 
   const verifiedCount = (db.prepare(`
-    SELECT COUNT(*) as c FROM jin_stakeholder_cache WHERE verified = 1
-  `).get() as any).c || 0;
+    SELECT COUNT(*) as c FROM jin_stakeholder_cache
+    WHERE verified = 1${scopeClause}
+  `).get(...scopeParams) as any).c || 0;
 
   // Recent work log (optionally scoped to the caller's tenant)
   const ownerClause = userId !== undefined ? ' AND user_id = ?' : '';
@@ -325,7 +363,8 @@ export function generatePerformanceReport(
   db: Database.Database,
   period: 'daily' | 'weekly' | 'monthly',
   startDate?: string,
-  endDate?: string
+  endDate?: string,
+  userId?: number
 ): JinPerformanceReport {
   // Calculate date range based on period
   const end = endDate || new Date().toISOString().split('T')[0];
@@ -349,8 +388,12 @@ export function generatePerformanceReport(
   }
 
   // Get metrics for period
-  const metrics = getKPIMetrics(db, start, end);
-  
+  const metrics = getKPIMetrics(db, start, end, userId);
+
+  // A tenant is never inferred from an unowned row: the scope below excludes
+  // NULL owner columns for every caller, including the unscoped default.
+  const { clause: scopeClause, params: scopeParams } = tenantScope(userId);
+
   // Calculate aggregates
   const totals = metrics.reduce((acc, m) => ({
     stakeholderCount: acc.stakeholderCount + m.stakeholderCount,
@@ -380,11 +423,11 @@ export function generatePerformanceReport(
       AVG(s.vision_2030_relevance) as avg_vision_score
     FROM jin_stakeholder_cache s
     LEFT JOIN company_cache c ON s.domain = c.domain
-    WHERE s.created_at >= ? AND s.created_at <= ?
+    WHERE s.created_at >= ? AND s.created_at <= ?${scopeClause}
     GROUP BY c.industry
     ORDER BY stakeholder_count DESC
     LIMIT 5
-  `).all(start, end) as any[];
+  `).all(start, end, ...scopeParams) as any[];
 
   // Get work log summary
   const workLogSummary = db.prepare(`
@@ -393,8 +436,8 @@ export function generatePerformanceReport(
       SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) as successful,
       SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as failed
     FROM employee_work_log
-    WHERE created_at >= ? AND created_at <= ?
-  `).get(start, end) as any;
+    WHERE created_at >= ? AND created_at <= ?${scopeClause}
+  `).get(start, end, ...scopeParams) as any;
 
   return {
     period,
