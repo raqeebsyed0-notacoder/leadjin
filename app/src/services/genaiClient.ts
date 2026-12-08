@@ -38,6 +38,7 @@
  * and only used for production traffic.
  */
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { fileURLToPath } from 'node:url';
 import { resolve, join } from 'node:path';
 // Autopilot v1: brain-slot descriptions are owned by the F3 module.
@@ -69,6 +70,11 @@ const GATEWAY_BASE = 'http://127.0.0.1:8645/v1';
 // never copied into another file, and never printed.
 let _gatewayKey: string | undefined;
 function getGatewayApiKey(): string {
+  // A BYOK caller's stored key is the gateway credential for this request when
+  // the caller selected the gateway provider; the process cache/env is the
+  // server-side default for non-BYOK calls.
+  const prefs = getUserAiPreferences();
+  if (prefs?.mode === 'byok' && prefs.apiKey) return prefs.apiKey;
   if (_gatewayKey !== undefined) return _gatewayKey;
   let k = (process.env.API_SERVER_KEY || '').trim();
   if (!k) {
@@ -740,20 +746,51 @@ export interface UserAiPreferences {
   updatedAt?: string;
 }
 
-let _userAiPreferences: UserAiPreferences | undefined;
+// ---------------------------------------------------------------------------
+// Request-scoped caller preferences.
+//
+// The credentials are published per request by the host server (server.ts) and
+// must never live in a module-level variable: that variable is shared by every
+// in-flight request, so when two users' requests overlap, user A's key could be
+// read while user B's request is being dispatched (and vice versa). AsyncLocalStorage
+// gives each async chain — each HTTP request — its own store, so the value is
+// invisible to every other request and dies with the request's context. The
+// finish listener in server.ts clears it explicitly; the context disposal is the
+// real guarantee.
+// ---------------------------------------------------------------------------
 
-/** Host request layer publishes the signed-in user's preferences here.
- *  Pass `undefined` at logout / between requests. The key is never logged. */
+const aiPreferencesStore = new AsyncLocalStorage<UserAiPreferences | undefined>();
+
+/** Publish the signed-in caller's preferences for the current request only.
+ *  The key is never logged. */
 export function setUserAiPreferences(prefs: UserAiPreferences | undefined): void {
-  _userAiPreferences = prefs;
+  aiPreferencesStore.enterWith(prefs);
 }
 
-/** Read the current user's AI preferences. Standalone scripts without a request
- *  context can opt into BYOK via LEADJIN_AI_MODE=byok + LEADJIN_USER_API_KEY
- *  (+ optional LEADJIN_AI_PROVIDER). Returns undefined otherwise, so getGenAI
- *  keeps its historical behaviour of using the explicit userApiKey argument. */
+/** Clear the caller preferences for the current request (response finish). */
+export function clearUserAiPreferences(): void {
+  aiPreferencesStore.enterWith(undefined);
+}
+
+/** Run `fn` with the caller's preferences published for its async chain.
+ *  `run` (not a module variable) is what guarantees the value cannot leak into
+ *  a concurrent request, even if the middleware is invoked from a shared
+ *  context; the set/clear pair keeps the explicit request lifecycle. */
+export function runWithUserAiPreferences<T>(prefs: UserAiPreferences | undefined, fn: () => T): T {
+  return aiPreferencesStore.run(prefs, () => {
+    setUserAiPreferences(prefs);
+    return fn();
+  });
+}
+
+/** Read the current request's caller preferences. Standalone scripts without a
+ *  request context can opt into BYOK via LEADJIN_AI_MODE=byok +
+ *  LEADJIN_USER_API_KEY (+ optional LEADJIN_AI_PROVIDER). Returns undefined
+ *  otherwise, so getGenAI keeps its historical behaviour of using the explicit
+ *  userApiKey argument. */
 export function getUserAiPreferences(): UserAiPreferences | undefined {
-  if (_userAiPreferences) return _userAiPreferences;
+  const store = aiPreferencesStore.getStore();
+  if (store) return store;
   if ((process.env.LEADJIN_AI_MODE || '').trim().toLowerCase() !== 'byok') return undefined;
   const apiKey = (process.env.LEADJIN_USER_API_KEY || '').trim();
   return {
@@ -769,7 +806,16 @@ class EmptyCompletionError extends Error {
 }
 
 export function getGenAI(userApiKey?: string): GenAIClient {
-  const provider = LEADJIN_PROVIDER;
+  const prefs = getUserAiPreferences();
+  /** Per-user 'byok' preference: use the user's key and provider. */
+  const prefsByOk = Boolean(prefs && prefs.mode === 'byok');
+  // The caller's provider wins over the process default when a byok request
+  // context is active; otherwise the process-wide LEADJIN_PROVIDER applies.
+  const provider = prefsByOk && prefs!.provider ? prefs!.provider : LEADJIN_PROVIDER;
+  /** Credential for this call: the caller's decrypted key, else the explicit argument. */
+  const callApiKey = prefsByOk ? (prefs!.apiKey || '') : (userApiKey || '');
+  /** Key for the configured provider: the caller's when BYOK is active, else the env key. */
+  const configuredKey = (keyFn: () => string): string => (prefsByOk ? callApiKey : keyFn());
 
   // Map provider → { key getter, base, model, referer }. Restored from the
   // pre-be-services state (backups-20261123-svc/genaiClient.ts:552).
@@ -780,12 +826,8 @@ export function getGenAI(userApiKey?: string): GenAIClient {
     [PROVIDER_NOUS]:       { keyFn: getNousKey,       base: NOUS_BASE,       model: NOUS_MODEL },
   };
 
-  const prefs = getUserAiPreferences();
-  /** Per-user 'byok' preference: use the user's key and provider. */
-  const prefsByOk = Boolean(prefs && prefs.mode === 'byok');
-
   // Free provider with missing key → non-silent fall back to ollama.
-  if (freeProviderConfig[provider] && !freeProviderConfig[provider]!.keyFn()) {
+  if (freeProviderConfig[provider] && !configuredKey(freeProviderConfig[provider]!.keyFn)) {
     console.error(`[genaiClient] LEADJIN_PROVIDER=${provider} (byok) requires an API key, falling back to local ollama`);
     return {
       models: {
@@ -802,8 +844,8 @@ export function getGenAI(userApiKey?: string): GenAIClient {
   }
 
   // Gateway fail-safe: non-silent downgrade when the gateway key is absent.
-  if (provider === PROVIDER_GATEWAY && !getGatewayApiKey()) {
-    console.error(`[genaiClient] LEADJIN_PROVIDER=gateway requires API_SERVER_KEY, falling back to local ollama (brain slot: ${describeBrainSlot().provider})`);
+  if (provider === PROVIDER_GATEWAY && !configuredKey(getGatewayApiKey)) {
+    console.error(`[genaiClient] ${provider} requires an API key, falling back to local ollama (brain slot: ${describeBrainSlot().provider})`);
     return {
       models: {
         async generateContent(params: { model?: string; contents: unknown; config?: Record<string, unknown> }): Promise<GenAIResult> {
@@ -840,7 +882,7 @@ export function getGenAI(userApiKey?: string): GenAIClient {
         const freeCfg = freeProviderConfig[provider];
         if (freeCfg) {
           try {
-            const apiKey = prefsByOk ? (prefs!.apiKey || '') : (userApiKey || '');
+            const apiKey = callApiKey;
             const result = await callFreeProvider({
               base: freeCfg.base,
               model: resolvedModel,

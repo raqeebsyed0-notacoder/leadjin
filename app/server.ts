@@ -25,7 +25,7 @@ import net from 'net';
 import { generateLeadjinLeads } from "./src/services/leadService.js";
 import { runLeadDiscovery } from "./src/services/leadDiscoveryPipeline.js";
 import type { LeadjinLead } from "./src/services/geminiService.ts";
-import { getGenAI, resolveModel, LEADJIN_PROVIDER } from "./src/services/genaiClient.js";
+import { getGenAI, resolveModel, LEADJIN_PROVIDER, type UserAiPreferences, runWithUserAiPreferences, clearUserAiPreferences } from "./src/services/genaiClient.js";
 import { waterfallEnrichment } from './src/services/waterfallEnrichment.js';
 import { enrichLead, enqueueEnrichment, enrichBatch, getQueueItem, getEnrichmentStats, type EnrichmentInput, setDatabase } from './src/services/enrichmentEngine.js';
 import {
@@ -118,7 +118,7 @@ import { huntOrchestrate, type OrchestrateInput } from './src/services/huntOrche
 import { computeMeetingReady, MEETING_READY_THRESHOLD } from './src/services/meetingReady.js';
 import { seedCaseStudyLeads } from './src/services/firstBootSeed.js';
 import { tripleVerify } from './src/services/sovereignVerifier.js';
-import { createModelSettingsRouter } from './src/services/modelSettingsRoutes.js';
+import { createModelSettingsRouter, decryptApiKey as decryptStoredApiKey } from './src/services/modelSettingsRoutes.js';
 import { createModelCatalogRouter } from './src/services/modelCatalogRoutes.js';
 import { createDatasetRouter } from './src/services/datasetRoutes.js';
 import { craftOutreach, type LeadProfile, type OutreachContext } from './src/services/visionStrategist.js';
@@ -1872,6 +1872,46 @@ const clearSessionCache = (token: string) => {
     }
   }
 };
+
+// --- Per-request caller AI credentials (BYOK) --------------------------------
+// Publish the signed-in caller's stored model preferences into an
+// AsyncLocalStorage context for the duration of the request, so every getGenAI()
+// call in this request chain (Jin chat, lead scoring, ...) uses the caller's
+// provider and decrypted key instead of the process-wide LEADJIN_PROVIDER /
+// process-env key. The store is per async context, so two concurrent requests
+// can never observe each other's key; the finish listener clears it when the
+// response ends. Preferences are read from the database rather than the session
+// cache, so a key saved moments earlier takes effect immediately.
+app.use((req, res, next) => {
+  const user = getUserFromTokenCached(req);
+  if (!user?.id) return next();
+
+  let prefs: UserAiPreferences = { mode: 'local' };
+  try {
+    const row = db.prepare('SELECT preferences FROM users WHERE id = ?').get(user.id) as any;
+    const raw = row?.preferences;
+    const parsed = raw ? (typeof raw === 'string' ? JSON.parse(raw) : raw) : null;
+    if (parsed && parsed.mode === 'byok' && typeof parsed.apiKey === 'string' && parsed.apiKey) {
+      const apiKey = decryptStoredApiKey(parsed.apiKey);
+      if (apiKey) {
+        prefs = {
+          mode: 'byok',
+          provider: parsed.provider,
+          apiKey,
+          updatedAt: parsed.updatedAt,
+        };
+      }
+    }
+  } catch {
+    // Unreadable/undecryptable preferences: fall back to the process default
+    // exactly as before, and never leak the stored value.
+  }
+
+  runWithUserAiPreferences(prefs, () => {
+    res.on('finish', () => clearUserAiPreferences());
+    next();
+  });
+});
 
 // --- LeadJin campaign board data (real lead rows only) ---
 // Auth matches the sibling /api/jin routers: resolve the session via

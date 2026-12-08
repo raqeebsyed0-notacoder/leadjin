@@ -5,6 +5,8 @@
  * Exports `createModelSettingsRouter(db)` which returns an Express router with:
  *   GET  /model  → the caller's model settings (never the apiKey value)
  *   PUT  /model  → upsert mode + provider + (encrypted) apiKey
+ *                  (an omitted apiKey keeps the stored key; an explicit empty
+ *                  string clears it)
  *   POST /model/test → prove the caller's key or local model actually answers
  *                      (never the key value back; the provider's own error text)
  *
@@ -42,7 +44,7 @@ function encryptApiKey(key: string): string {
   return `${iv.toString('hex')}:${authTag}:${encrypted}`;
 }
 
-function decryptApiKey(encryptedKey: string): string {
+export function decryptApiKey(encryptedKey: string): string {
   if (!ADMIN_ENCRYPTION_KEY || !encryptedKey.includes(':')) return encryptedKey; // Fallback
   const [ivHex, authTagHex, encrypted] = encryptedKey.split(':');
   const decipher = createDecipheriv(
@@ -180,25 +182,34 @@ export function createModelSettingsRouter(
       return res.status(400).json({ error: 'Request body required' });
     }
     const { mode, provider, apiKey } = body;
+    // An omitted apiKey means "keep the stored key" (re-saving mode/provider
+    // must not force a re-paste); an explicit empty string clears the key.
+    const hasApiKeyField = Object.prototype.hasOwnProperty.call(body, 'apiKey') && apiKey !== undefined;
 
     if (mode !== 'local' && mode !== 'byok') {
       return res.status(400).json({ error: 'mode must be "local" or "byok"' });
     }
-    // When byok, provider (and usually apiKey) are expected.
+    // When byok, provider is expected; the key is required only when none is stored.
     if (mode === 'byok' && !provider) {
       return res.status(400).json({ error: 'provider is required when mode=byok' });
-    }
-    if (mode === 'byok' && apiKey === undefined) {
-      return res.status(400).json({ error: 'apiKey is required when mode=byok' });
     }
 
     const row = db.prepare('SELECT preferences FROM users WHERE id = ?').get(userId) as any;
     const existing = row ? JSON.parse(row.preferences || '{}') : {};
+    if (mode === 'byok' && !hasApiKeyField && !existing.apiKey) {
+      return res.status(400).json({ error: 'apiKey is required when mode=byok' });
+    }
+
+    const apiKeyValue = typeof apiKey === 'string' ? apiKey : '';
     const merged = {
       ...existing,
       mode,
       provider: provider || existing.provider,
-      apiKey: apiKey !== undefined ? encryptApiKey(apiKey) : existing.apiKey,
+      apiKey: !hasApiKeyField
+        ? existing.apiKey
+        : apiKeyValue === ''
+          ? undefined
+          : encryptApiKey(apiKeyValue),
       updatedAt: new Date().toISOString(),
     };
     db.prepare('UPDATE users SET preferences = ? WHERE id = ?').run(JSON.stringify(merged), userId);
