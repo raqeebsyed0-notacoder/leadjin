@@ -18,7 +18,7 @@ import {
   queueExtractionJob,
   JinExtractionConfig
 } from './jinStealthExtractor.js';
-import { JinBrain } from './jinBrain.js';
+import { JinBrain, JinModelUnavailableError, type LeadAnalysis } from './jinBrain.js';
 import {
   initJinTables,
   addWorkLogEntry,
@@ -28,7 +28,7 @@ import {
   saveStakeholder,
   getStakeholdersByDomain
 } from './jinLedger.js';
-import { getGenAI } from './genaiClient.js';
+import { getGenAI, LEADJIN_PROVIDER } from './genaiClient.js';
 import { dispatchJinCommand } from './jinTools.js';
 import {
   verifyEmailSMTP,
@@ -297,20 +297,146 @@ export function createCompleteJinRouter(
   // MODULE 4: STRATEGIC OUTREACH
   // ============================================================================
 
+  // ---------------------------------------------------------------------------
+  // Grounding: every insight route loads its subject from the leads table by id.
+// A free-text body is never a subject: without a real row there is nothing to
+// reason about, so the route refuses with 404 no_rows instead of guessing.
+// ---------------------------------------------------------------------------
+
+interface LeadRow {
+  lead_id: string;
+  user_id: number | null;
+  name: string | null;
+  title: string | null;
+  company: string | null;
+  email: string | null;
+  industry: string | null;
+  vision_2030_score: number | null;
+  lead_score: number | null;
+  intent_signals: string | null;
+  interaction_history: string | null;
+  website: string | null;
+}
+
+function loadLeadForUser(db: Database.Database, leadId: string, userId: number): LeadRow | undefined {
+  // Tenant-scoped on purpose: another user's lead is indistinguishable from a
+  // missing one, so the response stays 404 and never leaks existence.
+  return db.prepare('SELECT * FROM leads WHERE lead_id = ? AND user_id = ?').get(leadId, userId) as LeadRow | undefined;
+}
+
+function parseStringList(raw: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(parsed)) return parsed.filter((v): v is string => typeof v === 'string');
+  } catch { /* malformed JSON column: the row exists, so there is still a subject */ }
+  return [];
+}
+
+function parseEngagementHistory(raw: string | null): LeadAnalysis['engagementHistory'] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return parsed.map((v: any) => ({
+        type: v.type,
+        date: v.date,
+        ...(v.details ? { details: v.details } : {}),
+      })) as LeadAnalysis['engagementHistory'];
+    }
+  } catch { /* malformed JSON column: see parseStringList */ }
+  return [];
+}
+
+function toLeadAnalysis(row: LeadRow): LeadAnalysis {
+  return {
+    leadId: row.lead_id,
+    name: row.name ?? '',
+    title: row.title ?? '',
+    company: row.company ?? '',
+    vision2030Score: Number(row.vision_2030_score ?? row.lead_score ?? 0),
+    intentSignals: parseStringList(row.intent_signals),
+    engagementHistory: parseEngagementHistory(row.interaction_history),
+  };
+}
+
+/**
+ * Accept the new ids (leadId / companyId) and, only when the old body shape
+ * carries an id too, the nested one. Without an id there is no subject to
+ * load, so the caller must say which row it means.
+ */
+function resolveSubjectId(body: any): string | null {
+  const candidates: unknown[] = [
+    body?.leadId,
+    body?.lead_id,
+    body?.companyId,
+    body?.company_id,
+    body?.lead?.leadId,
+    body?.stakeholder?.id,
+    body?.stakeholder?.leadId,
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate.trim()) return candidate.trim();
+  }
+  return null;
+}
+
+function leadContextBlock(row: LeadRow): string {
+  return [
+    `Lead ID: ${row.lead_id}`,
+    `Name: ${row.name || 'not recorded'}`,
+    `Company: ${row.company || 'not recorded'}`,
+    `Title: ${row.title || 'not recorded'}`,
+    `Industry: ${row.industry || 'not recorded'}`,
+    `Email: ${row.email || 'not recorded'}`,
+  ].join('\n');
+}
+
+function noRows(res: Response, subject: string) {
+  return res.status(404).json({ error: 'no_rows', subject });
+}
+
+function modelUnavailable(res: Response, error: unknown) {
+  const detail = error instanceof Error ? error.message : String(error);
+  return res.status(502).json({
+    error: 'model_unavailable',
+    provider: LEADJIN_PROVIDER,
+    detail: detail.slice(0, 500),
+  });
+}
+
   router.post('/outreach/generate', async (req: Request, res: Response) => {
     const user = requireAuth(req, res);
     if (!user) return;
 
     const apiKey = getGeminiKey(req, user);
 
-    const { stakeholder, sender, context } = req.body;
-    if (!stakeholder || !sender) {
-      return res.status(400).json({ error: 'stakeholder and sender are required' });
+    const { sender, context } = req.body;
+    const leadId = resolveSubjectId(req.body);
+    if (!leadId) {
+      return res.status(400).json({
+        error: 'leadId is required',
+        detail: 'Pass the lead_id (or companyId) of a lead row. The stakeholder profile is loaded from the leads table, not from the request body.'
+      });
     }
+    if (!sender) {
+      return res.status(400).json({ error: 'sender is required' });
+    }
+
+    const lead = loadLeadForUser(db, leadId, user.id);
+    if (!lead) return noRows(res, leadId);
 
     try {
       const outreach = await generateStrategicOutreach(
-        stakeholder,
+        {
+          id: lead.lead_id,
+          name: lead.name ?? '',
+          title: lead.title ?? '',
+          company: lead.company ?? '',
+          industry: lead.industry ?? undefined,
+          vision2030Relevance: lead.vision_2030_score ?? undefined,
+          email: lead.email ?? undefined,
+        },
         sender,
         context || {},
         apiKey ?? ''
@@ -318,15 +444,17 @@ export function createCompleteJinRouter(
 
       // Save to outreach history
       addOutreachHistory(db, {
-        stakeholderId: stakeholder.id,
+        stakeholderId: lead.lead_id,
         outreachType: 'email',
         subject: outreach.subject,
         content: outreach.body,
         status: 'draft'
       });
 
-      res.json(outreach);
+      res.json({ ...outreach, citations: [lead.lead_id] });
     } catch (error: any) {
+      // generateStrategicOutreach returns a template on model failure, so a
+      // throw here is a persistence error, not a model failure.
       res.status(500).json({ error: error.message });
     }
   });
@@ -337,14 +465,29 @@ export function createCompleteJinRouter(
 
     const apiKey = getGeminiKey(req, user);
     const { emailContent, subject, originalContext } = req.body;
+    const leadId = resolveSubjectId(req.body);
 
+    if (!leadId) {
+      return res.status(400).json({
+        error: 'leadId is required',
+        detail: 'Pass the lead_id (or companyId) of a lead row. The reply is analyzed against that lead record, not against a free-text context.'
+      });
+    }
     if (!emailContent) {
       return res.status(400).json({ error: 'emailContent is required' });
     }
 
+    const lead = loadLeadForUser(db, leadId, user.id);
+    if (!lead) return noRows(res, leadId);
+
     try {
-      const analysis = await analyzeReply(emailContent, subject || '', originalContext, apiKey || undefined);
-      res.json(analysis);
+      const analysis = await analyzeReply(
+        emailContent,
+        subject || '',
+        [leadContextBlock(lead), originalContext].filter(Boolean).join('\n\n'),
+        apiKey || undefined
+      );
+      res.json({ ...analysis, citations: [lead.lead_id] });
     } catch (error: any) {
       res.status(500).json({ error: error.message });
     }
@@ -356,14 +499,30 @@ export function createCompleteJinRouter(
 
     const apiKey = getGeminiKey(req, user);
     const { originalOutreach, replyAnalysis, sender } = req.body;
+    const leadId = resolveSubjectId(req.body);
 
+    if (!leadId) {
+      return res.status(400).json({
+        error: 'leadId is required',
+        detail: 'Pass the lead_id (or companyId) of a lead row. The follow-up is grounded in that lead record, not in a free-text originalOutreach.'
+      });
+    }
     if (!originalOutreach || !replyAnalysis) {
       return res.status(400).json({ error: 'originalOutreach and replyAnalysis are required' });
     }
 
+    const lead = loadLeadForUser(db, leadId, user.id);
+    if (!lead) return noRows(res, leadId);
+
     try {
-      const followUp = await generateFollowUp(originalOutreach, replyAnalysis, sender, apiKey || undefined);
-      res.json({ followUp });
+      // generateFollowUp renders its prompt from originalOutreach, so the
+      // verified record is appended as a clearly-labelled reference block.
+      const groundedOriginal = {
+        ...originalOutreach,
+        body: `${originalOutreach.body}\n\n[Verified lead record — loaded from the leads table]\n${leadContextBlock(lead)}`,
+      };
+      const followUp = await generateFollowUp(groundedOriginal, replyAnalysis, sender, apiKey || undefined);
+      res.json({ followUp, citations: [lead.lead_id] });
     } catch (error: any) {
       res.status(500).json({ error: error.message });
     }
@@ -531,32 +690,39 @@ export function createCompleteJinRouter(
     if (!user) return;
 
     const apiKey = getGeminiKey(req, user);
+    const leadId = resolveSubjectId(req.body);
+    if (!leadId) {
+      return res.status(400).json({
+        error: 'leadId is required',
+        detail: 'Pass the lead_id (or companyId) of a lead row. The stakeholder profile is loaded from the leads table, not from the request body.'
+      });
+    }
+
+    const lead = loadLeadForUser(db, leadId, user.id);
+    if (!lead) return noRows(res, leadId);
 
     const brain = new JinBrain(apiKey ?? '');
-    const { lead } = req.body;
-
-    if (!lead) return res.status(400).json({ error: 'lead data required' });
-
     try {
-      const decision = await brain.analyzeLeadIntent(lead);
+      const decision = await brain.analyzeLeadIntent(toLeadAnalysis(lead));
 
       addWorkLogEntry(
         db,
         {
           job_id: `analysis-${Date.now()}`,
           action_type: 'analysis',
-          entity_domain: lead.domain || 'unknown',
-          entity_name: lead.company,
-          description: `Analyzed ${lead.name} - Decision: ${decision.decision}`,
+          entity_domain: lead.website || 'unknown',
+          entity_name: lead.company || lead.name || leadId,
+          description: `Analyzed ${lead.name || leadId} - Decision: ${decision.decision}`,
           status: 'completed',
-          metadata: { decision, lead_id: lead.leadId, user_id: user.id }
+          metadata: { decision, lead_id: lead.lead_id, user_id: user.id }
         },
         user.id
       );
 
-      res.json(decision);
-    } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.json({ ...decision, citations: [lead.lead_id] });
+    } catch (error) {
+      if (error instanceof JinModelUnavailableError) return modelUnavailable(res, error);
+      res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
     }
   });
 
@@ -565,15 +731,25 @@ export function createCompleteJinRouter(
     if (!user) return;
 
     const apiKey = getGeminiKey(req, user);
+    const { context } = req.body;
+    const leadId = resolveSubjectId(req.body);
+    if (!leadId) {
+      return res.status(400).json({
+        error: 'leadId is required',
+        detail: 'Pass the lead_id (or companyId) of a lead row. The stakeholder profile is loaded from the leads table, not from the request body.'
+      });
+    }
+
+    const lead = loadLeadForUser(db, leadId, user.id);
+    if (!lead) return noRows(res, leadId);
 
     const brain = new JinBrain(apiKey ?? '');
-    const { lead, context } = req.body;
-
     try {
-      const decision = await brain.determineOutreachTiming(lead, context || {});
-      res.json(decision);
-    } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      const decision = await brain.determineOutreachTiming(toLeadAnalysis(lead), context || {});
+      res.json({ ...decision, citations: [lead.lead_id] });
+    } catch (error) {
+      if (error instanceof JinModelUnavailableError) return modelUnavailable(res, error);
+      res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
     }
   });
 
@@ -582,17 +758,29 @@ export function createCompleteJinRouter(
     if (!user) return;
 
     const apiKey = getGeminiKey(req, user);
+    const leadId = resolveSubjectId(req.body);
+    if (!leadId) {
+      return res.status(400).json({
+        error: 'leadId is required',
+        detail: 'Pass the lead_id (or companyId) of a lead row. The analysis runs against that lead record, not against a free-text entity name.'
+      });
+    }
+
+    const lead = loadLeadForUser(db, leadId, user.id);
+    if (!lead) return noRows(res, leadId);
+
+    const entityName = lead.company || lead.name || lead.lead_id;
+    // The row is authoritative. A missing industry is reported as missing, never
+    // filled with a default sector, so the model cannot score a guess.
+    const industry = lead.industry || 'not recorded in the lead record';
 
     const brain = new JinBrain(apiKey ?? '');
-    const { entityName, industry } = req.body;
-
-    if (!entityName) return res.status(400).json({ error: 'Entity name required' });
-
     try {
-      const analysis = await brain.analyzeVision2030Alignment(entityName, industry || 'Technology');
-      res.json(analysis);
-    } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      const analysis = await brain.analyzeVision2030Alignment(entityName, industry);
+      res.json({ ...analysis, citations: [lead.lead_id] });
+    } catch (error) {
+      if (error instanceof JinModelUnavailableError) return modelUnavailable(res, error);
+      res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
     }
   });
 

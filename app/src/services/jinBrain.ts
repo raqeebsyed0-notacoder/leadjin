@@ -5,7 +5,7 @@
  * Handles autonomous reasoning about leads, timing, and strategic decisions.
  */
 
-import { getGenAI, type GenAIClient } from './genaiClient.js';
+import { getGenAI, LEADJIN_PROVIDER, type GenAIClient } from './genaiClient.js';
 // ---------------------------------------------------------------------------
 // Prose hygiene (F-21..F-25): no raw model text, code fence or JSON document
 // reaches a user. cleanModelText returns display-safe prose; cleanJsonResponse
@@ -59,6 +59,21 @@ function cleanJsonResponse(text: string): string {
 }
 
 
+
+/**
+ * Thrown when the model call fails or returns something unparseable.
+ *
+ * The insight routes must not answer from prose alone, so a model failure
+ * never becomes a plausible-looking default decision. Callers map this to
+ * HTTP 502 { error: 'model_unavailable' }.
+ */
+export class JinModelUnavailableError extends Error {
+  readonly provider = LEADJIN_PROVIDER;
+  constructor(detail: string) {
+    super(detail);
+    this.name = 'JinModelUnavailableError';
+  }
+}
 
 export interface JinDecision {
   decision: 'proceed' | 'wait' | 'escalate' | 'decline';
@@ -147,13 +162,7 @@ Respond with JSON:
       return cleanTextFields(JSON.parse(cleanJsonResponse(text)));
     } catch (error: any) {
       console.error('[JinBrain] Intent analysis failed:', error.message);
-      return {
-        decision: 'wait',
-        confidence: 50,
-        reasoning: 'Analysis failed, defaulting to cautious approach',
-        recommendedAction: 'Manual review required',
-        priority: 'medium'
-      };
+      throw new JinModelUnavailableError(error?.message || String(error));
     }
   }
   
@@ -210,13 +219,7 @@ Respond with JSON:
       return cleanTextFields(JSON.parse(cleanJsonResponse(text)));
     } catch (error: any) {
       console.error('[JinBrain] Timing analysis failed:', error.message);
-      return {
-        decision: 'wait',
-        confidence: 50,
-        reasoning: 'Timing analysis failed',
-        recommendedAction: 'Review manually for optimal timing',
-        priority: 'medium'
-      };
+      throw new JinModelUnavailableError(error?.message || String(error));
     }
   }
   
@@ -262,12 +265,7 @@ Respond with JSON:
       return cleanTextFields(JSON.parse(cleanJsonResponse(text)));
     } catch (error: any) {
       console.error('[JinBrain] Vision 2030 analysis failed:', error.message);
-      return {
-        score: 50,
-        programs: [],
-        reasoning: 'Analysis failed',
-        strategicValue: 'medium'
-      };
+      throw new JinModelUnavailableError(error?.message || String(error));
     }
   }
   
