@@ -1,3 +1,4 @@
+/// <reference path="../src/types/better-sqlite3.d.ts" />
 /**
  * privacy-dsar-actions.test.ts — the G8 DSAR actions over the HTTP surface.
  *
