@@ -10,6 +10,7 @@
  */
 
 import type Database from 'better-sqlite3';
+import { initVerificationTable, recordVerification as recordVerificationRow, type VerificationRecordInput } from './verificationRecord.js';
 
 type Db = Database.Database;
 
@@ -154,4 +155,169 @@ export function latestVerification(db: Db, email: string): { provider: string; s
     .prepare('SELECT provider, status, score FROM provider_verifications WHERE email = ? ORDER BY created_at DESC LIMIT 1')
     .get(String(email).toLowerCase()) as { provider: string; status: string; score: number | null } | undefined;
   return row ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// Lead provenance — the email half of the verified_real rule.
+//
+// `verified_real` is never set by a model, a guess or a presence check. It is
+// set only when evaluateLeadProvenance() (leadDiscoveryPipeline.ts) sees,
+// for every one of company/name/email/website, a URL this run actually
+// fetched — and a conclusive `verified` row in verification_records for the
+// email. This module owns the verification_records half: lookup and the
+// single writer used when this pipeline itself performs a live SMTP check.
+// ---------------------------------------------------------------------------
+
+export type ProvenanceField = 'company' | 'name' | 'email' | 'website';
+
+export interface LeadProvenanceInput {
+  company?: string | null;
+  name?: string | null;
+  email?: string | null;
+  website?: string | null;
+  /** Per-field evidence URL. Every value must be a URL this run fetched. */
+  field_sources?: Partial<Record<ProvenanceField, string | null | undefined>> | null;
+}
+
+export interface VerificationEvidenceRow {
+  id: number;
+  lead_id: string;
+  email: string | null;
+  stage: string;
+  method: string;
+  status: string;
+  source_url: string | null;
+  checked_at: string;
+  reason: string | null;
+}
+
+export type VerificationRecordLookup =
+  | { found: false; reason: string; row: null }
+  | { found: true; reason: 'verified' | 'not_verified'; row: VerificationEvidenceRow };
+
+export interface LeadProvenanceContext {
+  /** True only when this run fetched the URL. A URL declared but not fetched is not evidence. */
+  fetched: (url: string) => boolean;
+  /** The verification_records row for this email, if any. */
+  verification: (email: string) => VerificationRecordLookup;
+}
+
+export interface LeadProvenanceVerdict {
+  verified_real: 0 | 1;
+  missing_fields: ProvenanceField[];
+  reasons: string[];
+  email_verified: boolean;
+  primary_url: string | null;
+}
+
+const PROVENANCE_FIELDS: ProvenanceField[] = ['company', 'name', 'email', 'website'];
+
+const HTTPS_URL = /^https?:\/\/[^\s]+\..+$/i;
+
+/**
+ * The provenance rule. Pure and total: it never throws and never promotes a
+ * lead. A lead is verified_real = 1 only when all four fields carry an
+ * absolute http(s) URL that this run fetched, and the email has a
+ * `verified` row in verification_records. Anything else returns 0 with the
+ * missing fields and a named reason per gap.
+ */
+export function evaluateLeadProvenance(
+  input: LeadProvenanceInput,
+  ctx: LeadProvenanceContext,
+): LeadProvenanceVerdict {
+  const sources = input.field_sources ?? {};
+  const missing_fields: ProvenanceField[] = [];
+  const reasons: string[] = [];
+
+  for (const field of PROVENANCE_FIELDS) {
+    const url = sources[field];
+    if (!url || !String(url).trim()) {
+      missing_fields.push(field);
+      reasons.push(`${field}:no_source_url`);
+      continue;
+    }
+    const trimmed = String(url).trim();
+    if (!HTTPS_URL.test(trimmed)) {
+      missing_fields.push(field);
+      reasons.push(`${field}:source_url_not_absolute_http`);
+      continue;
+    }
+    if (!ctx.fetched(trimmed)) {
+      missing_fields.push(field);
+      reasons.push(`${field}:source_url_not_fetched_this_run`);
+    }
+  }
+
+  const email = String(input.email ?? '').trim().toLowerCase();
+  const verification = email ? ctx.verification(email) : { found: false, reason: 'no_email' as const, row: null };
+  const email_verified = verification.found && verification.reason === 'verified';
+  if (!email_verified) {
+    const reason = verification.found ? `email:${verification.reason}` : `email:${verification.reason}`;
+    reasons.push(reason);
+  }
+
+  const verified_real = missing_fields.length === 0 && email_verified ? 1 : 0;
+  const primaryUrl = sources.website ?? sources.company ?? sources.email ?? sources.name ?? null;
+
+  return { verified_real, missing_fields, reasons, email_verified, primary_url: primaryUrl ? String(primaryUrl) : null };
+}
+
+/** Read the newest verification_records row for an email (any status). */
+export function lookupVerificationRecord(db: Db, email: string): VerificationRecordLookup {
+  const key = String(email ?? '').trim().toLowerCase();
+  if (!key) return { found: false, reason: 'no_email', row: null };
+  try {
+    initVerificationTable(db);
+    const row = db.prepare(
+      `SELECT id, lead_id, email, stage, method, status, source_url, checked_at, reason
+         FROM verification_records
+        WHERE lower(email) = ?
+        ORDER BY checked_at DESC, id DESC
+        LIMIT 1`,
+    ).get(key) as VerificationEvidenceRow | undefined;
+    if (!row) return { found: false, reason: 'no_row', row: null };
+    return {
+      found: true,
+      reason: row.status === 'verified' ? 'verified' : 'not_verified',
+      row,
+    };
+  } catch (e: any) {
+    return { found: false, reason: `lookup_failed:${e?.message ?? String(e)}`, row: null };
+  }
+}
+
+export interface RecordVerifiedEmailInput {
+  lead_id: string;
+  email: string;
+  source_url: string;
+  method: string;
+  stage?: string;
+  confidence?: number;
+  evidence?: Record<string, unknown>;
+}
+
+/**
+ * Persist one conclusive email verification. Only call this with a real
+ * live probe (SMTP RCPT 250 on a non-catch-all domain); the pipeline does.
+ * Returns false — and writes nothing — when the row cannot be stored.
+ */
+export function recordVerifiedEmail(db: Db, input: RecordVerifiedEmailInput): boolean {
+  try {
+    initVerificationTable(db);
+    const row: VerificationRecordInput = {
+      lead_id: String(input.lead_id),
+      email: String(input.email).trim().toLowerCase(),
+      stage: input.stage ?? 'email_smtp',
+      method: input.method,
+      status: 'verified',
+      confidence: Number(input.confidence) > 0 ? Number(input.confidence) : 100,
+      evidence_json: { ...(input.evidence ?? {}), source_url: input.source_url },
+      source_url: input.source_url,
+      checked_at: new Date().toISOString(),
+      reason: 'conclusive_smtp_rcpt_250',
+    };
+    return recordVerificationRow(db, row) !== null;
+  } catch {
+    return false;
+  }
 }

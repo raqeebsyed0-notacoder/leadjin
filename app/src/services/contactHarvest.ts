@@ -124,6 +124,15 @@ export interface HarvestResult {
   errors: string[];
 }
 
+/** A fetch the pipeline owns, so it can record every URL it fetched. */
+export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
+
+export interface HarvestOptions {
+  fetcher?: FetchLike;
+  /** Per-company wall-clock budget; the leg degrades instead of stalling. */
+  deadlineMs?: number;
+}
+
 // ---------------------------------------------------------------------------
 // Small shared helpers
 // ---------------------------------------------------------------------------
@@ -186,10 +195,14 @@ async function extractFromCompanySite(
   company: string,
   domain?: string,
   _city?: string,
+  options: { fetcher?: FetchLike; deadlineMs?: number; startedAt?: number } = {},
 ): Promise<SiteExtraction> {
   const errors: string[] = [];
   const contacts: HarvestedContact[] = [];
   const now = new Date().toISOString();
+  const doFetch = options.fetcher ?? fetch;
+  const deadline = options.deadlineMs ? (options.startedAt ?? Date.now()) + options.deadlineMs : Infinity;
+  const expired = () => Date.now() > deadline;
 
   if (!domain) {
     return { contacts, errors };
@@ -216,19 +229,21 @@ async function extractFromCompanySite(
     const batch = urls.slice(0, 8);
 
     for (const url of batch) {
+      if (expired()) {
+        errors.push(
+          `contact harvest: ${company} — ${options.deadlineMs ?? "no"}ms per-company deadline reached before ${url}`,
+        );
+        return { contacts, errors };
+      }
       let html: string | null = null;
       try {
-        const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), 8000);
-        const res = await fetch(url, {
+        const res = await doFetch(url, {
           headers: {
             "User-Agent": "Mozilla/5.0 (compatible; LeadJin/1.0)",
             Accept: "text/html",
           },
-          signal: ctrl.signal,
           redirect: "follow",
         });
-        clearTimeout(timer);
         if (!res.ok) continue;
         html = await res.text();
       } catch {
@@ -382,7 +397,10 @@ async function mineSocialLeg(
         whatsapp: result.whatsappLink || "",
         linkedin: result.linkedinUrl || "",
         source: "social-intelligence",
-        evidence_url: "social-intelligence model search",
+        // Not a URL: this leg ran a model search, it did not fetch a page.
+        // Leaving it empty lets the provenance rule name the gap instead of
+        // treating a description as evidence.
+        evidence_url: "",
         discovered_at: now,
         email_status: "unverified",
         email_verified: false,
@@ -541,8 +559,15 @@ async function memoizedVerify(email: string): Promise<EmailVerificationResult> {
 }
 
 function recordVerification(contact: HarvestedContact, result: EmailVerificationResult): void {
-  contact.email_status = result.valid && result.deliverable ? "verified" : "unverified";
-  contact.email_verified = result.valid && result.deliverable;
+  // Only a real SMTP RCPT 250 on a non-catch-all domain is conclusive.
+  // For M365/Google the verifier answers from pattern/catch-all inference,
+  // and a guess is never "verified" — that is how the old ledger got 16
+  // ownerless verified_real rows.
+  const conclusive = Boolean(
+    result.valid && result.deliverable && result.source === "smtp_verified" && !result.catchAll,
+  );
+  contact.email_status = conclusive ? "verified" : "unverified";
+  contact.email_verified = conclusive;
 }
 
 // ---------------------------------------------------------------------------
@@ -551,15 +576,20 @@ function recordVerification(contact: HarvestedContact, result: EmailVerification
 
 export async function harvestContactsForCompany(
   input: { company: string; domain?: string; city?: string },
+  options: HarvestOptions = {},
 ): Promise<HarvestResult> {
   const { company, domain, city } = input;
   const errors: string[] = [];
   const contacts: HarvestedContact[] = [];
   const seen = new Map<string, HarvestedContact>();
+  const startedAt = Date.now();
+  const deadline = options.deadlineMs ? startedAt + options.deadlineMs : Infinity;
+  const expired = () => Date.now() > deadline;
+  const opts = { fetcher: options.fetcher, deadlineMs: options.deadlineMs, startedAt };
 
   // 1. Company website extraction (root + plausible team/about/contact pages).
   {
-    const site = await extractFromCompanySite(company, domain, city);
+    const site = await extractFromCompanySite(company, domain, city, opts);
     errors.push(...site.errors);
     for (const c of site.contacts) {
       const k = digest(c);
@@ -578,6 +608,11 @@ export async function harvestContactsForCompany(
     for (const c of Array.from(seen.values())) {
       contacts.push(c);
     }
+  }
+
+  if (expired()) {
+    errors.push(`contact harvest: ${company} — deadline reached before the remaining legs`);
+    return { contacts: Array.from(seen.values()), errors };
   }
 
   // 2. Social-intelligence mining (company-level best effort).

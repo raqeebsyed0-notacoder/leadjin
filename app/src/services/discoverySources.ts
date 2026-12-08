@@ -131,6 +131,22 @@ const recentlyFunded: DiscoverySource = {
   keyless: false,
 };
 
+/**
+ * The live company-discovery source. Paid, key-gated, and the one source the
+ * discovery waterfall actually calls. It belongs in the registry so "is this
+ * source runnable?" has one answer instead of a raw env check at the call site.
+ */
+const googlePlaces: DiscoverySource = {
+  name: "google_places",
+  label: "Google Places (company discovery)",
+  kind: "preset",
+  filter: { provider: "google_places", tier: "essentials", region: "sa" },
+  creditsPerRun: 0,
+  paid: true,
+  keyEnv: "GOOGLE_PLACES_API_KEY",
+  keyless: false,
+};
+
 /** Full source registry: osmap plus the four search presets. */
 export const SOURCES: DiscoverySource[] = [
   osmap,
@@ -138,6 +154,7 @@ export const SOURCES: DiscoverySource[] = [
   hiring,
   accelerator,
   recentlyFunded,
+  googlePlaces,
 ];
 
 /** The four search presets. Each value is a filter object. */
@@ -146,6 +163,7 @@ export const PRESETS = {
   hiring,
   accelerator,
   "recently-funded": recentlyFunded,
+  google_places: googlePlaces,
 };
 
 /* ============================================================
@@ -205,12 +223,56 @@ export type SourceStatus =
 export function sourceStatus(name: string): SourceStatus {
   const source = SOURCES.find((s) => s.name === name);
   if (!source) {
+    // Unknown is not ready and not keyless: a typo must not look launchable.
     return { status: "unconfigured" as const, name, paid: false };
   }
   if (source.paid && !keyPresent(source.keyEnv)) {
     return { status: "unconfigured" as const, name, paid: true };
   }
   return { status: "ready" as const, name, keyless: source.keyless };
+}
+
+export interface RunPlanBlocked {
+  name: string;
+  reason: string;
+}
+
+export interface RunPlanCheck {
+  ok: boolean;
+  ready: string[];
+  blocked: RunPlanBlocked[];
+  unknown: string[];
+  quote: QuoteRun;
+}
+
+/**
+ * Pre-flight a planned run before anything is spent: every named source must
+ * exist and every paid source must have its key. A run with a blocked or
+ * unknown source is refused, not launched into a 429 wall.
+ */
+export function validateRunPlan(sources: string[]): RunPlanCheck {
+  const ready: string[] = [];
+  const blocked: RunPlanBlocked[] = [];
+  const unknown: string[] = [];
+  for (const name of sources) {
+    const source = SOURCES.find((s) => s.name === name);
+    if (!source) {
+      unknown.push(name);
+      continue;
+    }
+    if (source.paid && !keyPresent(source.keyEnv)) {
+      blocked.push({ name, reason: `missing ${source.keyEnv}` });
+      continue;
+    }
+    ready.push(name);
+  }
+  return {
+    ok: blocked.length === 0 && unknown.length === 0,
+    ready,
+    blocked,
+    unknown,
+    quote: quoteRun(sources),
+  };
 }
 
 function keyPresent(keyEnv?: string): boolean {

@@ -25,6 +25,16 @@ import { fetchWathqLead } from "./wathqService.js";
 import { generateLeadjinLeads } from "./geminiService.js";
 import { engineAvailability, runLegacyEngine, type LegacyEngine } from "./legacyEngines.js";
 import { harvestContactsForCompany, type HarvestedContact } from "./contactHarvest.js";
+import {
+  evaluateLeadProvenance,
+  lookupVerificationRecord,
+  recordVerifiedEmail,
+  type LeadProvenanceContext,
+  type LeadProvenanceInput,
+  type LeadProvenanceVerdict,
+  type ProvenanceField,
+} from "./verificationProviders.js";
+import { sourceStatus } from "./discoverySources.js";
 
 /** Stage codes (also the source_engine tag). */
 export const STAGE_CACHE = "cache";
@@ -86,12 +96,356 @@ export interface NormalizedLead {
     program?: string;
     reasoning?: string;
   };
+  /**
+   * Per-field evidence: every value here is a URL this run actually fetched.
+   * A field without an entry has no live-fetched source and cannot pass the
+   * provenance rule — the pipeline names it in `missing_provenance`.
+   */
+  field_sources?: Partial<Record<ProvenanceField, string | null>>;
+  /** Fields that failed the provenance rule on this run (empty when verified). */
+  missing_provenance?: ProvenanceField[];
+  /** Named reason per gap, e.g. "email:no_verification_record". */
+  provenance_reasons?: string[];
 }
 
 export interface LeadDiscoveryResult {
   engines_used: string[];
   errors: string[];
   leads: NormalizedLead[];
+  /** Rows the field evidence could not defend, with the reason each failed. */
+  blocked?: Array<NormalizedLead & { block_reasons: string[] }>;
+  /** Crawl queue state read at the start of the hunt (after stale-job reaping). */
+  crawl?: CrawlQueueHealth;
+}
+
+// ---------------------------------------------------------------------------
+// Stage budget: a stage that cannot finish in its budget must fail closed with
+// a named error. Nothing here is allowed to hang a harvest forever.
+// ---------------------------------------------------------------------------
+
+export class StageTimeoutError extends Error {
+  constructor(
+    public readonly stage: string,
+    public readonly timeoutMs: number,
+  ) {
+    super(`${stage}: timed out after ${timeoutMs}ms`);
+    this.name = "StageTimeoutError";
+  }
+}
+
+export async function withStageTimeout<T>(
+  stage: string,
+  timeoutMs: number,
+  fn: () => Promise<T>,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new StageTimeoutError(stage, timeoutMs)), timeoutMs);
+  });
+  try {
+    return await Promise.race([fn(), timeout]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/** Per-stage budgets. A stage that exceeds its budget fails closed, named. */
+const PLACES_STAGE_TIMEOUT_MS = Number(process.env.LEADJIN_PLACES_TIMEOUT_MS || 20_000);
+const WATHQ_STAGE_TIMEOUT_MS = Number(process.env.LEADJIN_WATHQ_TIMEOUT_MS || 15_000);
+const LEGACY_STAGE_TIMEOUT_MS = Number(process.env.LEADJIN_LEGACY_TIMEOUT_MS || 60_000);
+const CONTACT_STAGE_TIMEOUT_MS = Number(process.env.LEADJIN_CONTACT_TIMEOUT_MS || 180_000);
+const MODEL_STAGE_TIMEOUT_MS = Number(process.env.LEADJIN_MODEL_TIMEOUT_MS || 240_000);
+
+function stageError(stage: string, e: any): string {
+  if (e instanceof StageTimeoutError) return `timed out after ${e.timeoutMs}ms`;
+  return `${stage} failed: ${e?.message ?? String(e)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Live-fetch registry: the provenance gate only accepts a URL this run
+// actually fetched. A URL declared by a model or carried from cache is not
+// evidence, so it can never satisfy a field.
+// ---------------------------------------------------------------------------
+
+/**
+ * Canonical form used for "was this URL fetched?" matching: lowercased host and
+ * no trailing slash, so `https://qiddiya.com/` and `https://qiddiya.com` are the
+ * same fetched URL. The host keeps its `www.` — different pages, different fetch.
+ */
+export function canonicalUrl(raw: string): string {
+  const trimmed = String(raw).trim();
+  try {
+    const u = new URL(trimmed);
+    const path = u.pathname.replace(/\/+$/, "");
+    return `${u.protocol}//${u.hostname.toLowerCase()}${path}${u.search}`;
+  } catch {
+    return trimmed;
+  }
+}
+
+/** True when both URLs live on the same site, ignoring a leading `www.`. */
+export function sameSite(a: string, b: string): boolean {
+  const host = (raw: string) => {
+    try {
+      return new URL(raw).hostname.toLowerCase().replace(/^www\./, "");
+    } catch {
+      return "";
+    }
+  };
+  const ha = host(a);
+  const hb = host(b);
+  return Boolean(ha) && ha === hb;
+}
+
+export class LiveFetchRegistry {
+  private readonly urls = new Set<string>();
+  private readonly byOrigin = new Map<string, Set<string>>();
+
+  mark(url: string | null | undefined): void {
+    if (!url) return;
+    const trimmed = String(url).trim();
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      return;
+    }
+    const canonical = canonicalUrl(trimmed);
+    this.urls.add(canonical);
+    const list = this.byOrigin.get(parsed.origin) ?? new Set<string>();
+    list.add(canonical);
+    this.byOrigin.set(parsed.origin, list);
+  }
+
+  has(url: string): boolean {
+    return this.urls.has(canonicalUrl(String(url)));
+  }
+
+  hasOrigin(origin: string): boolean {
+    return (this.byOrigin.get(origin)?.size ?? 0) > 0;
+  }
+
+  /** True when `url` is a URL this run fetched on the same site as `siteUrl`. */
+  hasSite(url: string, siteUrl: string): boolean {
+    if (!this.has(url)) return false;
+    return sameSite(url, siteUrl);
+  }
+
+  get size(): number {
+    return this.urls.size;
+  }
+
+  async fetch(url: string, init?: RequestInit, opts: { timeoutMs?: number } = {}): Promise<Response> {
+    this.mark(url);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 10_000);
+    try {
+      return await fetch(url, { ...init, signal: init?.signal ?? controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Crawl queue health + stale-job reaping.
+//
+// The queue can be wedged with jobs stuck in 'running' since a previous process
+// died, and with a pile of 'pending'/'failed' rows carrying a provider 429.
+// A harvest that ignores that reports "no companies" as if the world were
+// empty. This surfaces it and reaps jobs no process can still finish.
+// ---------------------------------------------------------------------------
+
+export interface CrawlQueueHealth {
+  running: number;
+  pending: number;
+  failed: number;
+  done: number;
+  oldestRunningStartedAt: string | null;
+  oldestRunningAgeMs: number | null;
+  staleRunning: Array<{ id: number; city: string; industry: string; startedAt: string; ageMs: number }>;
+  quotaExhaustedFailed: number;
+  quotaBlockedPending: number;
+  lastStartedAt: string | null;
+}
+
+export interface CrawlReconcileResult {
+  reaped: number;
+  errors: string[];
+  health: CrawlQueueHealth;
+}
+
+const CRAWL_STALE_AFTER_MS = Number(process.env.LEADJIN_CRAWL_STALE_MS || 2 * 60 * 60 * 1000);
+
+function emptyHealth(): CrawlQueueHealth {
+  return {
+    running: 0, pending: 0, failed: 0, done: 0,
+    oldestRunningStartedAt: null, oldestRunningAgeMs: null, staleRunning: [],
+    quotaExhaustedFailed: 0, quotaBlockedPending: 0, lastStartedAt: null,
+  };
+}
+
+export function getCrawlQueueHealth(db: Database): CrawlQueueHealth {
+  const health = emptyHealth();
+  try {
+    const count = (status: string): number =>
+      Number(db.prepare("SELECT COUNT(*) AS c FROM crawl_jobs WHERE status = ?").get(status)?.c ?? 0);
+    health.running = count("running");
+    health.pending = count("pending");
+    health.failed = count("failed");
+    health.done = count("done");
+
+    const oldest = db
+      .prepare("SELECT started_at FROM crawl_jobs WHERE status = 'running' ORDER BY started_at ASC LIMIT 1")
+      .get() as { started_at: string } | undefined;
+    if (oldest?.started_at) {
+      const startedMs = Date.parse(oldest.started_at);
+      if (!Number.isNaN(startedMs)) {
+        health.oldestRunningStartedAt = oldest.started_at;
+        health.oldestRunningAgeMs = Math.max(0, Date.now() - startedMs);
+      }
+    }
+
+    const staleRows = db
+      .prepare(
+        `SELECT id, city, industry, started_at FROM crawl_jobs
+          WHERE status = 'running' AND started_at < ?
+          ORDER BY started_at ASC`,
+      )
+      .all(new Date(Date.now() - CRAWL_STALE_AFTER_MS).toISOString()) as Array<{ id: number; city: string; industry: string; started_at: string }>;
+    health.staleRunning = staleRows.map((r) => ({
+      id: r.id,
+      city: r.city,
+      industry: r.industry,
+      startedAt: r.started_at,
+      ageMs: Math.max(0, Date.now() - Date.parse(r.started_at)),
+    }));
+
+    health.quotaExhaustedFailed = Number(
+      db.prepare(
+        `SELECT COUNT(*) AS c FROM crawl_jobs
+          WHERE status = 'failed' AND (error LIKE '%RESOURCE_EXHAUSTED%' OR error LIKE '%429%')`,
+      ).get()?.c ?? 0,
+    );
+    health.quotaBlockedPending = Number(
+      db.prepare(
+        `SELECT COUNT(*) AS c FROM crawl_jobs
+          WHERE status = 'pending' AND (error LIKE '%RESOURCE_EXHAUSTED%' OR error LIKE '%429%')`,
+      ).get()?.c ?? 0,
+    );
+    const last = db.prepare("SELECT MAX(started_at) AS m FROM crawl_jobs").get() as { m: string | null } | undefined;
+    health.lastStartedAt = last?.m ?? null;
+  } catch (e: any) {
+    health.running = -1;
+    health.staleRunning = [];
+    health.oldestRunningStartedAt = null;
+    health.oldestRunningAgeMs = null;
+    health.quotaExhaustedFailed = -1;
+    health.quotaBlockedPending = -1;
+    health.lastStartedAt = null;
+    void e;
+  }
+  return health;
+}
+
+/**
+ * Reap 'running' jobs whose worker has been gone for longer than the budget.
+ * A job stuck in 'running' blocks the queue forever (nothing else claims it),
+ * so it is moved to 'failed' with the reason recorded. Idempotent.
+ */
+export function reconcileStaleCrawlJobs(
+  db: Database,
+  opts: { staleAfterMs?: number; now?: Date } = {},
+): CrawlReconcileResult {
+  const now = opts.now ?? new Date();
+  const staleAfterMs = opts.staleAfterMs ?? CRAWL_STALE_AFTER_MS;
+  const cutoff = new Date(now.getTime() - staleAfterMs).toISOString();
+  const errors: string[] = [];
+  try {
+    const rows = db
+      .prepare(
+        `SELECT id, city, industry, started_at FROM crawl_jobs
+          WHERE status = 'running' AND started_at < ?
+          ORDER BY started_at ASC`,
+      )
+      .all(cutoff) as Array<{ id: number; city: string; industry: string; started_at: string }>;
+    if (rows.length === 0) return { reaped: 0, errors, health: getCrawlQueueHealth(db) };
+
+    const update = db.prepare(
+      `UPDATE crawl_jobs
+          SET status = 'failed',
+              error = ?,
+              completed_at = ?
+        WHERE id = ?`,
+    );
+    const tx = db.transaction((batch: typeof rows) => {
+      for (const r of batch) {
+        update.run(
+          `stale_job: stayed 'running' since ${r.started_at} for > ${Math.round(staleAfterMs / 1000)}s with no worker; reaped by the discovery pipeline`,
+          now.toISOString(),
+          r.id,
+        );
+      }
+    });
+    tx(rows);
+    errors.push(
+      `crawl: reaped ${rows.length} stale 'running' job(s) older than ${Math.round(staleAfterMs / 60000)}min (ids ${rows.map((r) => r.id).join(",")})`,
+    );
+    return { reaped: rows.length, errors, health: getCrawlQueueHealth(db) };
+  } catch (e: any) {
+    errors.push(`crawl: stale-job reconcile failed: ${e?.message ?? String(e)}`);
+    return { reaped: 0, errors, health: getCrawlQueueHealth(db) };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Model leg guard.
+//
+// The discovery model leg used to be able to spend a remote quota. When the
+// configured provider has no key it must fail closed with a named error — it
+// must never silently fall through to a paid API. Local ollama is the
+// always-available default; remote providers are explicit and keyed.
+// ---------------------------------------------------------------------------
+
+const MODEL_LEG_KEY_ENV: Record<string, string> = {
+  gateway: "API_SERVER_KEY",
+  openrouter: "OPENROUTER_API_KEY",
+  together: "TOGETHER_API_KEY",
+  nvidia: "NVIDIA_API_KEY",
+  nous: "NOUS_API_KEY",
+};
+
+export interface ModelLegGuard {
+  ok: boolean;
+  provider: string;
+  error?: string;
+}
+
+export function checkModelLegConfig(): ModelLegGuard {
+  const provider = (process.env.LEADJIN_PROVIDER || "ollama").trim().toLowerCase();
+  if (provider === "ollama") return { ok: true, provider };
+
+  const localOnly = (process.env.LEADJIN_MODEL_LOCAL_ONLY ?? "1") !== "0";
+  if (localOnly) {
+    return {
+      ok: false,
+      provider,
+      error: `model: remote provider '${provider}' blocked by LEADJIN_MODEL_LOCAL_ONLY=1 (local ollama is the discovery leg)`,
+    };
+  }
+
+  const keyEnv = MODEL_LEG_KEY_ENV[provider];
+  if (!keyEnv) {
+    return { ok: false, provider, error: `model: unconfigured provider '${provider}' (no key mapping)` };
+  }
+  if (!process.env[keyEnv]) {
+    return {
+      ok: false,
+      provider,
+      error: `model: unconfigured — ${keyEnv} not set; refusing to call a remote/paid API without a key`,
+    };
+  }
+  return { ok: true, provider };
 }
 
 async function runLeadDiscoveryInner(
@@ -102,6 +456,13 @@ async function runLeadDiscoveryInner(
   const errors: string[] = [];
   const rows: NormalizedLead[] = [];
   const engines_used: string[] = [];
+
+  // Stale 'running' jobs block the queue forever (nothing claims them), and the
+  // historical failures carry old 429 quota walls. Reap before reading and name
+  // what was reaped, so a hunt never inherits a job that is already dead.
+  const reconcile = reconcileStaleCrawlJobs(db);
+  if (reconcile.reaped > 0) errors.push(...reconcile.errors);
+  const crawl = reconcile.health;
 
   const mapped = mapInput(input);
 
@@ -117,9 +478,12 @@ async function runLeadDiscoveryInner(
   }
 
   // --------------------------------------------------------------------------
-  // b. Places discovery (key-gated).
+  // b. Places discovery (key-gated, with a stage budget).
   // --------------------------------------------------------------------------
-  if (process.env.GOOGLE_PLACES_API_KEY) {
+  const placesSource = sourceStatus("google_places");
+  const registry = new LiveFetchRegistry();
+
+  if (placesSource.status === "ready") {
     try {
       const count = mapped.params.limit;
       const sector = mapped.params.sector || mapped.params.targetIndustry || "";
@@ -127,7 +491,11 @@ async function runLeadDiscoveryInner(
         mapped.params.geo ||
         (Array.isArray(input.geography) ? input.geography[0] : input.geography) ||
         "Riyadh";
-      const discovered = await discoverCompaniesViaPlaces(sector, geo, count);
+      const discovered = await withStageTimeout(
+        "places",
+        PLACES_STAGE_TIMEOUT_MS,
+        () => discoverCompaniesViaPlaces(sector, geo, count),
+      );
       if (discovered.companies.length > 0) {
         rows.push(...normalisePlacesRows(discovered.companies));
         engines_used.push(STAGE_PLACES);
@@ -135,10 +503,10 @@ async function runLeadDiscoveryInner(
         errors.push(`places: no companies discovered (${discovered.error ?? "unknown reason"})`);
       }
     } catch (e: any) {
-      errors.push(`places: discovery failed: ${e?.message ?? String(e)}`);
+      errors.push(`places: ${stageError("places", e)}`);
     }
   } else {
-    errors.push("places: skipped (GOOGLE_PLACES_API_KEY not set)");
+    errors.push(`places: skipped (unconfigured: ${placesSource.status === "unconfigured" ? "GOOGLE_PLACES_API_KEY not set" : "unknown source"})`);
   }
 
   // --------------------------------------------------------------------------
@@ -189,51 +557,60 @@ async function runLeadDiscoveryInner(
   }
 
   // --------------------------------------------------------------------------
-  // e. Model-driven discovery — the mandatory last stage. Always runs, even
-  //    when (a), (b), (c) and (d) are absent. The local Ollama writer
-  //    (gemma4:e4b) is the always-available path (LEADJIN_PROVIDER=ollama).
+  // e. Model-driven discovery — the mandatory last stage.
+  //
+  // It runs only when the model leg is configured for a provider it may call.
+  // With no key (or with the default local-only posture) it fails closed with
+  // a named error and never touches a remote/paid API.
   // --------------------------------------------------------------------------
-  try {
-    const rawLeads = await generateLeadjinLeads(mapped.modelInput);
-    if (!Array.isArray(rawLeads)) {
-      errors.push(`model: generateLeadjinLeads returned a non-array (${typeof rawLeads})`);
-    } else {
-      const normalised = normaliseModelRows(rawLeads, input);
-      rows.push(...normalised);
-      if (normalised.length === 0) {
-        errors.push(
-          `model: ${rawLeads.length} raw row(s) produced no usable lead (a lead needs at least a company name and a website)`,
-        );
+  const modelGuard = checkModelLegConfig();
+  let modelCandidates = 0;
+
+  if (!modelGuard.ok) {
+    errors.push(modelGuard.error ?? "model: unconfigured");
+  } else {
+    try {
+      const rawLeads = await withStageTimeout("model", MODEL_STAGE_TIMEOUT_MS, () =>
+        generateLeadjinLeads(mapped.modelInput),
+      );
+      if (!Array.isArray(rawLeads)) {
+        errors.push(`model: generateLeadjinLeads returned a non-array (${typeof rawLeads})`);
       } else {
-        engines_used.push(STAGE_MODEL);
+        const normalised = normaliseModelRows(rawLeads, input);
+        modelCandidates = normalised.length;
+        rows.push(...normalised);
+        if (normalised.length === 0) {
+          errors.push(
+            `model: ${rawLeads.length} raw row(s) produced no usable lead (a lead needs at least a company name and a website)`,
+          );
+        } else {
+          engines_used.push(STAGE_MODEL);
+        }
       }
+    } catch (e: any) {
+      errors.push(stageError("model", e));
     }
-  } catch (e: any) {
-    errors.push(`model: generated no leads (${e?.message ?? String(e)})`);
   }
 
   // --------------------------------------------------------------------------
-  // e. Assemble: dedupe, then verify the model leg with the only free
-  //    independent verifier available offline (live DNS/MX of each website).
+  // Assemble: dedupe, then run every row through the provenance rule. There is
+  // no per-leg "verified" flag any more — verified_real is set only by
+  // evaluateLeadProvenance(), and a model row can never pass it (a model
+  // declares URLs; it does not fetch them).
   // --------------------------------------------------------------------------
   const assembled = dedupeRows(rows);
-  await verifyModelRows(assembled);
-
-  // Keep verified model rows plus every cache/places/wathq row — an unverified
-  // model row is reported as an error, not shipped as a lead.
-  const leadRows = assembled.filter((l) =>
-    l.source_engine === STAGE_MODEL ? l.verified_real === 1 : true,
-  );
+  const leadRows: NormalizedLead[] = [...assembled];
 
   // --------------------------------------------------------------------------
   // f. Contact harvest — per-company people/emails/phones/WhatsApp/public
-  //    LinkedIn harvest, appended as extra lead rows. Must never fail the run.
+  //    LinkedIn harvest, appended as extra lead rows. Each fetch is recorded
+  //    in the live-fetch registry so the row's provenance is provable.
   // --------------------------------------------------------------------------
   const contactLimit = Math.max(Number(process.env.CONTACT_HARVEST_LIMIT || "3"), 0);
   const seenDomains = new Set<string>();
   const contactCompanies: Array<{ company: string; domain: string; industry: string; city: string }> = [];
   for (const row of leadRows) {
-    if (row.source_engine === STAGE_MODEL) continue; // model stage already ships its own people
+    if (row.source_engine === STAGE_MODEL) continue; // model stage ships its own people, unverified
     const domain = row.website
       ? row.website.replace(/^https?:\/\//, "").replace(/\/+$/, "").toLowerCase()
       : "";
@@ -248,6 +625,8 @@ async function runLeadDiscoveryInner(
     });
     if (contactCompanies.length >= contactLimit) break;
   }
+
+  const CONTACT_COMPANY_DEADLINE_MS = Number(process.env.LEADJIN_CONTACT_COMPANY_TIMEOUT_MS || 45_000);
 
   function normalizeName(name: string): string {
     return name.toLowerCase().replace(/[^a-z0-9]+/g, "");
@@ -269,12 +648,24 @@ async function runLeadDiscoveryInner(
     let contactIndex = 0;
     let result: { contacts: HarvestedContact[]; errors: string[] };
     try {
-      result = await harvestContactsForCompany({ company: ci.company, domain: ci.domain, city: ci.city });
+      result = await withStageTimeout(
+        "contact-harvest",
+        CONTACT_STAGE_TIMEOUT_MS,
+        () =>
+          harvestContactsForCompany(
+            { company: ci.company, domain: ci.domain, city: ci.city },
+            {
+              fetcher: (url, init) => registry.fetch(url, init, { timeoutMs: 10_000 }),
+              deadlineMs: CONTACT_COMPANY_DEADLINE_MS,
+            },
+          ),
+      );
     } catch (e: any) {
-      errors.push(`contact harvest: ${ci.company}: ${e?.message ?? String(e)}`);
+      errors.push(stageError(`contact-harvest:${ci.company}`, e));
       continue;
     }
     errors.push(...result.errors);
+
     for (const contact of result.contacts) {
       // Recompute the key per contact.
       const cEmail = (contact.email || "").toLowerCase().trim();
@@ -296,7 +687,19 @@ async function runLeadDiscoveryInner(
       }
       if (duplicate) continue;
 
-      leadRows.push({
+      const evidence = /^https?:\/\//i.test(contact.evidence_url) ? contact.evidence_url : null;
+      let websiteEvidence: string | null = null;
+      // The website source must be a URL this run actually fetched. A page on
+      // the company's own site counts (www or apex), even when the contact's
+      // evidence is a deeper page; the evidence URL is kept as-is otherwise.
+      if (evidence && registry.has(evidence)) {
+        if (sameSite(evidence, ci.domain)) websiteEvidence = evidence;
+        else if (registry.has(`https://${ci.domain}`)) websiteEvidence = `https://${ci.domain}`;
+      } else if (registry.has(`https://${ci.domain}`)) {
+        websiteEvidence = `https://${ci.domain}`;
+      }
+
+      const contactRow: NormalizedLead = {
         source_engine: STAGE_CONTACT_HARVEST,
         lead_id: `person-${ci.domain}-${contactIndex++}`,
         twitter: "",
@@ -311,12 +714,137 @@ async function runLeadDiscoveryInner(
         industry: ci.industry || input.targetIndustry || "",
         lead_score: 0,
         confidence: contact.email_verified ? "high" : (contact.name && (contact.email || contact.linkedin) ? "medium" : "low"),
-        verified_real: contact.email_verified ? 1 : 0,
-        provenance_url: contact.evidence_url,
+        // Never set here: verified_real is written by the provenance rule below.
+        verified_real: 0,
+        provenance_url: evidence,
         discovered_at: contact.discovered_at,
         raw: contact,
-      });
+        field_sources: {
+          company: evidence,
+          name: contact.name ? evidence : null,
+          email: contact.email ? evidence : null,
+          website: websiteEvidence,
+        },
+      };
+      leadRows.push(contactRow);
+
+      // A conclusive live SMTP probe earns a verification_records row — the
+      // only thing that can turn the email half of the rule on.
+      if (contact.email_verified && contact.email && evidence) {
+        const recorded = recordVerifiedEmail(db, {
+          lead_id: contactRow.lead_id,
+          email: contact.email,
+          source_url: evidence,
+          method: "SMTP_HANDSHAKE",
+          stage: "email_smtp",
+          evidence: { source: "smtp_verified", catch_all: false, domain: ci.domain },
+        });
+        if (!recorded) {
+          errors.push(`verification: could not record a verification row for ${contact.email}`);
+        }
+      }
     }
+  }
+
+  // ------------------------------------------------------------------------
+  // The provenance rule — one place, every row, no exceptions.
+  // ------------------------------------------------------------------------
+  const provenanceCtx: LeadProvenanceContext = {
+    fetched: (url) => registry.has(url),
+    verification: (email) => lookupVerificationRecord(db, email),
+  };
+
+  for (const row of leadRows) {
+    const verdict: LeadProvenanceVerdict = evaluateLeadProvenance(
+      {
+        company: row.company,
+        name: row.name,
+        email: row.email,
+        website: row.website,
+        field_sources: row.field_sources ?? {},
+      },
+      provenanceCtx,
+    );
+    row.verified_real = verdict.verified_real;
+    row.missing_provenance = verdict.missing_fields;
+    row.provenance_reasons = verdict.reasons;
+    if (verdict.primary_url) row.provenance_url = verdict.primary_url;
+    // A model row is never shipped: it has no fetched URLs by construction.
+    if (row.source_engine === STAGE_MODEL && verdict.verified_real !== 1) {
+      row.verified_real = 0;
+    }
+  }
+
+  // ------------------------------------------------------------------------
+  // Shipping: a row ships only when the field evidence defends it — all four
+  // URLs were fetched this run — it has an email, and the name is person-shaped.
+  // A department, a role, a page heading or a company name is not a person and
+  // never becomes the `name` of a lead. Everything blocked is counted and named.
+  // ------------------------------------------------------------------------
+  /**
+   * Person-shaped name gate. "Group Chief", "Press Office", "Information
+   * Technology" and company names are not people; a presence-only gate would
+   * pass them and the field would be garbage.
+   */
+  const NON_PERSON_WORDS = new Set([
+    "group", "chief", "manager", "director", "head", "lead", "development",
+    "placemaker", "information", "technology", "press", "office", "team", "at",
+    "the", "red", "saudi", "investment", "company", "holdings", "solutions",
+    "services", "partner", "partners", "consultant", "consultants", "vice",
+    "president", "chairman", "chairperson", "secretary", "finance", "marketing",
+    "human", "resources", "legal", "compliance", "business", "operations",
+    "projects", "procurement", "logistics", "supply", "quality", "safety",
+    "engineering", "sales", "customer", "support", "admin", "assistant", "ceo",
+    "cfo", "cto", "coo", "address", "research", "external", "internal",
+    "general", "associate", "associates",
+  ]);
+
+  function personLikeName(name: string): boolean {
+    const trimmed = (name || "").trim();
+    const words = trimmed.split(/\s+/).filter(Boolean);
+    if (words.length < 2 || words.length > 4) return false;
+    if (/^(at|the|and|or|of)\b/i.test(trimmed)) return false;
+    const cleaned = words.map((w) => w.toLowerCase().replace(/[^a-z0-9]/g, ""));
+    if (cleaned.some((w) => !w)) return false;
+    if (cleaned.some((w) => NON_PERSON_WORDS.has(w))) return false;
+    return true;
+  }
+
+  const blockedRows: Array<NormalizedLead & { block_reasons: string[] }> = [];
+  const shippedRows: NormalizedLead[] = [];
+
+  for (const row of leadRows) {
+    const blockReasons: string[] = [];
+    if (!(row.email || "").trim()) blockReasons.push("no_email");
+    if (!personLikeName(row.name)) blockReasons.push("name_not_a_person");
+    const missing = row.missing_provenance ?? [];
+    if (missing.length > 0) blockReasons.push(`missing_field_sources:${missing.join("+")}`);
+    if (blockReasons.length === 0) shippedRows.push(row);
+    else blockedRows.push({ ...row, block_reasons: blockReasons });
+  }
+
+  const modelKept = shippedRows.filter((l) => l.source_engine === STAGE_MODEL).length;
+  const modelDropped = modelCandidates - modelKept;
+  if (modelDropped > 0) {
+    errors.push(
+      `model: ${modelCandidates} candidate row(s) produced, ${modelDropped} not shipped ` +
+        `(a model declares URLs but fetches none; shipping needs a live-fetched source per field and an email)`,
+    );
+  }
+
+  if (blockedRows.length > 0) {
+    const counts = new Map<string, number>();
+    for (const row of blockedRows) {
+      for (const reason of row.block_reasons) {
+        const key = reason.startsWith("missing_field_sources:") ? "missing_field_sources" : reason;
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+    }
+    const summary = [...counts.entries()].map(([r, n]) => `${r}:${n}`).join(", ");
+    errors.push(
+      `provenance: ${blockedRows.length} of ${leadRows.length} row(s) not shipped — ${summary}` +
+        (shippedRows.length === 0 ? "; no lead in this hunt clears the four-field bar" : ""),
+    );
   }
 
   // Failure honesty: when the contact harvest produced candidates but none
@@ -326,20 +854,12 @@ async function runLeadDiscoveryInner(
     errors.push(`contact harvest: 0 people extracted across ${contactCompanies.length} company(ies)`);
   }
 
-  // Failure honesty: when the model produced candidates but none survived
-  // verification, say so with the count instead of returning a silent zero.
-  const modelCandidates = assembled.filter((l) => l.source_engine === STAGE_MODEL).length;
-  const modelKept = leadRows.filter((l) => l.source_engine === STAGE_MODEL).length;
-  if (modelCandidates > 0 && modelKept === 0) {
-    errors.push(
-      `model: produced ${modelCandidates} candidate row(s); 0 passed domain verification (DNS/MX on the website), so none were shipped`,
-    );
-  }
-
   return {
     engines_used: uniqueEngines(leadRows),
     errors,
-    leads: leadRows,
+    leads: shippedRows,
+    blocked: blockedRows,
+    crawl,
   };
 }
 
