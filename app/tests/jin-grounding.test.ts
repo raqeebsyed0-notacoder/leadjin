@@ -7,16 +7,16 @@
  * live database.
  *
  * Run (from app/):
- *   API_URL=http://localhost:3722 \
- *   TEST_DB_PATH=/tmp/jin-gd/test.db \
- *   NODE_OPTIONS=--require /tmp/jin-gd/fetch-patch.cjs \
- *   npx vitest run --config vitest.jin-grounding.tmp.config.ts
+ *   npx vitest run --config vitest.jin-grounding.config.ts
  *
- * The stub captures the exact prompt sent to the model, so "the model was
- * never called" and "the prompt contained the real company" are observable,
- * not inferred.
+ * The config starts a throwaway service on port 3722 with its own database
+ * and a stubbed Ollama, so the test never touches a real model or the live
+ * database. The stub captures the exact prompt sent to the model, so
+ * "the model was never called" and "the prompt contained the real company"
+ * are observable, not inferred.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
@@ -99,6 +99,10 @@ beforeAll(() => {
 
 afterAll(() => {
   setModel(200, '{}');
+  // Stop the throwaway service started by the global setup so the run exits.
+  try {
+    execFileSync('fuser', ['-k', '3722/tcp'], { stdio: 'ignore' });
+  } catch { /* nothing listening */ }
 });
 
 describe('Jin insight routes are grounded in lead rows', () => {
