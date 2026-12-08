@@ -1,3 +1,4 @@
+/// <reference path="./src/types/better-sqlite3.d.ts" />
 // Prevent server crash from unhandled Gemini SDK rejections
 process.on('unhandledRejection', (reason: any) => {
   console.error('[UnhandledRejection]', reason?.message || reason);
