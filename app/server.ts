@@ -675,6 +675,13 @@ function getLiveProviderInfo() {
   // getGenAI() falls back to local Ollama when a keyed provider has no key.
   const provider = (keyRequired && !keyFound) ? 'ollama' : configuredProvider;
   const model = HEALTH_PROVIDER_MODEL[provider] || HEALTH_PROVIDER_MODEL.ollama;
+  // The local model is opt-in since the 2026-12-09 ruling: the AI call path
+  // throws model_not_configured for Ollama in production unless
+  // LEADJIN_LOCAL_MODEL=on. Health must report that, not claim it is operational.
+  const localAllowed =
+    (process.env.LEADJIN_LOCAL_MODEL || '').trim().toLowerCase() === 'on' ||
+    process.env.NODE_ENV === 'test';
+  const localBlocked = provider === 'ollama' && !localAllowed;
   return {
     configuredProvider,                  // raw LEADJIN_PROVIDER value
     provider,                            // provider actually serving AI calls
@@ -682,7 +689,11 @@ function getLiveProviderInfo() {
     // "credential satisfied": Ollama needs no key, so it is never 'not configured'.
     keyPresent: provider === 'ollama' ? true : keyFound,
     keyRequired: provider !== 'ollama',
-    configured: true,                    // live provider is operational
+    configured: !localBlocked,           // a provider that cannot answer is not configured
+    ready: !localBlocked,
+    ...(localBlocked
+      ? { reason: 'local_model_disabled: connect your own model in Settings → AI connection' }
+      : {}),
     fallback: provider !== configuredProvider,
   };
 }
