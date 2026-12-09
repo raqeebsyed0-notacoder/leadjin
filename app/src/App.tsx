@@ -20,6 +20,9 @@ import { EmptyState } from './components/EmptyState';
 import './components/autopilot/jin-layout.css';
 // Task 2G: Lazy load LandingPage for performance
 const LandingPage = lazy(() => import('./landing/LandingPage').then(m => ({ default: m.LandingPage })));
+// L15.5: open-source licences page — lazy chunk keeps the generated notice data
+// (src/licensing/licenses.generated.ts) out of the main bundle.
+const LicencesPage = lazy(() => import('./landing/components/LicencesPage').then(m => ({ default: m.LicencesPage })));
 
 class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean, error: Error | null }> {
   state: { hasError: boolean, error: Error | null } = { hasError: false, error: null };
@@ -5710,6 +5713,17 @@ function AppWithLanding() {
   const [companySaving, setCompanySaving] = useState(false);
   const [companyError, setCompanyError] = useState('');
 
+  // L15.5: public open-source licences page at #/licences, linked from the site
+  // footer. A hash route (no router in this SPA) so it deep-links and works for
+  // signed-out and signed-in visitors alike.
+  const [licencesRoute, setLicencesRoute] = useState(() => window.location.hash === '#/licences');
+
+  useEffect(() => {
+    const onHashChange = () => setLicencesRoute(window.location.hash === '#/licences');
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
   useEffect(() => {
     // Check for auth token
     const token = localStorage.getItem('leadjin_token');
@@ -5788,6 +5802,19 @@ function AppWithLanding() {
       })
       .catch(() => setShowDashboard(true));
   };
+
+  // L15.5: the licences page renders before any auth gate — it is public.
+  if (licencesRoute) {
+    return (
+      <Suspense fallback={
+        <div className="min-h-screen flex items-center justify-center bg-app-bg text-app-text">
+          <div className="animate-pulse text-sm opacity-50">Loading...</div>
+        </div>
+      }>
+        <LicencesPage onBack={() => { window.location.hash = '#/'; }} />
+      </Suspense>
+    );
+  }
 
   // Show loading while checking auth
   if (!authChecked) {

@@ -86,6 +86,8 @@ export const Footer: React.FC<FooterProps> = ({ t }) => {
             ["Contact", "mailto:support@euphoriaexperiences.com"],
             ["Privacy", "mailto:support@euphoriaexperiences.com?subject=Privacy"],
             ["Terms", "mailto:support@euphoriaexperiences.com?subject=Terms"],
+            // Open-source licences page (#/licences route in App.tsx).
+            ["Licences", "#/licences"],
           ].map(([label, href]) => (
             <a
               key={label}
