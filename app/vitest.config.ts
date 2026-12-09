@@ -51,6 +51,7 @@ export default defineConfig({
       'tests/db-guard.test.ts',
       'tests/enrichment-credits-both.test.ts',
       'tests/jin-kpi-scope.test.ts',
+      'tests/jin-chat-provider.test.ts',
       'tests/model-connection-test.test.ts',
       'tests/ai-connection-settings.test.tsx',
       'tests/ai-settings-wiring.test.ts',
