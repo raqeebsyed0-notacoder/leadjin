@@ -135,4 +135,16 @@ describe('L2.1 error middleware', () => {
     expect(body.code).toBe('bad_request');
     expect(body.error).toBe('Bad Request');
   });
+
+  it('oversized JSON body on an /api route returns 413 with a truthful { error, code } shape', async () => {
+    const res = await realFetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pad: 'x'.repeat(300 * 1024) }),
+    });
+    expect(res.status).toBe(413);
+    const body = await assertJsonErrorShape(res);
+    expect(body.code).toBe('payload_too_large');
+    expect(body.error).toBe('Payload Too Large');
+  });
 });

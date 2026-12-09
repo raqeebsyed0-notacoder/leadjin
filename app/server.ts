@@ -9175,6 +9175,8 @@ const API_ERROR_CATALOG: Record<string, { status: number; error: string }> = {
   bad_request: { status: 400, error: "Bad Request" },
   unauthorized: { status: 401, error: "Unauthorized" },
   forbidden: { status: 403, error: "Forbidden" },
+  payload_too_large: { status: 413, error: "Payload Too Large" },
+  unsupported_media_type: { status: 415, error: "Unsupported Media Type" },
   provider_error: { status: 502, error: "Provider Error" },
   model_not_configured: { status: 503, error: "Model Not Configured" },
   internal_error: { status: 500, error: "Internal Server Error" },
@@ -9199,8 +9201,17 @@ function classifyApiError(err: unknown): { status: number; code: string; error: 
   if (err instanceof ProviderError) {
     return { ...apiErrorMeta(err.code), code: err.code };
   }
-  const candidate = err as { code?: unknown; name?: unknown; message?: unknown; status?: unknown; statusCode?: unknown } | null;
+  const candidate = err as { code?: unknown; name?: unknown; message?: unknown; status?: unknown; statusCode?: unknown; type?: unknown } | null;
   if (candidate && typeof candidate === "object") {
+    // body-parser tags its http-errors with a `type`; map the entity faults
+    // to truthful codes so e.g. a 413 is not answered as a generic bad_request.
+    const parserType = typeof candidate.type === "string" ? candidate.type : "";
+    if (parserType === "entity.too.large") {
+      return { ...apiErrorMeta("payload_too_large"), code: "payload_too_large" };
+    }
+    if (parserType === "charset.unsupported" || parserType === "encoding.unsupported") {
+      return { ...apiErrorMeta("unsupported_media_type"), code: "unsupported_media_type" };
+    }
     if (typeof candidate.code === "string" && API_ERROR_CATALOG[candidate.code]) {
       return { ...apiErrorMeta(candidate.code), code: candidate.code };
     }

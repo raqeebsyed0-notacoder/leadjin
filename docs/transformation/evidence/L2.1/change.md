@@ -121,3 +121,26 @@ JSON body on an `/api` route must return `400` with
 
 Verification after the fix: `npx tsc --noEmit -p tsconfig.server.json` exit 0;
 `vitest run` (temp single-file config) — Test Files 1 passed, Tests 3 passed.
+
+## Follow-up 2 (same lane): truthful codes for body-parser entity faults
+
+Variant probe through the public entry point (one-off, not committed):
+
+- `POST` to an unknown `/api/*` path → `404` JSON `{error, code}` (unchanged).
+- `DELETE /api/health` (method mismatch) → `404` JSON `{error, code}` (unchanged).
+- Oversized JSON body → `413` with status correct but the generic
+  `bad_request` code — mislabeled. Fixed at the source: body-parser tags
+  http-errors with `err.type`, so `classifyApiError` now maps
+  `entity.too.large` → `payload_too_large` (413) and
+  `charset.unsupported`/`encoding.unsupported` → `unsupported_media_type`
+  (415); both codes added to `API_ERROR_CATALOG`. Re-probe: `413
+  {"error":"Payload Too Large","code":"payload_too_large"}`.
+- `Content-Type: text/plain` on a JSON route → `400 {"error":"email and
+  password required"}` — a hand-rolled handler reply without `code`, outside
+  the middleware's reach. Left as-is deliberately: migrating the ~dozens of
+  hand-rolled `{error}` replies to the shared shape is the L2.2/L2.3
+  shape-migration work, not an L2.1 middleware concern.
+
+Fourth test added (`oversized JSON body → 413, truthful shape`). Verification:
+`npx tsc --noEmit -p tsconfig.server.json` exit 0; `vitest run` (temp
+single-file config) — Test Files 1 passed, Tests 4 passed.
