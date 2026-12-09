@@ -8107,7 +8107,11 @@ app.post('/api/pdpl/withdraw', (req, res) => {
     String(action ?? 'unspecified'),
     user.id,
   );
-  if (!withdrawal.ok && withdrawal.reason === 'not_found') {
+  // `!withdrawal.ok` does not narrow the WithdrawResult union under this
+  // tsconfig; the explicit literal check does (same reason the module decision
+  // guards below exist). No @ts-ignore, no exclusion: server.ts stays covered
+  // by the blocking typecheck gate (L0.6).
+  if (withdrawal.ok === false && withdrawal.reason === 'not_found') {
     return res.status(404).json({ error: 'lead_not_found' });
   }
   res.json(withdrawal);
