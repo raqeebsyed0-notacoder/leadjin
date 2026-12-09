@@ -55,7 +55,11 @@ Run state: W0 in progress. **No owner contact until the final report (19.1.2).**
 (one row per lane: status, PR, evidence path — filled as lanes land)
 
 ## Run log
-- 2026-12-09: Read plan v4 and `landingContent.ts` end to end. Reconnaissance of live tree. Created `transform/main` from `516b84a`. Verified push access. Located both DBs. Checkpoint A inputs requested.
+- 2026-12-09: Read plan v4 and `landingContent.ts` end to end. Reconnaissance of live tree. Created `transform/main` from `516b84a`. Verified push access. Located both DBs.
+- 2026-12-09: Owner re-issued the plan with a revised Section 19 (no owner contact until the final report; inputs found/worked-around; lane-diff reviews). Run state and DECISIONS.md updated to match.
+- 2026-12-09: **L0.1 done** — both DBs located, checksummed, restore-drilled, receipt written (`evidence/L0.1/custody-receipt.md`).
+- 2026-12-09: W0 baseline captured (`evidence/W0-baseline/baseline.md`): 218 routes, 9060 lines, 57 tests, landing sha 0399c68d.
+- 2026-12-09: Committed run scaffolding to `transform/main` (`63cfa7d`) and pushed; CI queued (run 48372935458). Prior CI runs on `fix/p0-tenancy` all failed — the baseline red that L0.2 fixes.
 
 ## Foreman second-model review (2026-12-09)
 Reviewer: nous / upstage/solar-mini-4-5 (different model from author). Verdict: PASS WITH NOTES. No BLOCKING findings.
