@@ -82,4 +82,14 @@ jobs:
           # the same file the service writes to.
           test -f "$TEST_DB_PATH"
           echo "Testing against $TEST_DB_PATH"
-          npx vitest run
+          # Hard cap so a suite that finishes but cannot exit fails this step with a
+          # named reason at 10 minutes, instead of the job being killed at its 15
+          # minute ceiling with no message (the failure mode on 2026-12-09).
+          set +e
+          timeout 600 npx vitest run
+          rc=$?
+          if [ "$rc" -eq 124 ]; then
+            echo "::error::vitest exceeded 600s and was killed: the suite did not exit (open handle or an unkilled throwaway server)."
+            exit 124
+          fi
+          exit "$rc"
