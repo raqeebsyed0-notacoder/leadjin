@@ -5,7 +5,6 @@
 
 import React, { useState, useEffect, Suspense, lazy, useRef, useCallback } from 'react';
 import AdminDashboard from './AdminDashboard';
-import { landingTranslations } from './landing/landingTranslations';
 import { JinWorkingPane } from './components/JinWorkingPane';
 import JinTelegramPanel from './components/JinTelegramPanel';
 import { CampaignBoard } from './components/CampaignBoard';
@@ -446,8 +445,6 @@ const LeadSkeleton = () => (
     </div>
   </div>
 );
-
-// landingTranslations is imported from './landing/landingTranslations'
 
 const translations = {
   en: {
@@ -5687,9 +5684,6 @@ const canvas = await html2canvas(element, {
   </div>
 );
 }
-
-// Export landingTranslations for use in LandingPage
-export { landingTranslations };
 
 export default function App() {
   if (window.location.pathname === '/admin') {
