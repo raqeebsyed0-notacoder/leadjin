@@ -2,6 +2,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as http from 'http';
 import Database from 'better-sqlite3';
 import { resolve } from 'path';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { copyFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 /**
  * LeadJin hardening lane — audit blocks B (session revocation, rate limiting
@@ -41,6 +45,7 @@ function rawRequest(opts: {
   body?: unknown;
   localAddress?: string;
   viaProxy?: boolean;
+  port?: number;
 }): Promise<Res> {
   return new Promise((resolve, reject) => {
     const payload = opts.body === undefined ? undefined : JSON.stringify(opts.body);
@@ -52,7 +57,7 @@ function rawRequest(opts: {
     const req = http.request(
       {
         host: opts.viaProxy ? PROXY_HOST : DIRECT_HOST,
-        port: opts.viaProxy ? PROXY_PORT : PORT,
+        port: opts.viaProxy ? PROXY_PORT : (opts.port ?? upstreamPort),
         path: opts.path,
         method: opts.method,
         headers,
@@ -111,6 +116,9 @@ async function login(
 // ── Test-only reverse proxy: forwards to the API and preserves the real client
 //    in X-Forwarded-For, the way a trusted edge would.
 let proxy: http.Server | undefined;
+// The rate-limit block runs against its own production-mode server (real 100
+// requests / 15 min ceiling); the proxy follows it while that block is active.
+let upstreamPort = PORT;
 
 beforeAll(
   () =>
@@ -130,7 +138,7 @@ beforeAll(
         const up = http.request(
           {
             host: DIRECT_HOST,
-            port: PORT,
+            port: upstreamPort,
             path: clientReq.url,
             method: clientReq.method,
             headers,
@@ -261,7 +269,52 @@ describe('1. Session revocation', () => {
 });
 
 // ── 2. Rate limiting behind a proxy ─────────────────────────────────────────
+// The production ceiling (100 requests / 15 minutes) only exists outside test
+// mode, so this block runs against its own production-mode server on a
+// throwaway port and its own database copy. The shared harness stays on the
+// test ceiling so a full-suite run does not spend the auth budget.
+const RATE_PORT = Number(process.env.RATE_PORT || 3790);
+let rateServer: ChildProcess | undefined;
+
 describe('2. Rate limiting behind a proxy', () => {
+  let rateDb = '';
+
+  beforeAll(async () => {
+    rateDb = join(tmpdir(), `lj-rate-${process.pid}-${Date.now()}.db`);
+    copyFileSync(DB_PATH, rateDb);
+    rateServer = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
+      cwd: resolve(__dirname, '..'),
+      env: {
+        ...process.env,
+        NODE_ENV: 'production',
+        PORT: String(RATE_PORT),
+        DATABASE_PATH: rateDb,
+        LEADJIN_TRUSTED_PROXIES: '127.0.0.2',
+        // Production mode refuses to boot without this; the throwaway server
+        // gets a test-only value so the real rate-limit ceiling can run.
+        LEADJIN_ADMIN_SECRET:
+          process.env.LEADJIN_ADMIN_SECRET || 'test-only-rate-limit-secret',
+      },
+      stdio: 'ignore',
+    });
+    upstreamPort = RATE_PORT;
+    for (let i = 0; i < 80; i += 1) {
+      try {
+        const r = await fetch(`http://127.0.0.1:${RATE_PORT}/api/health`);
+        if (r.status === 200) return;
+      } catch {
+        /* not up yet */
+      }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    throw new Error(`rate-limit server never became healthy on ${RATE_PORT}`);
+  }, 60000);
+
+  afterAll(() => {
+    upstreamPort = PORT;
+    rateServer?.kill('SIGKILL');
+  });
+
   it('behind a trusted proxy the limiter keys on the real client, not the proxy', async () => {
     const statuses: number[] = [];
     for (let i = 0; i < 101; i += 1) {
