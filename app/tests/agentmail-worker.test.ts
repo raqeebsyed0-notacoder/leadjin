@@ -60,7 +60,7 @@ async function copyFixtureDb(dest: string): Promise<void> {
   const src = new Database(FIXTURE_DB, { readonly: true });
   const dst = new Database(dest);
   try {
-    await src.backup(dest);
+    await src.backup(dest) as Promise<void>;
   } finally {
     dst.close();
     src.close();
