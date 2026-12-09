@@ -140,6 +140,13 @@ exit=0                                        # next CI step unaffected
 The CI mirror (same commands the step runs, with the runner path) was executed locally:
 exit code line, 2417-file list, server.ts-present assertion all pass.
 
+**Fresh-checkout (CI-equivalent) proof:** the gate was also run on a pristine clone of
+this commit — `git clone` → `npm ci --ignore-scripts` (584 packages from the lockfile
+only, no inherited node_modules) → the exact gate command → **exit 0**, 0 error lines,
+2417 files covered, `app/server.ts` present, `fix-phase2` absent. This rules out the
+lane's local node_modules as a source of hidden passes; the lockfile alone satisfies
+the import graph.
+
 ## Scope this repair
 
 Edited: `app/server.ts` (1 error site + comment), `app/_tmp/hunt-run.ts` (1 import line,
