@@ -38,9 +38,10 @@ import { verifyEmail, type EmailVerificationResult } from "./emailVerifier.js";
 import { mineSocialProfiles } from "./socialIntelligence.js";
 import { agentReachLeg, extractPerson, isPersonName, isRoleAddress } from "./agentReachLeg.js";
 import { checkPersonWriteAllowed, activeJurisdiction } from "./purposeGate.js";
+import { resolveTinyfishBin } from "./appPaths.js";
 
 const execFileAsync = promisify(execFile);
-const TINYFISH_BIN = "/home/euphoria/.local/bin/tinyfish";
+const TINYFISH_BIN = resolveTinyfishBin();
 
 // ---------------------------------------------------------------------------
 // Patterns (mirrors socialIntelligence.ts so the two legs agree on what counts)
