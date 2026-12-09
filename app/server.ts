@@ -602,6 +602,45 @@ app.use('/api/auth/register', authLimiter);
 app.use('/api/auth/forgot', authLimiter);
 app.use('/api/auth/reset', authLimiter);
 
+// --- Rate limiting for write endpoints (P01) ---
+// These are the authenticated write routes that accept or spend client data:
+// lead sync, CSV upload/enrichment, CRM push, verification and PDPL actions.
+// They share one counter per client IP so a flood of any one of them cannot
+// run unthrottled. It is a separate instance from authLimiter so that a
+// login/reset flood cannot exhaust the write budget, and a single write flood
+// cannot exhaust the auth budget.
+// Test builds allow a high ceiling: the suite sends many writes through one
+// process and must not depend on the production window.
+const writeLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: process.env.NODE_ENV === 'test' ? 10000 : 100,
+  // Write verbs only. Several of these prefixes also own GET siblings
+  // (/api/crm/status, /api/crm/history, /api/pdpl/check, /api/pdpl/send-sites)
+  // that must stay readable; skipping GET/HEAD keeps the limit on writes.
+  skip: (req) => req.method === 'GET' || req.method === 'HEAD',
+  message: { error: 'Too many requests. Please wait a few minutes and try again.' }
+});
+// The six paths from the task, plus the handlers this build actually registers
+// for them — the same per-route app.use shape as the auth block above. A listed
+// string is a prefix, so /api/crm covers /api/crm/push and /api/pdpl covers
+// /api/pdpl/basis and /withdraw. /api/leads/csv, /api/enrich and /api/verify
+// are the task's canonical names: this build has no handler at those exact
+// paths (it serves upload-csv, leads/enrich*, verify-lead), so they are mounted
+// in case an alias or proxy uses them. No listed path is a prefix of another,
+// so no request is counted twice.
+app.use('/api/leads/sync', writeLimiter);
+app.use('/api/leads/csv', writeLimiter);          // canonical name; no handler yet
+app.use('/api/leads/upload-csv', writeLimiter);   // covers /confirm
+app.use('/api/enrich', writeLimiter);             // canonical name; no handler yet
+app.use('/api/leads/enrich', writeLimiter);
+app.use('/api/leads/enrich-bulk', writeLimiter);
+app.use('/api/leads/enrich-v2', writeLimiter);    // covers /bulk
+app.use('/api/enrich-waterfall', writeLimiter);
+app.use('/api/crm', writeLimiter);                // covers /api/crm/push
+app.use('/api/verify', writeLimiter);             // canonical name; no handler yet
+app.use('/api/verify-lead', writeLimiter);
+app.use('/api/pdpl', writeLimiter);               // covers /basis and /withdraw
+
 app.get("/api/health", (req, res) => {
   const liveProvider = getLiveProviderInfo();
   res.json({

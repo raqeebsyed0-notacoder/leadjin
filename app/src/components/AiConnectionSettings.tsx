@@ -24,6 +24,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, KeyRound, Loader2, Save, Search, Server } from 'lucide-react';
 import { i18n } from '../services/i18n';
+import { ProviderHealthPanel } from './ProviderHealth';
 
 export type ModelMode = 'byok' | 'local';
 
@@ -283,7 +284,8 @@ export default function AiConnectionSettings({ authToken }: AiConnectionSettings
       const data: unknown = await res.json().catch(() => null);
       const ids = extractModelIds(data);
       if (ids.length === 0) {
-        setDetectError(i18n.t('aiNoModels'));
+        setDetectedModels([]);
+        setDetectError(null);
         return;
       }
       setDetectedModels(ids);
@@ -478,6 +480,15 @@ export default function AiConnectionSettings({ authToken }: AiConnectionSettings
         />
       </div>
 
+      {detectedModels !== null && detectedModels.length === 0 && (
+        <div className="flex items-start gap-3 rounded-2xl border border-app-border glass px-4 py-3">
+          <Search size={16} className="mt-0.5 shrink-0 opacity-40" aria-hidden="true" />
+          <div className="space-y-1">
+            <p className={labelClass}>{i18n.t('aiDetectedModels')}</p>
+            <p className="text-sm">{i18n.t('aiNoModels')}</p>
+          </div>
+        </div>
+      )}
       {detectedModels && detectedModels.length > 0 && (
         <div className="space-y-3">
           <p className={labelClass}>{i18n.t('aiDetectedModels')}</p>
@@ -529,6 +540,8 @@ export default function AiConnectionSettings({ authToken }: AiConnectionSettings
         </div>
         <p className="type-caption opacity-40 leading-relaxed max-w-2xl">{i18n.t('aiSectionSubtitle')}</p>
       </div>
+
+      <ProviderHealthPanel />
 
       <div role="tablist" aria-label={i18n.t('aiTabsLabel')} className="grid grid-cols-1 sm:grid-cols-2 gap-1 p-1 glass rounded-2xl">
         <button

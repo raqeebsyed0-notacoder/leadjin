@@ -1,8 +1,8 @@
 /** Autopilot home view (lane F9).
 
- * Presentational only. Props carry the goal, today's report, the decision
- * inbox and Jin status; the component never fetches, writes to the DB or
- * touches window/storage.
+ * Presentational for the goal, report and decision data; the one runtime read
+ * is the public GET /api/health/provider call used for model readiness. Props
+ * carry the rest; the component never writes to the DB or touches window/storage.
  *
  * RTL: logical properties only (ms-, me-, start-, end-). The component
  * never sets dir and never uses left/right CSS, so it follows the
@@ -23,6 +23,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { i18n } from '../../services/i18n';
+import { ProviderHealthPanel, useProviderHealth } from '../ProviderHealth';
 
 // ---------------------------------------------------------------------------
 // Props - exact names the wiring lane passes in
@@ -81,6 +82,7 @@ export const AutopilotHome: React.FC<AutopilotHomeProps> = ({
   const t = i18n.t;
 
   const engineRows = todayReport ? todayReport.engines_used : [];
+  const { state: healthState } = useProviderHealth();
 
   return (
     <section className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
@@ -172,6 +174,11 @@ export const AutopilotHome: React.FC<AutopilotHomeProps> = ({
                 ))}
               </ul>
             )}
+            {engineRows.length === 0 && (
+              <p className="mt-3 text-xs opacity-50">
+                {i18n.locale === 'ar' ? 'لم يعمل أي محرك اليوم بعد.' : 'No engines ran today yet.'}
+              </p>
+            )}
           </section>
         ) : (
           <div className="glass rounded-3xl p-8 text-center">
@@ -233,31 +240,44 @@ export const AutopilotHome: React.FC<AutopilotHomeProps> = ({
             <p className="text-xs opacity-40">{t('autopilot.jinDetail')}</p>
           </div>
         </div>
-        <div className="mt-3 flex items-center gap-3">
-          <div
-            className={`flex h-10 w-10 items-center justify-center rounded-full ${
-              jinStatus.connected
-                ? 'u-bg-success-soft u-text-success'
-                : 'u-bg-warning-soft u-text-warning'
-            }`}
-          >
-            <Bot size={18} />
+        {healthState === 'ready' ? (
+          <div className="mt-3 flex items-center gap-3">
+            <div
+              className={`flex h-10 w-10 items-center justify-center rounded-full ${
+                jinStatus.connected
+                  ? 'u-bg-success-soft u-text-success'
+                  : 'u-bg-warning-soft u-text-warning'
+              }`}
+            >
+              <Bot size={18} />
+            </div>
+            <div className="flex flex-col">
+              <p className="font-medium">
+                {jinStatus.connected
+                  ? t('autopilot.connected')
+                  : (jinStatus.provider || jinStatus.model
+                      ? t('autopilot.disconnected')
+                      : 'Jin — status unavailable')}
+              </p>
+              <p
+                className="text-xs opacity-50"
+                title={
+                  jinStatus.provider || jinStatus.model
+                    ? undefined
+                    : 'The runtime did not report a provider or model for this session.'
+                }
+              >
+                {jinStatus.provider && jinStatus.model
+                  ? `${t('autopilot.jinProvider')}: ${jinStatus.provider} / ${t('autopilot.jinModel')}: ${jinStatus.model}`
+                  : '—'}
+              </p>
+            </div>
           </div>
-          <div className="flex flex-col">
-            <p className="font-medium">
-              {jinStatus.connected
-                ? t('autopilot.connected')
-                : (jinStatus.provider || jinStatus.model
-                    ? t('autopilot.disconnected')
-                    : 'Jin — status unavailable')}
-            </p>
-            <p className="text-xs opacity-50" title={jinStatus.provider || jinStatus.model ? undefined : 'The runtime did not report a provider or model for this session.'}>
-              {jinStatus.provider && jinStatus.model
-                ? `${t('autopilot.jinProvider')}: ${jinStatus.provider} / ${t('autopilot.jinModel')}: ${jinStatus.model}`
-                : '—'}
-            </p>
+        ) : (
+          <div className="mt-3">
+            <ProviderHealthPanel />
           </div>
-        </div>
+        )}
       </section>
     </section>
   );
