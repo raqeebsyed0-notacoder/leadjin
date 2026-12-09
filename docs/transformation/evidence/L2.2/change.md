@@ -171,3 +171,24 @@ One-off probes (not committed, temp files deleted after the run):
 
 The full suite is not run locally per lane rules (it targets the live
 runtime); CI runs it.
+
+## Red-green proof (the test asserts the fix, not a trivial pass)
+
+The committed test was run against the PRE-FIX sources
+(`git checkout 64dc151~1 -- app/src/services/genaiClient.ts
+app/src/services/jinCompleteRoutes.ts`, hermetic vitest config) and then
+against the fix (restored to HEAD):
+
+- **Red (pre-fix): 3 of 4 failed** with the reported defect reproduced verbatim:
+  - path A: `expected '[STUBBED — no local model configured]…' to be 'Hello
+    from the mock nous provider'` — the saved BYOK key was ignored and the
+    hard-coded stub was returned;
+  - path B: `expected 200 to be 409` — the stub reply where the coded error
+    belongs;
+  - path C: `expected 200 to be 502` — no coded error path existed.
+- **Green (fix): 4 of 4 passed.**
+- Sources restored to HEAD afterwards; `git status` clean;
+  `npx tsc --noEmit -p tsconfig.server.json` exit 0 re-confirmed on HEAD.
+
+The full suite is not run locally per lane rules (it targets the live
+runtime); CI runs it.
