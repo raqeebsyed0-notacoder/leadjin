@@ -26,12 +26,13 @@ Run state: W0 in progress. **No owner contact until the final report (19.1.2).**
 | Outside parties (counsel, security reviewer, 2nd installer, Nous email) | Prepare handover files under `docs/transformation/handover/`; mark lanes external | L14.4, L14.5, L14.7, L12.4, L5.3 |
 
 ## Lanes — status
-| Lane | Wave | Status | PR | Evidence |
+| Lane | Wave | Branch | Status | Evidence |
 |---|---|---|---|---|
-| L0.1 custody receipt + restore drill | W0 | done (owner countersign pending) | — (ops only, no branch) | `docs/transformation/evidence/L0.1/custody-receipt.md` |
-| L0.2 server lifecycle | W0 | in progress | — | — |
-| L1.8 LinkedIn cookie removal | W0 | in progress | — | — |
-| L15.5 licences page | W0 | todo | — | — |
+| L0.1 custody receipt + restore drill | W0 | — (ops) | done (owner countersign pending) | `docs/transformation/evidence/L0.1/custody-receipt.md` |
+| L0.2 server lifecycle (LJ-010/011) | W0 | `transform/L0.2` | in progress (subagent) | `docs/transformation/evidence/L0.2/` |
+| L15.5 licences page | W0 | `transform/L15.5` | in progress (subagent) | `docs/transformation/evidence/L15.5/` |
+| L-landing landing content swap | W0 | `transform/L-landing` | in progress (subagent) | `docs/transformation/evidence/L-landing/` |
+| L1.8 LinkedIn cookie removal | W0 | `transform/L1.8` | queued — shares `server.ts` with L0.2, runs after it merges | — |
 
 ## Waves (plan 19.2)
 | Wave | Lanes | Status |
