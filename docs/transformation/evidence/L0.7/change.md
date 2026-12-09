@@ -36,7 +36,7 @@
 
 ## Authorisation test
 
-**File:** `tests/leadjin-route-authorisation.test.ts`
+**File:** `app/tests/leadjin-route-authorisation.test.ts`
 
 Three verification groups:
 
@@ -65,5 +65,14 @@ These tests are designed to run via the throwaway test harness (`npm run test:is
 
 **Files modified:**
 - `/home/euphoria/euphoria-v2/work/leadjin/lane-L0.7/docs/transformation/inventory-L0.7.md` (new)
-- `/home/euphoria/euphoria-v2/work/leadjin/lane-L0.7/tests/leadjin-route-authorisation.test.ts` (new)
+- `/home/euphoria/euphoria-v2/work/leadjin/lane-L0.7/app/tests/leadjin-route-authorisation.test.ts` (new)
 - `/home/euphoria/euphoria-v2/work/leadjin/lane-L0.7/docs/transformation/evidence/L0.7/change.md` (new)
+
+## Repair 2026-12-10
+
+- **Old path:** `tests/leadjin-route-authorisation.test.ts` (repo root `tests/`, not picked up by vitest)
+- **New path:** `app/tests/leadjin-route-authorisation.test.ts` (matched by vitest include glob `'tests/leadjin-route-authorisation.test.ts'`)
+- **Imports:** `./admin-secret` resolves correctly from new location (both in `app/tests/`)
+- **DB path:** `resolve(__dirname, '../data/test-gate1.db')` → `app/data/test-gate1.db` (correct)
+- **Typecheck:** `npx tsc --noEmit -p tsconfig.server.json` exit code **0**
+- **Vitest include pattern:** `'tests/leadjin-route-authorisation.test.ts'` (exact match in both default and isolated configs)

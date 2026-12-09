@@ -70,6 +70,7 @@ export default defineConfig({
       'tests/security-hardening.test.ts',
       'tests/agentmail-worker.test.ts',
       'tests/agentmail-reply-to.test.ts',
+      'tests/leadjin-route-authorisation.test.ts',
     ],
   },
 });
@@ -139,6 +140,7 @@ export const isolatedTestConfig = defineConfig({
       'tests/tenant-isolation-b.test.ts',
       'tests/lead-provenance.test.ts',
       'tests/agentmail-reply-to.test.ts',
+      'tests/leadjin-route-authorisation.test.ts',
     ],
   },
 });
