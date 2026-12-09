@@ -8,7 +8,7 @@ import express from "express";
 import { createServer as createViteServer } from "vite";
 import path from "path";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync } from "fs";
-import { fileURLToPath } from "url";
+import { fileURLToPath, pathToFileURL } from "url";
 import dotenv from "dotenv";
 import nodemailer from "nodemailer";
 import type { Transporter } from "nodemailer";
@@ -1624,7 +1624,8 @@ const resetMonthlyIfNeeded = (userId: number) => {
 
 
 // --- Session Cleanup Job ---
-setInterval(() => {
+// LJ-011: the timer starts in startServer(); only the job body lives here.
+function runSessionCleanup() {
   try {
     const result = db.prepare("DELETE FROM sessions WHERE expires_at < datetime('now')").run();
     if (result.changes > 0) {
@@ -1633,7 +1634,7 @@ setInterval(() => {
   } catch (e: any) {
     console.error('[SessionCleanup] Error:', (e as Error).message);
   }
-}, 60 * 60 * 1000); // Run every hour
+}
 
 // --- API Key Encryption ---
 import { createCipheriv, createDecipheriv, scryptSync } from 'crypto';
@@ -1973,15 +1974,15 @@ const sessionCache = new Map<string, { user: any; expires: number; userId: numbe
 const sessionCacheByUser = new Map<number, Set<string>>();
 const SESSION_CACHE_TTL = 60_000; // 1 minute
 
-// Prune expired cache entries every 5 minutes
-setInterval(() => {
+// Prune expired cache entries every 5 minutes (timer starts in startServer; LJ-011)
+function pruneSessionCache() {
   const now = Date.now();
   for (const [token, entry] of sessionCache.entries()) {
     if (entry.expires < now) {
       sessionCache.delete(token);
     }
   }
-}, 5 * 60 * 1000);
+}
 
 // Enhanced getUserFromToken with caching
 const getUserFromTokenCached = (req: express.Request): any | null => {
@@ -3570,13 +3571,13 @@ app.get("/api/precrawl/harvest", (req, res) => {
 // Temp storage: uploadId → { rows, expiresAt }
 const csvUploadStore = new Map<string, { rows: Record<string, string>[]; headers: string[]; expiresAt: number }>();
 
-// Auto-expire old entries every 5 minutes
-setInterval(() => {
+// Auto-expire old entries every 5 minutes (timer starts in startServer; LJ-011)
+function pruneCsvUploadStore() {
   const now = Date.now();
   for (const [id, entry] of csvUploadStore.entries()) {
     if (entry.expiresAt < now) csvUploadStore.delete(id);
   }
-}, 5 * 60 * 1000);
+}
 
 /** Minimal multipart/form-data parser — extracts the first file field as a Buffer */
 function parseMultipartFile(body: Buffer, contentType: string): { filename: string; buffer: Buffer } | null {
@@ -4743,43 +4744,8 @@ async function processEmailQueue() {
   }
 }
 
-// Run queue processor every 60 seconds (was 10s - reduced frequency)
-// Test/ops knob: default keeps the 60s production cadence.
-const emailWorkerIntervalMs = Number(process.env.EMAIL_WORKER_INTERVAL_MS);
-setInterval(processEmailQueue, Number.isFinite(emailWorkerIntervalMs) && emailWorkerIntervalMs > 0 ? emailWorkerIntervalMs : 60000);
-
-// Initial call on server startup
-processEmailQueue();
-console.log('[EmailWorker] Email queue processor started');
-
-// Inbox reply poller (F5 reply read, F6 company-wide stop). Starts only when a
-// mailbox credential exists; otherwise it reports imap_unconfigured once and
-// stays quiet. It never blocks the email worker.
-try {
-  ensurePollerTables(db);
-  const replyPoller = createInboxPoller({
-    db,
-    account: { address: process.env.MAIL_REPLY_TO || process.env.SMTP_FROM || process.env.SMTP_USER || 'outreach@leadjin.ai' },
-    imapFactory: imapReplySourceFactory,
-  });
-  const initialPoll = replyPoller.pollOnce();
-  initialPoll
-    .then((result) => console.log('[InboxPoller] first poll', JSON.stringify(result)))
-    .catch((error: any) => console.error('[InboxPoller] first poll failed:', error?.message));
-  setInterval(() => {
-    replyPoller
-      .pollOnce()
-      .then((result) => {
-        if (result.recorded > 0 || result.sequencesStopped > 0) {
-          console.log('[InboxPoller] poll', JSON.stringify(result));
-        }
-      })
-      .catch((error: any) => console.error('[InboxPoller] poll failed:', error?.message));
-  }, 5 * 60 * 1000);
-  console.log('[InboxPoller] reply poller scheduled every 5 minutes');
-} catch (error: any) {
-  console.error('[InboxPoller] not started:', error?.message);
-}
+// LJ-011: the email queue processor and the inbox reply poller used to start
+// here at module import; both now start inside startServer() on tracked timers.
 
 // --- API Routes ---
 
@@ -7408,7 +7374,8 @@ app.post("/api/classify-reply", async (req, res) => {
 });
 
 // --- Intent Signals Background Monitor (every 6 hours) ---
-setInterval(async () => {
+// LJ-011: the timer starts in startServer(); only the scan body lives here.
+async function runIntentSignalsScan() {
   console.log('[SignalsMonitor] Running scheduled intent signals scan...');
   try {
     const TARGET_NICHES = ['Oil & Gas', 'Real Estate & Property Development', 'Fintech & Banking', 'Fashion & Retail'];
@@ -7463,7 +7430,7 @@ setInterval(async () => {
   } catch (e: any) {
     console.error('[SignalsMonitor] Fatal error:', (e as Error).message);
   }
-}, 6 * 60 * 60 * 1000); // 6 hours
+}
 
 // --- WhatsApp Sequence Processor ---
 // Replaces template variables in a string: {{name}}, {{company}}, {{title}}
@@ -7658,10 +7625,7 @@ async function processWaSequences() {
   }
 }
 
-// Run WA sequence processor every 60 seconds
-setInterval(processWaSequences, 60 * 1000);
-// Initial run at startup
-processWaSequences();
+// LJ-011: the WA sequence processor timer starts in startServer().
 
 // ---------------------------------------------------------------------------
 // Email Sequence / Cadence Engine
@@ -8106,10 +8070,7 @@ async function processEmailSequences() {
   }
 }
 
-// Run email sequence processor every 60 seconds (alongside email queue processor)
-setInterval(processEmailSequences, 60000);
-processEmailSequences();
-console.log('[SequenceWorker] Email sequence processor started');
+// LJ-011: the email sequence processor timer starts in startServer().
 
 // --- Vite Integration ---
 // --- Background Workers ---
@@ -8513,6 +8474,31 @@ app.post('/api/company/interview/card', (req, res) => {
 });
 
 
+// LJ-011: registry of every long-lived background timer this module starts.
+// startServer() is the single boot point for all of them and stopServer()
+// clears them, so importing this file starts nothing and can be torn down.
+const backgroundTimers: ReturnType<typeof setInterval>[] = [];
+let perpetualCrawlDelay: ReturnType<typeof setTimeout> | null = null;
+let verificationTimer: ReturnType<typeof setTimeout> | null = null;
+
+function startBackgroundTimer(fn: () => void, ms: number): ReturnType<typeof setInterval> {
+  const timer = setInterval(fn, ms);
+  timer.unref();
+  backgroundTimers.push(timer);
+  return timer;
+}
+
+// Stop every background timer started by startServer(). Safe to call more than
+// once; the registry empties as it clears.
+function stopServer(): void {
+  while (backgroundTimers.length > 0) {
+    const timer = backgroundTimers.pop();
+    if (timer) clearInterval(timer);
+  }
+  if (perpetualCrawlDelay) { clearTimeout(perpetualCrawlDelay); perpetualCrawlDelay = null; }
+  if (verificationTimer) { clearTimeout(verificationTimer); verificationTimer = null; }
+}
+
 async function startServer() {
   const isDev = process.env.NODE_ENV !== 'production';
   console.log(`Starting server in ${isDev ? 'development' : 'production'} mode.`);
@@ -8589,10 +8575,71 @@ async function startServer() {
   } catch (err: any) {
     console.error('[Harvest] Boot reap failed:', err?.message);
   }
-  const harvestReaper = setInterval(() => {
+  startBackgroundTimer(() => {
     try { reapStaleHarvestJobs(db); } catch (err: any) { console.error('[Harvest] Reaper failed:', err?.message); }
   }, 10 * 60 * 1000);
-  harvestReaper.unref();
+
+  // ── Background workers (LJ-011) ────────────────────────────────────────────
+  // Every worker/housekeeping timer starts here instead of at module import:
+  // importing this file starts nothing, and stopServer() clears everything.
+  startBackgroundTimer(runSessionCleanup, 60 * 60 * 1000); // session cleanup, hourly
+
+  startBackgroundTimer(pruneSessionCache, 5 * 60 * 1000); // in-memory session cache prune
+
+  startBackgroundTimer(pruneCsvUploadStore, 5 * 60 * 1000); // CSV upload store expiry
+
+  // Email queue processor (cadence knob: EMAIL_WORKER_INTERVAL_MS)
+  {
+    const emailWorkerIntervalMs = Number(process.env.EMAIL_WORKER_INTERVAL_MS);
+    startBackgroundTimer(
+      processEmailQueue,
+      Number.isFinite(emailWorkerIntervalMs) && emailWorkerIntervalMs > 0 ? emailWorkerIntervalMs : 60000,
+    );
+    // Initial call on server startup
+    processEmailQueue();
+    console.log('[EmailWorker] Email queue processor started');
+  }
+
+  // Inbox reply poller (F5 reply read, F6 company-wide stop). Starts only when a
+  // mailbox credential exists; otherwise it reports imap_unconfigured once and
+  // stays quiet. It never blocks the email worker.
+  try {
+    ensurePollerTables(db);
+    const replyPoller = createInboxPoller({
+      db,
+      account: { address: process.env.MAIL_REPLY_TO || process.env.SMTP_FROM || process.env.SMTP_USER || 'outreach@leadjin.ai' },
+      imapFactory: imapReplySourceFactory,
+    });
+    const initialPoll = replyPoller.pollOnce();
+    initialPoll
+      .then((result) => console.log('[InboxPoller] first poll', JSON.stringify(result)))
+      .catch((error: any) => console.error('[InboxPoller] first poll failed:', error?.message));
+    startBackgroundTimer(() => {
+      replyPoller
+        .pollOnce()
+        .then((result) => {
+          if (result.recorded > 0 || result.sequencesStopped > 0) {
+            console.log('[InboxPoller] poll', JSON.stringify(result));
+          }
+        })
+        .catch((error: any) => console.error('[InboxPoller] poll failed:', error?.message));
+    }, 5 * 60 * 1000);
+    console.log('[InboxPoller] reply poller scheduled every 5 minutes');
+  } catch (error: any) {
+    console.error('[InboxPoller] not started:', error?.message);
+  }
+
+  // Intent signals background monitor, 6h cadence
+  startBackgroundTimer(runIntentSignalsScan, 6 * 60 * 60 * 1000);
+
+  // WhatsApp sequence processor: every 60s, with an initial run at startup
+  startBackgroundTimer(processWaSequences, 60 * 1000);
+  processWaSequences();
+
+  // Email sequence processor: every 60s, with an initial run at startup
+  startBackgroundTimer(processEmailSequences, 60000);
+  processEmailSequences();
+  console.log('[SequenceWorker] Email sequence processor started');
 
   const server = app.listen(PORT, "0.0.0.0", () => {
     console.log(`LEADJIN Engine running at http://localhost:${PORT}`);
@@ -8661,11 +8708,12 @@ async function startServer() {
       const totalCities = CRAWL_PHASES.reduce((s, p) => s + p.cities.length, 0);
       console.log(`[PreCrawler] PERPETUAL CRAWL starting in 10s — ${CRAWL_PHASES.length} phases, ${totalCities} cities, ${INDUSTRIES.length} industries`);
 
-      setTimeout(() => {
+      perpetualCrawlDelay = setTimeout(() => {
         startPerpetualCrawl(db, '', 3000).catch(err => {
           console.error('[PreCrawler] Perpetual crawl crashed:', err.message ?? '');
         });
       }, 10000);
+      perpetualCrawlDelay.unref();
 
       // ── JIN AI EMPLOYEE INITIALIZATION ──
       console.log('[Jin] AI Employee initialized and ready');
@@ -8675,7 +8723,7 @@ async function startServer() {
     const verificationIntervalMs = parseInt(process.env.VERIFICATION_INTERVAL_MS || '', 10) || (6 * 60 * 60 * 1000); // Default: 6 hours
 
     const scheduleVerification = () => {
-      setTimeout(async () => {
+      verificationTimer = setTimeout(async () => {
         try {
           console.log('[Verify] === VERIFICATION CYCLE STARTED ===');
           await runDailyVerification(db, 50); // 50 per cycle keeps it fast
@@ -8685,6 +8733,7 @@ async function startServer() {
         }
         scheduleVerification();
       }, verificationIntervalMs);
+      verificationTimer.unref();
     };
 
     // Run first verification after one interval (not immediately)
@@ -9051,10 +9100,27 @@ app.post('/api/jin/telegram/send', async (req, res) => {
   res.status(result.ok ? 200 : 400).json(result);
 });
 
-// Export the app for the integration test harness (which listens on its own
-// port). Production is started as `tsx server.ts`, so it always boots.
-export { app };
+// Export the app for the integration test harness, which listens on its own
+// port or (since LJ-010) calls the exported startServer() in-process. Production
+// starts as `tsx server.ts` via the entry-module guard below.
+export { app, startServer, stopServer };
 
-if (process.env.VITEST !== 'true') {
+// LJ-010: start only when this module is the process entry point. The old
+// `process.env.VITEST !== 'true'` guard was inherited by every throwaway server
+// the tests spawn with `...process.env`, so those children never listened and
+// the harness health wait timed out. Comparing `process.argv[1]` to this
+// module's URL starts the real entry (`tsx server.ts`) and leaves an importing
+// test harness with no listener.
+const isEntryModule = (() => {
+  try {
+    const entry = process.argv[1];
+    if (!entry) return false;
+    return import.meta.url === pathToFileURL(entry).href;
+  } catch {
+    return false;
+  }
+})();
+
+if (isEntryModule) {
   startServer();
 }
