@@ -114,6 +114,16 @@ runs the exact command `npx tsc --noEmit -p tsconfig.json` and, on every run, pr
 
 A green run therefore proves the gate ran, exited 0, and still covered `server.ts`.
 
+Both failure paths were exercised locally on a copy of the step (repo untouched), so
+"can fail" is demonstrated, not asserted:
+
+- forced tsc failure → step exits 1, logs `::error::blocking typecheck gate failed: tsc exited 1`
+- simulated coverage loss (tripwire target not in the covered list) → step exits 1, logs
+  `::error::app/server.ts is no longer covered by the blocking typecheck gate (silently excluded?)…`
+
+The pass path was executed as the literal step under Actions' own invocation
+(`bash --noprofile --norc -e -o pipefail`, `GITHUB_WORKSPACE` set) → exit 0.
+
 ## Verification (all commands run in `app/`)
 
 ```
