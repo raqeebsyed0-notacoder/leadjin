@@ -86,7 +86,7 @@ export type SendAllowedResult = { allowed: true } | { allowed: false; reason: Se
 
 export type WithdrawResult =
   | { ok: true; deleted_fields: number }
-  | { ok: false; reason: 'no_basis' };
+  | { ok: false; reason: 'no_basis' | 'not_found' };
 
 export interface SendSite {
   file: string;
@@ -487,9 +487,19 @@ export function withdrawConsent(
   db: Database.Database,
   contactId: string,
   action: string,
+  userId?: number,
 ): WithdrawResult {
   ensureConsentSchema(db);
   const id = text(contactId);
+  // Tenant boundary: when the caller is known, only a lead they own may be
+  // withdrawn. Without this, any authenticated account could erase another
+  // tenant's contact by guessing a lead_id.
+  if (userId !== undefined) {
+    const owned = db
+      .prepare('SELECT 1 FROM leads WHERE lead_id = ? AND user_id = ?')
+      .get(id, userId);
+    if (!owned) return { ok: false, reason: 'not_found' };
+  }
   const row = db
     .prepare('SELECT * FROM outreach_basis WHERE contact_id = ?')
     .get(id) as BasisRow | undefined;

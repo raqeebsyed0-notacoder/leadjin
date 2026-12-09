@@ -4999,6 +4999,16 @@ app.post("/api/leads/sync", (req, res) => {
     return res.status(403).json({ error: "Forbidden", message: "Lead belongs to another account" });
   }
 
+  // 'system' is a server-side marker for transactional mail (password resets).
+  // A client that could create or address it would reach the worker's
+  // transactional branch and skip the PDPL consent gate, so it is refused here.
+  const reservedId = leads.find(
+    (lead: any) => String(lead?.lead_id ?? '').trim().toLowerCase() === 'system',
+  );
+  if (reservedId) {
+    return res.status(400).json({ error: 'reserved_lead_id', message: "'system' is reserved" });
+  }
+
   // Update by primary key with an explicit column list and an ownership guard;
   // server-owned columns (status, stage_entered_at, created_at, flags) are never overwritten.
   const update = db.prepare(`
@@ -5145,6 +5155,10 @@ app.post("/api/email/queue", (req, res) => {
   // R-04c: the email worker logs the send against the queue row's lead with
   // the queueing user's id. A lead the caller does not own is a 404 before the
   // subscription gate or any row is written.
+  if (String(req.body?.lead_id ?? '').trim().toLowerCase() === 'system') {
+    // Reserved: transactional mail only; never addressable from a request body.
+    return res.status(400).json({ error: 'reserved_lead_id' });
+  }
   if (req.body?.lead_id && !ownedLead(db, String(req.body.lead_id), user.id)) {
     return res.status(404).json({ error: 'lead_not_found' });
   }
@@ -7937,13 +7951,31 @@ app.post('/api/pdpl/basis', (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
   ensureConsentSchema(db);
+  // Same tenant boundary as withdrawal: a basis row may not be created for a
+  // contact the caller does not own.
+  const basisContact = String((req.body ?? {}).contact_id ?? '');
+  if (basisContact) {
+    const owned = db
+      .prepare('SELECT 1 FROM leads WHERE lead_id = ? AND user_id = ?')
+      .get(basisContact, user.id);
+    if (!owned) return res.status(404).json({ error: 'lead_not_found' });
+  }
   res.json(recordBasis(db, req.body));
 });
 app.post('/api/pdpl/withdraw', (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
   const { contact_id, action } = req.body ?? {};
-  res.json(withdrawConsent(db, String(contact_id ?? ''), String(action ?? 'unspecified')));
+  const withdrawal = withdrawConsent(
+    db,
+    String(contact_id ?? ''),
+    String(action ?? 'unspecified'),
+    user.id,
+  );
+  if (!withdrawal.ok && withdrawal.reason === 'not_found') {
+    return res.status(404).json({ error: 'lead_not_found' });
+  }
+  res.json(withdrawal);
 });
 app.get('/api/pdpl/check', (req, res) => {
   const user = requireAuth(req, res) as any;
