@@ -3,10 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>LEADJIN | Regional Intelligence</title>
+    <title>LeadJin | Your AI sales colleague for the Saudi market</title>
     <link rel="manifest" href="/manifest.json" />
     <meta name="theme-color" id="theme-color-meta" content="#12141A" />
-    <meta name="description" content="AI-powered B2B lead generation with Saudi Vision 2030 alignment." />
+    <meta name="description" content="Jin finds real Saudi companies, checks every contact against its source, and drafts Arabic and English outreach that follows PDPL. Start free with 30 credits." />
+    <meta property="og:title" content="LeadJin: B2B prospecting built for Saudi Arabia" />
+    <meta property="og:description" content="Find, verify and reach the right companies in the Kingdom, with permission-first outreach and your data kept in your own workspace." />
     <!-- PWA meta tags -->
     <meta name="mobile-web-app-capable" content="yes" />
     <!-- Apple PWA meta tags -->
@@ -15,6 +17,18 @@
     <meta name="apple-mobile-web-app-title" content="LEADJIN" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <script>
+    /* Pre-paint language: a saved Arabic preference renders RTL from first paint. */
+    (function () {
+      try {
+        var lang = localStorage.getItem('leadjin_lang');
+        if (lang !== 'ar' && lang !== 'en') lang = 'en';
+        var root = document.documentElement;
+        root.setAttribute('lang', lang);
+        root.setAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
+      } catch (e) {}
+    })();
+  </script>
   <script>
     /* Pre-paint theme: saved choice -> system preference -> brand dark. No flash. */
     (function () {

@@ -1,120 +1,90 @@
-import { motion } from "motion/react";
-import { EuphoriaLogoSVG } from "./EuphoriaLogoSVG";
+/**
+ * Footer, rendered from the reshaped `footer.*` keys (integration spec
+ * L15-landing §4.18): tagline, three link columns, legal line, contact,
+ * the always-on Hermes Agent acknowledgement, the open-source licences link
+ * and the copyright line.
+ *
+ * Link targets: the content file ships labels only. Anchors are wired to the
+ * sections that exist; the licences link points at the L15.5 licences page;
+ * legal/company links whose pages are delivered by other lanes render as text
+ * until those lanes land — no invented URLs.
+ */
+export const Footer: React.FC<{ t: any }> = ({ t }) => {
+  const contactEmail: string = t.footer.contact || '';
 
-interface FooterProps {
-  t: any;
-}
+  // Positional targets for footer.columns[].links (column index → per-link href).
+  const linkTargets: (string | null)[][] = [
+    ['#how', '#jin', '#pricing', null], // Product
+    [null, contactEmail ? `mailto:${contactEmail}` : null, null], // Company
+    [null, null, null, null], // Legal (pages delivered by other lanes)
+  ];
 
-const viewportOpts = { once: true, margin: "-50px" };
-
-export const Footer: React.FC<FooterProps> = ({ t }) => {
   return (
-    <motion.footer
-      className="relative"
-      initial={{ opacity: 0 }}
-      whileInView={{ opacity: 1 }}
-      viewport={viewportOpts}
-      transition={{ duration: 0.6 }}
-    >
-      {/* Gradient separator line */}
-      <motion.div
+    <footer id="contact" className="relative">
+      <div
         className="h-px w-full"
         style={{
-          background: "linear-gradient(90deg, transparent 0%, var(--app-accent) 50%, transparent 100%)",
-          transformOrigin: "left",
+          background: 'linear-gradient(90deg, transparent 0%, var(--app-accent) 50%, transparent 100%)',
         }}
-        initial={{ scaleX: 0, opacity: 0 }}
-        whileInView={{ scaleX: 1, opacity: 0.5 }}
-        viewport={viewportOpts}
-        transition={{ duration: 1.2, ease: "easeOut" }}
       />
 
-      {/* Main grid */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-10 max-w-[1080px] mx-auto px-4 md:px-10 py-14">
-
-        {/* Col 1: Brand */}
-        <motion.div
-          initial={{ opacity: 0, y: 16 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={viewportOpts}
-          transition={{ duration: 0.5, delay: 0 }}
-        >
-          <div className="leadjin-logo text-sm text-app-text mb-4">LEADJIN</div>
-          <p className="type-caption opacity-40 leading-relaxed max-w-[200px] text-app-text">
-            AI-native B2B lead intelligence built for the Saudi market.
-          </p>
-          <p className="type-caption opacity-20 mt-8 text-app-text">{t.footer.copyright}</p>
-        </motion.div>
-
-        {/* Col 2: Platform */}
-        <motion.div
-          initial={{ opacity: 0, y: 16 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={viewportOpts}
-          transition={{ duration: 0.5, delay: 0.08 }}
-        >
-          <p className="type-caption font-semibold tracking-[0.22em] uppercase opacity-30 mb-5 text-app-text">
-            Platform
-          </p>
-          {[
-            ["Harvest", "#features"],
-            ["CRM", "#features"],
-            ["Analytics", "#features"],
-            ["Pricing", "#pricing"],
-          ].map(([label, href]) => (
+      <div className="max-w-[1120px] mx-auto px-4 md:px-10 py-14">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-10">
+          {/* Brand + Hermes credit */}
+          <div>
+            <div className="leadjin-logo text-sm text-app-text mb-4">LEADJIN</div>
+            <p className="type-caption opacity-50 leading-relaxed text-app-text">{t.footer.tagline}</p>
+            <p className="type-caption leading-relaxed opacity-60 mt-6 text-app-text">
+              {t.footer.acknowledgement}
+            </p>
             <a
-              key={label}
-              href={href}
-              className="block type-caption opacity-35 hover:opacity-75 transition-opacity duration-200 mb-[10px] uppercase tracking-[0.06em] text-app-text"
+              href="/licences"
+              className="type-caption mt-4 inline-block text-app-accent hover:underline"
             >
-              {label}
+              {t.footer.openSourceLink}
             </a>
-          ))}
-        </motion.div>
+          </div>
 
-        {/* Col 3: Support */}
-        <motion.div
-          initial={{ opacity: 0, y: 16 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={viewportOpts}
-          transition={{ duration: 0.5, delay: 0.16 }}
-        >
-          <p className="type-caption font-semibold tracking-[0.22em] uppercase opacity-30 mb-5 text-app-text">
-            Support
-          </p>
-          {[
-            ["Contact", "mailto:support@euphoriaexperiences.com"],
-            ["Privacy", "mailto:support@euphoriaexperiences.com?subject=Privacy"],
-            ["Terms", "mailto:support@euphoriaexperiences.com?subject=Terms"],
-          ].map(([label, href]) => (
-            <a
-              key={label}
-              href={href}
-              className="block type-caption opacity-35 hover:opacity-75 transition-opacity duration-200 mb-[10px] uppercase tracking-[0.06em] text-app-text"
-            >
-              {label}
-            </a>
+          {/* Link columns */}
+          {t.footer.columns.map((column: any, idx: number) => (
+            <div key={idx}>
+              <p className="type-caption font-semibold tracking-[0.22em] uppercase opacity-40 mb-5 text-app-text">
+                {column.title}
+              </p>
+              {column.links.map((link: string, lidx: number) => {
+                const href: string | null = linkTargets[idx]?.[lidx] ?? null;
+                return href ? (
+                  <a
+                    key={lidx}
+                    href={href}
+                    className="block type-caption opacity-50 hover:opacity-80 transition-opacity mb-[10px] text-app-text"
+                  >
+                    {link}
+                  </a>
+                ) : (
+                  <p key={lidx} className="type-caption opacity-50 mb-[10px] text-app-text">
+                    {link}
+                  </p>
+                );
+              })}
+            </div>
           ))}
-        </motion.div>
+        </div>
+
+        {(t.footer.legalLine || contactEmail || t.footer.copyright) && (
+          <div className="mt-12 pt-8 border-t border-app-border/40 space-y-2">
+            {t.footer.legalLine && (
+              <p className="type-caption opacity-60 text-app-text">{t.footer.legalLine}</p>
+            )}
+            {contactEmail && (
+              <p className="type-caption opacity-60 text-app-text">{contactEmail}</p>
+            )}
+            {t.footer.copyright && (
+              <p className="type-caption opacity-40 text-app-text">{t.footer.copyright}</p>
+            )}
+          </div>
+        )}
       </div>
-
-      {/* Euphoria brand strip */}
-      <motion.div
-        className="border-t border-app-border/30 py-10 flex flex-col items-center gap-3"
-        initial={{ opacity: 0 }}
-        whileInView={{ opacity: 1 }}
-        viewport={viewportOpts}
-        transition={{ duration: 0.8, delay: 0.3 }}
-      >
-        <p className="type-caption tracking-[0.38em] uppercase opacity-20 text-app-text">
-          a product by
-        </p>
-        <EuphoriaLogoSVG
-          className="h-8 md:h-11 text-app-text opacity-45 hover:opacity-85 transition-opacity duration-700"
-          speed={0.65}
-          loop={true}
-        />
-      </motion.div>
-    </motion.footer>
+    </footer>
   );
 };
