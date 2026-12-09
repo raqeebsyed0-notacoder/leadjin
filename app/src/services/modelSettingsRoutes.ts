@@ -301,7 +301,53 @@ export function createModelSettingsRouter(
           result.error = `Model "${model}" is not installed locally (Ollama lists ${models.length})`;
           return res.json(result);
         }
+        // A reachable server that cannot load the model is not a working
+        // connection: probe one real token before reporting success.
+        // 2026-12-09: gemma4:e4b was listed by /api/tags while its blob was
+        // missing, so a tags-only check passed a dead model.
+        const probeModel = model || models[0];
+        if (!probeModel) {
+          result.reason = 'no_model_selected';
+          result.error = 'Ollama is reachable but no model is installed';
+          return res.json(result);
+        }
+        try {
+          const completion = await withTimeout(async (signal) => {
+            const response = await fetch(`${origin}/v1/chat/completions`, {
+              method: 'POST',
+              signal,
+              headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+              body: JSON.stringify({
+                model: probeModel,
+                messages: [{ role: 'user', content: 'ping' }],
+                max_tokens: 1,
+              }),
+            });
+            return {
+              httpStatus: response.status,
+              body: (await response.json().catch(() => null)) as any,
+            };
+          }, 20000);
+          if (completion.httpStatus >= 400 || completion.body?.error) {
+            result.ok = false;
+            result.reason = 'model_unloadable';
+            result.error = extractProviderError(completion.body, completion.httpStatus, '');
+            result.model = probeModel;
+            result.latencyMs = latencyMs();
+            return res.json(result);
+          }
+        } catch (probeErr) {
+          result.ok = false;
+          result.reason = isAbortError(probeErr) ? 'model_timeout' : 'model_unloadable';
+          result.error = isAbortError(probeErr)
+            ? `Model "${probeModel}" did not answer within 20 seconds`
+            : `Model "${probeModel}" could not be loaded: ${(probeErr as Error).message}`;
+          result.model = probeModel;
+          result.latencyMs = latencyMs();
+          return res.json(result);
+        }
         result.ok = true;
+        result.model = probeModel;
         result.error = null;
         return res.json(result);
       } catch (err) {

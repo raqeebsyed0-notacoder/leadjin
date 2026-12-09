@@ -49,8 +49,14 @@ import { describeBrainSlot } from './brainSlot.js';
 // ---------------------------------------------------------------------------
 
 const OLLAMA_BASE = 'http://localhost:11434';
-/** Local default — the primary provider, no key, no billing. */
-const OLLAMA_MODEL = (process.env.LEADJIN_MODEL || 'gemma4:e4b').trim();  // Configured primary model deployment: explicit default = local Ollama gemma4:e4b (no key, no billing). Override at runtime with LEADJIN_MODEL.
+/** Local models are opt-in (Founder ruling, 2026-12-09): the product runs on
+ *  the customer's own key. Set LEADJIN_LOCAL_MODEL=on to allow Ollama again.
+ *  Test runs keep the local path so suites stay hermetic. */
+const LOCAL_MODEL_ENABLED =
+  (process.env.LEADJIN_LOCAL_MODEL || '').trim().toLowerCase() === 'on' ||
+  process.env.NODE_ENV === 'test';
+/** Local default — only used when local models are explicitly enabled. */
+const OLLAMA_MODEL = (process.env.LEADJIN_MODEL || (LOCAL_MODEL_ENABLED ? 'gemma4:e4b' : '')).trim();
 
 /** Per-call tiers. Unset tiers fall back to the active provider's default. */
 export type ModelTier = 'fast' | 'pro' | 'preview';
@@ -815,7 +821,19 @@ export function getGenAI(userApiKey?: string): GenAIClient {
   /** Credential for this call: the caller's decrypted key, else the explicit argument. */
   const callApiKey = prefsByOk ? (prefs!.apiKey || '') : (userApiKey || '');
   /** Key for the configured provider: the caller's when BYOK is active, else the env key. */
-  const configuredKey = (keyFn: () => string): string => (prefsByOk ? callApiKey : keyFn());
+  const configuredKey = (keyFn: () => string): string => (prefsByOk ? callApiKey : (keyFn as any)());
+
+  // Founder ruling 2026-12-09: no local model in production. With nothing
+  // connected and no cloud key configured, abort with a named error instead of
+  // silently calling the local Ollama server (which may be absent or broken).
+  if (!LOCAL_MODEL_ENABLED && provider === PROVIDER_OLLAMA) {
+    const err = new Error(
+      'model_not_configured: connect your own model in Settings → AI connection',
+    ) as Error & { code?: string };
+    err.code = 'model_not_configured';
+    throw err;
+  }
+
 
   // Map provider → { key getter, base, model, referer }. Restored from the
   // pre-be-services state (backups-20261123-svc/genaiClient.ts:552).

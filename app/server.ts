@@ -23,7 +23,14 @@ import cors from "cors";
 import dns from 'dns/promises';
 import net from 'net';
 import { generateLeadjinLeads } from "./src/services/leadService.js";
-import { runLeadDiscovery } from "./src/services/leadDiscoveryPipeline.js";
+import {
+  createHarvestJob,
+  failHarvestJob,
+  getHarvestJobView,
+  normalizeHarvestParams,
+  reapStaleHarvestJobs,
+  runHarvestJob,
+} from "./src/services/harvestJobs.js";
 import type { LeadjinLead } from "./src/services/geminiService.ts";
 import { getGenAI, resolveModel, LEADJIN_PROVIDER, type UserAiPreferences, runWithUserAiPreferences, clearUserAiPreferences } from "./src/services/genaiClient.js";
 import { waterfallEnrichment } from './src/services/waterfallEnrichment.js';
@@ -1068,6 +1075,24 @@ db.exec(`
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
 
+  -- Harvest job ledger for the asynchronous hunt. One row per POST; the row
+  -- moves running -> done | failed and is reaped if a process dies mid-flight.
+  CREATE TABLE IF NOT EXISTS harvest_jobs (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'running',
+    params TEXT,
+    leads_json TEXT,
+    leads_count INTEGER NOT NULL DEFAULT 0,
+    engines_used TEXT,
+    errors TEXT,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_harvest_jobs_user ON harvest_jobs(user_id, started_at);
+  CREATE INDEX IF NOT EXISTS idx_harvest_jobs_reap ON harvest_jobs(status, started_at);
+
   CREATE TABLE IF NOT EXISTS sessions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     token TEXT UNIQUE NOT NULL,
@@ -1275,10 +1300,6 @@ initEnrichmentTables(db);
 
 
 
-// Wire DB into enrichment engine
-setDatabase(db);
-initEnrichmentCredits(db);
-
 // Credit transaction log table
 db.exec(`
   CREATE TABLE IF NOT EXISTS credit_transactions (
@@ -1293,6 +1314,10 @@ db.exec(`
   );
 `);
 try { db.exec("CREATE INDEX IF NOT EXISTS idx_credit_txn_user ON credit_transactions(user_id, created_at)"); } catch (e: unknown) { console.error("[Migration] Index creation failed:", (e as Error).message); }
+
+// Wire DB into enrichment engine
+setDatabase(db);
+initEnrichmentCredits(db);
 
 // Intent signals table
 db.exec(`
@@ -2809,175 +2834,63 @@ app.post("/api/leads/harvest", async (req, res) => {
   }
 
   // Use user's Gemini API key if available (except for founder who uses server key)
-  let apiKey = process.env.API_KEY;
-  let usingPersonalKey = false;
-  if (!fresh.is_founder && fresh.api_key) {
-    apiKey = decryptApiKey(fresh.api_key);
-    usingPersonalKey = true;
-  }
+  const apiKey = !fresh.is_founder && fresh.api_key ? decryptApiKey(fresh.api_key) : process.env.API_KEY;
 
-  // Validate required fields
-  const { searchParams } = req.body;
-  if (!searchParams) return res.status(400).json({ error: "searchParams required" });
-  if (!searchParams.targetIndustry || searchParams.targetIndustry.trim() === '') {
-    return res.status(400).json({ error: "targetIndustry is required" });
-  }
-  // targetServices is optional but recommended for multi-service targeting
-  if (!searchParams.userServices || searchParams.userServices.trim() === '') {
-    return res.status(400).json({ error: "userServices is required" });
-  }
-
-  try {
-    // Layer 0 - single shared discovery pipeline: cache -> Places -> Wathq ->
-    // model-driven discovery -> assemble. Every stage is skipped cleanly when
-    // its credential is absent; the model stage is mandatory and always runs.
-    const run = await runLeadDiscovery({
-      targetIndustry: searchParams.targetIndustry,
-      userServices: searchParams.userServices || "",
-      userCaseStudy: searchParams.userCaseStudy || "",
-      userCompetitors: searchParams.userCompetitors || "",
-      geography: searchParams.geography || ["Saudi Arabia"],
-      job_titles: searchParams.job_titles || ["CEO", "CTO", "Director"],
-      company_size: searchParams.company_size || "10-200",
-      limit: searchParams.limit || 10,
-      userApiKey: apiKey,
-      majlisMode: searchParams.majlisMode ?? false,
-      vision2030: searchParams.vision2030 ?? false,
-      sector: searchParams.targetIndustry,
-      geo: searchParams.geography ? (Array.isArray(searchParams.geography) ? searchParams.geography[0] : searchParams.geography) : "Riyadh",
-      crs: [],
-      engine: searchParams.engine || "ollama",
-    });
-
-    const leads = run.leads;
-    const cacheLeads = leads.filter((l: any) => l.source_engine === "cache").length;
-    // Keep `source` backward compatible for App.tsx:1678 (cache -> mixed, else ai)
-    const source = cacheLeads > 0 ? "mixed" : "ai";
-    const engines_used = run.engines_used;
-
-    // Job tracking for the UI monitor/retrieval endpoint (in-memory, bounded to 50 jobs)
-    const jobId = randomUUID();
-    harvestJobs.set(jobId, {
-      status: "completed",
-      produced: leads.length,
-      engines_used,
-      errors: run.errors,
-      leads_count: leads.length,
-    });
-    while (harvestJobs.size > 50) {
-      const oldest = harvestJobs.keys().next().value;
-      if (oldest === undefined) break;
-      harvestJobs.delete(oldest);
+  // Validate required fields. Every value is normalised to the shape the
+  // pipeline expects first: the documented client sends arrays
+  // ({"userServices":["software"]}), and calling .trim() on those used to throw
+  // inside the handler — no response, no job id, client timeout.
+  if (!req.body?.searchParams) return res.status(400).json({ error: "searchParams required" });
+  const normalized = normalizeHarvestParams(req.body.searchParams);
+  if (!normalized.ok) {
+    if (normalized.code === "missing") {
+      return res.status(400).json({ error: `${normalized.field} is required` });
     }
-
-    // Persist leads to database for background verification and CRM
-    const insertLead = db.prepare(`INSERT OR IGNORE INTO leads
-      (lead_id, user_id, name, title, company, industry, email, phone, linkedin, twitter, website, lead_score, email_source, vision_2030_program, majlis_tips, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-
-    const insertLeads = db.transaction(() => {
-      const now = new Date().toISOString();
-      for (const lead of leads) {
-        insertLead.run(
-          lead.lead_id, user.id, lead.name, lead.title, lead.company,
-          lead.industry || "", lead.email || "", lead.phone || "",
-          lead.linkedin || "", lead.twitter || "", lead.website || "",
-          lead.lead_score || 0, lead.email_source || (lead.email ? "precrawl" : ""), lead.vision_2030_alignment?.program ?? null, Array.isArray(lead.majlis_tips) && lead.majlis_tips.length ? JSON.stringify(lead.majlis_tips) : null, now
-        );
-      }
-    });
-
-    try { insertLeads(); } catch (e: any) { console.warn('[Harvest] Lead persistence failed:', (e as Error).message); }
-
-    // Fire-and-forget per-lead cultural suggestion enrichment (background).
-    // Never blocks the harvest response.
-    setImmediate(() => {
-      import('./src/services/suggestionEnrich.js').then((m) =>
-        m.enrichLeadSuggestions(db, user.id, leads, {
-          vision2030: searchParams.vision2030,
-          majlisMode: searchParams.majlisMode,
-          targetIndustry: searchParams.targetIndustry,
-        })
-      ).then((r) => {
-        if (r.errors.length) console.log('[Harvest] suggestion enrich:', r.errors.join('; '));
-      }).catch((e) => console.log('[Harvest] suggestion enrich failed:', e?.message));
-    });
-
-    // Return leads immediately - email enrichment happens separately via /api/leads/enrich
-    if (!res.headersSent) res.json({ leads, usingPersonalKey, source, engines_used, errors: run.errors, job_id: jobId });
-
-    // Fire-and-forget background verification for harvested leads
-    setImmediate(async () => {
-      for (const lead of leads) {
-        if (lead.email) {
-          try {
-            const { verifyEmail } = await import('./src/services/emailVerifier.js');
-            const result = await verifyEmail(lead.email);
-            // Update the lead in DB with verification status
-            db.prepare(`UPDATE leads SET email_verified = ?, email_source = ? WHERE lead_id = ? AND user_id = ?`)
-              .run(result.deliverable ? 1 : 0, result.deliverable ? 'smtp_verified' : 'unverified', lead.lead_id, user.id);
-          } catch (e: unknown) {
-            console.error('[Harvest] Background verification failed:', (e as Error).message);
-          }
-        }
-      }
-      console.log(`[Harvest] Background verification complete for ${leads.length} leads`);
-    });
-  } catch (err: any) {
-    console.error('[Harvest Error]', err?.stack || err?.message);
-    // Discovery is best-effort: report what failed, per stage, instead of a
-    // generic 500 the UI cannot explain. The client still gets a job id.
-    const failedJobId = randomUUID();
-    const message = err?.message ?? String(err);
-    harvestJobs.set(failedJobId, {
-      status: "failed",
-      produced: 0,
-      engines_used: [],
-      errors: [message],
-      leads_count: 0,
-    });
-    pruneHarvestJobs();
-    if (res.headersSent) return;
-    res.status(200).json({
-      leads: [],
-      usingPersonalKey,
-      source: "error",
-      engines_used: [],
-      errors: [message],
-      job_id: failedJobId,
-      degraded: true,
-    });
+    return res.status(400).json({ error: "invalid_search_params" });
   }
+  const params = normalized.value;
+
+  // Create the job and reserve the monthly search slot in one transaction: the
+  // counter moves here, when the job is accepted, not when the pipeline finishes.
+  // A failed insert rolls the charge back with it.
+  const jobId = randomUUID();
+  const startedAt = new Date().toISOString();
+  const startJob = db.transaction((userId: number, id: string, jobParams: any, at: string): boolean => {
+    const reserved = db.prepare(`
+      UPDATE users
+      SET monthly_searches_used = monthly_searches_used + 1
+      WHERE id = ?
+        AND (monthly_searches_limit = -1 OR monthly_searches_used < monthly_searches_limit)
+    `).run(userId);
+    if (reserved.changes === 0) return false;
+    createHarvestJob(db, id, userId, jobParams, at);
+    return true;
+  });
+
+  if (!startJob(user.id, jobId, params, startedAt)) {
+    const after = db.prepare("SELECT monthly_searches_used, monthly_searches_limit FROM users WHERE id = ?").get(user.id) as any;
+    return res.status(429).json({ error: "monthly search quota exceeded", used: after?.monthly_searches_used, limit: after?.monthly_searches_limit });
+  }
+
+  // Answer immediately. The pipeline runs after the response is handed off; a
+  // slow hunt can no longer hold the request open.
+  res.status(201).json({ job_id: jobId, status: "running" });
+
+  setImmediate(() => {
+    void runHarvestJob(db, jobId, { userApiKey: apiKey }).catch((err: any) => {
+      console.error('[Harvest] Job runner crashed:', err?.stack || err?.message);
+      failHarvestJob(db, jobId, err?.message ?? String(err));
+    });
+  });
 });
 
-// --- Harvest job status (in-memory map, bounded to 50 jobs) ---
-interface HarvestJob {
-  status: "completed" | "running" | "failed";
-  produced: number;
-  engines_used: string[];
-  errors: string[];
-  leads_count: number;
-}
-const harvestJobs = new Map<string, HarvestJob>();
-function pruneHarvestJobs(): void {
-  while (harvestJobs.size > 50) {
-    const oldest = harvestJobs.keys().next().value;
-    if (oldest === undefined) break;
-    harvestJobs.delete(oldest);
-  }
-}
-
+// --- Harvest job status (persisted, owner-scoped) ---
 app.get("/api/leads/harvest/:jobId", (req, res) => {
-  const jobId = req.params.jobId;
-  const job = harvestJobs.get(jobId);
-  if (!job) return res.status(404).json({ error: "job not found" });
-  res.json({
-    status: job.status,
-    produced: job.produced,
-    engines_used: job.engines_used,
-    errors: job.errors,
-    leads_count: job.leads_count,
-  });
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  const view = getHarvestJobView(db, req.params.jobId, user.id);
+  if (!view) return res.status(404).json({ error: "job not found" });
+  res.json(view);
 });
 
 // --- Per-Lead Email Enrichment (called after harvest returns) ---
@@ -8462,6 +8375,19 @@ async function startServer() {
     });
   }
 
+  // Harvest jobs are reaped at boot and on a timer so a killed process or a
+  // hung pipeline cannot leave a job stuck in 'running' forever.
+  try {
+    const reaped = reapStaleHarvestJobs(db);
+    if (reaped > 0) console.log(`[Harvest] Reaped ${reaped} stale job(s) older than 30 minutes.`);
+  } catch (err: any) {
+    console.error('[Harvest] Boot reap failed:', err?.message);
+  }
+  const harvestReaper = setInterval(() => {
+    try { reapStaleHarvestJobs(db); } catch (err: any) { console.error('[Harvest] Reaper failed:', err?.message); }
+  }, 10 * 60 * 1000);
+  harvestReaper.unref();
+
   const server = app.listen(PORT, "0.0.0.0", () => {
     console.log(`LEADJIN Engine running at http://localhost:${PORT}`);
 
@@ -8917,4 +8843,10 @@ app.post('/api/jin/telegram/send', async (req, res) => {
   res.status(result.ok ? 200 : 400).json(result);
 });
 
-startServer();
+// Export the app for the integration test harness (which listens on its own
+// port). Production is started as `tsx server.ts`, so it always boots.
+export { app };
+
+if (process.env.VITEST !== 'true') {
+  startServer();
+}
