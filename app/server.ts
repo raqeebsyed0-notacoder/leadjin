@@ -4066,11 +4066,23 @@ app.post("/api/leads/recalculate-scores", (req, res) => {
 });
 
 // --- LeadJin Hunter Module — Strategic Entity Discovery ---
-// POST /api/hunt - Discover executives via LinkedIn intelligence
+// POST /api/hunt - Discover executives via indexed public search (no session cookies)
 app.post("/api/hunt", async (req, res) => {
   const user = getUserFromTokenCached(req);
   if (!user) return res.status(401).json({ error: 'Authentication required' });
-  const { domain, linkedinCookie, maxExecutives } = req.body;
+  const { domain, maxExecutives } = req.body;
+
+  // D6: a logged-in LinkedIn session cookie is never accepted. Any cookie-like
+  // credential in the body is refused with a named error; discovery runs on
+  // indexed public search only.
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const credentialKeys = Object.keys(body).filter((key) => /cookie|session/i.test(key));
+  if (credentialKeys.length > 0) {
+    return res.status(400).json({
+      error: 'SESSION_COOKIE_REJECTED',
+      message: 'Logged-in LinkedIn session cookies are not accepted. Discovery uses indexed public search only.',
+    });
+  }
 
   if (!domain || typeof domain !== "string") {
     return res.status(400).json({ error: "domain is required (e.g., retal.com.sa)" });
@@ -4085,7 +4097,7 @@ app.post("/api/hunt", async (req, res) => {
   console.log(`[API/Hunt] Strategic entity hunt requested for: ${domain}`);
 
   try {
-    const result = await huntExecutives(domain, linkedinCookie, maxExecutives || 3);
+    const result = await huntExecutives(domain, maxExecutives || 3);
     replyOnce(res)(200, result);
   } catch (error: any) {
     console.error(`[API/Hunt] Hunt failed for ${domain}:`, error.message);

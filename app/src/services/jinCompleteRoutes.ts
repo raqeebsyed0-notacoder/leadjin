@@ -115,7 +115,6 @@ export function createCompleteJinRouter(
       headless: true,
       maxStakeholders: 3,
       verifyEmails,
-      linkedinSessionCookie: process.env.LINKEDIN_SESSION_COOKIE
     };
 
     try {
