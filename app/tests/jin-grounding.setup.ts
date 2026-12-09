@@ -21,7 +21,7 @@ const APP = resolve(HERE, '..');
 const DB_PATH = '/tmp/jin-gd/test.db';
 const FIXTURE = resolve(APP, 'data/test-gate1.db');
 const STUB = resolve(HERE, 'jin-grounding.stub.cjs');
-const CACHE = resolve(HERE, '.auth-cache.json');
+const CACHE = resolve(HERE, '.auth-cache-jin.json');
 
 let server: ChildProcess | null = null;
 
