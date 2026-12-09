@@ -36,7 +36,7 @@ import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { verifyEmail, type EmailVerificationResult } from "./emailVerifier.js";
 import { mineSocialProfiles } from "./socialIntelligence.js";
-import { agentReachLeg } from "./agentReachLeg.js";
+import { agentReachLeg, extractPerson, isPersonName, isRoleAddress } from "./agentReachLeg.js";
 import { checkPersonWriteAllowed, activeJurisdiction } from "./purposeGate.js";
 
 const execFileAsync = promisify(execFile);
@@ -117,6 +117,8 @@ export interface HarvestedContact {
   email_verified: boolean;
   /** X / TikTok / Snapchat handles surfaced on the page (public handles). */
   social_links: string[];
+  /** True when the address is a role/department inbox (info@, sales@, media@). */
+  is_role_address: boolean;
 }
 
 export interface HarvestResult {
@@ -255,26 +257,50 @@ async function extractFromCompanySite(
 
       const text = stripHtml(html);
 
-      // Emails.
-      for (const m of dedupeStrings(text.match(EMAIL_RE) ?? [])) {
-        if (!isLikelyEmail(m)) continue;
-        const contact = seenContacts.get(m);
-        if (!contact) {
-          seenContacts.set(m, {
-            name: "",
-            title: "",
-            email: m.toLowerCase(),
-            phone: "",
-            whatsapp: "",
-            linkedin: "",
-            source: "company-site",
-            evidence_url: url,
-            discovered_at: now,
-            email_status: "unverified",
-            email_verified: false,
-            social_links: [],
-          });
-        }
+      // Emails — including mailto: hrefs that never appear in the visible text.
+      const mailtoEmails = Array.from(
+        html.matchAll(/mailto:[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/gi),
+      ).map((m) => m[0].replace(/^mailto:/i, "").toLowerCase());
+      const pageEmails = dedupeStrings([...(text.match(EMAIL_RE) ?? []), ...mailtoEmails]);
+
+      // A mailto anchor's own text is the strongest name evidence for the
+      // address it points at; the windowed page scan is the fallback.
+      const anchorNameFor = (email: string): string => {
+        const escaped = email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const match = html.match(
+          new RegExp(`<a\\b[^>]+href=["']mailto:${escaped}["'][^>]*>([\\s\\S]*?)</a>`, "i"),
+        );
+        if (!match) return "";
+        const anchorText = match[1]
+          .replace(/<[^>]+>/g, " ")
+          .replace(/&nbsp;/g, " ")
+          .replace(/&amp;/g, "&")
+          .trim();
+        return isPersonName(anchorText, company) ? anchorText : "";
+      };
+
+      for (const raw of pageEmails) {
+        const email = raw.toLowerCase();
+        if (!isLikelyEmail(email)) continue;
+        if (seenContacts.has(email)) continue;
+        const role = isRoleAddress(email);
+        const anchor = role ? "" : anchorNameFor(email);
+        const person = role ? { name: "", title: "" } : extractPerson(text, email, company);
+        seenContacts.set(email, {
+          name: anchor || person.name,
+          title: role ? "" : person.title,
+          email,
+          phone: "",
+          whatsapp: "",
+          linkedin: "",
+          source: "company-site",
+          evidence_url: url,
+          discovered_at: now,
+          email_status: "unverified",
+          email_verified: false,
+          social_links: [],
+          is_role_address: role,
+        });
       }
 
       // Saudi phones.
@@ -291,6 +317,7 @@ async function extractFromCompanySite(
             whatsapp: "",
             linkedin: "",
             source: "company-site",
+            is_role_address: false,
             evidence_url: url,
             discovered_at: now,
             email_status: "unverified",
@@ -312,6 +339,7 @@ async function extractFromCompanySite(
             whatsapp: m,
             linkedin: "",
             source: "company-site",
+            is_role_address: false,
             evidence_url: url,
             discovered_at: now,
             email_status: "unverified",
@@ -333,6 +361,7 @@ async function extractFromCompanySite(
             whatsapp: "",
             linkedin: m,
             source: "company-site",
+            is_role_address: false,
             evidence_url: url,
             discovered_at: now,
             email_status: "unverified",
@@ -393,6 +422,7 @@ async function mineSocialLeg(
         name: result.email.startsWith("@") ? name : name,
         title: "",
         email: result.email,
+        is_role_address: isRoleAddress(result.email),
         phone: result.phone || "",
         whatsapp: result.whatsappLink || "",
         linkedin: result.linkedinUrl || "",
@@ -435,6 +465,56 @@ interface TinyfishExtraction {
   contacts: HarvestedContact[];
   errors: string[];
   names: string[];
+}
+
+// A contact person is named only by a two-word proper-noun title or by a
+// LinkedIn /in/ slug. Snippet free text is full of job titles ("System
+// Engineer at NEOM") and places ("Saudi Arabia") that must never be presented
+// as a contact person, and a role inbox never carries a person's name.
+const TINYFISH_ROLE_WORDS = new Set([
+  "account", "accounts", "administrator", "analyst", "area", "business", "careers",
+  "company", "companies", "communications", "communication", "contact", "corporate",
+  "coordinator", "customer", "customers", "data", "department", "development",
+  "director", "engineer", "facilities", "finance", "financial", "group", "head",
+  "help", "human", "information", "investment", "lead", "legal", "marketing",
+  "media", "number", "officer", "office", "operations", "personal", "press",
+  "procurement", "program", "project", "properties", "quality", "regional",
+  "representative", "resources", "sales", "service", "services", "system", "team",
+  "technology",
+]);
+
+function isPersonLikeName(raw: string): boolean {
+  const t = String(raw ?? "").trim().replace(/\s+/g, " ");
+  const words = t.split(" ");
+  if (words.length !== 2) return false;
+  const [first, second] = words;
+  if (!/^[A-Z][a-z]+$/.test(first) || !/^[A-Z][a-z]+$/.test(second)) return false;
+  if (TINYFISH_ROLE_WORDS.has(first.toLowerCase()) || TINYFISH_ROLE_WORDS.has(second.toLowerCase())) {
+    return false;
+  }
+  return true;
+}
+
+function linkedinPersonName(url: string): string {
+  const m = String(url ?? "").match(/linkedin\.com\/in\/([A-Za-z0-9._%-]+)/i);
+  if (!m) return "";
+  const parts = m[1]
+    .split(/[-_]/)
+    .map((p) => p.replace(/\d+$/, ""))
+    .filter((p) => p.length > 1 && !/^\d+$/.test(p));
+  if (parts.length < 2) return "";
+  const name = parts
+    .slice(0, 2)
+    .map((p) => p[0].toUpperCase() + p.slice(1))
+    .join(" ");
+  return isPersonLikeName(name) ? name : "";
+}
+
+/** The name a tinyfish result may carry for a contact. */
+export function tinyfishContactName(title: string, url: string, email: string): string {
+  if (isRoleAddress(email)) return "";
+  if (isPersonLikeName(title)) return title.trim();
+  return linkedinPersonName(url);
 }
 
 async function tinyfishLeg(
@@ -484,28 +564,14 @@ async function tinyfishLeg(
 
       const email = snippet.match(/[\w.+-]+@[\w-]+\.\w+/)?.[0] ?? title.match(/[\w.+-]+@[\w-]+\.\w+/)?.[0] ?? "";
       const linkedin = snippet.match(/https?:\/\/(www\.)?linkedin\.com\/(in|company)\/[A-Za-z0-9._%\-/?=&#]+/i)?.[0] ?? title.match(/https?:\/\/(www\.)?linkedin\.com\/(in|company)\/[A-Za-z0-9._%\-/?=&#]+/i)?.[0] ?? "";
-      const personName = () => {
-        const candidates: string[] = [];
-        const collect = (s: string) => {
-          const re = /([A-Z][a-z]+) (?=([A-Z][a-z]+))/g;
-          let m: RegExpExecArray | null;
-          while ((m = re.exec(s)) !== null) candidates.push(`${m[1]} ${m[2]}`);
-        };
-        collect(snippet);
-        collect(title);
-        for (const pair of candidates) {
-          const words = pair.split(" ");
-          if (words.length === 2 && words[0].length >= 2 && words[1].length >= 2) return pair;
-        }
-        return "";
-      };
-      const name = personName();
+      const name = tinyfishContactName(title, url, email);
 
       if (!name && !email && !linkedin) continue; // never invent a contact
 
       const key = digest({
         name,
         email,
+        is_role_address: isRoleAddress(email),
         linkedin,
         evidence_url: url,
         source: "public-linkedin",
@@ -523,6 +589,7 @@ async function tinyfishLeg(
         name,
         title: "",
         email: email,
+        is_role_address: isRoleAddress(email),
         phone: "",
         whatsapp: "",
         linkedin,
@@ -568,6 +635,27 @@ function recordVerification(contact: HarvestedContact, result: EmailVerification
   );
   contact.email_status = conclusive ? "verified" : "unverified";
   contact.email_verified = conclusive;
+}
+
+// ---------------------------------------------------------------------------
+// Name assignment between legs
+// ---------------------------------------------------------------------------
+
+/**
+ * Surface a later leg's name onto an empty shell contact only.
+ *
+ * A contact that already carries an email or a profile is named by the leg that
+ * found it: a name from another leg is not evidence for that address. Role
+ * addresses are never presented as a person.
+ */
+function assignLegName(contacts: HarvestedContact[], names: string[]): void {
+  for (const n of names) {
+    if (!n) continue;
+    const target = contacts.find(
+      (c) => !c.name && !c.email && !c.linkedin && !c.is_role_address,
+    );
+    if (target) target.name = n;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -619,14 +707,7 @@ export async function harvestContactsForCompany(
   {
     const s = await mineSocialLeg(company, domain, city);
     errors.push(...s.errors);
-    for (const n of s.names) {
-      // If the site leg produced no names at all, surface a name from this leg.
-      if (!contacts.some((c) => c.name)) {
-        for (const c of contacts) {
-          if (!c.name) { c.name = n; break; }
-        }
-      }
-    }
+    assignLegName(contacts, s.names);
     for (const c of s.contacts) {
       const k = digest(c);
       if (!seen.has(k)) seen.set(k, c);
@@ -637,22 +718,23 @@ export async function harvestContactsForCompany(
   {
     const t = await tinyfishLeg(company, domain, city);
     errors.push(...t.errors);
-    for (const n of t.names) {
-      if (!contacts.some((c) => c.name === n)) {
-        for (const c of contacts) {
-          if (!c.name) { c.name = n; break; }
-        }
-      }
-    }
+    assignLegName(contacts, t.names);
     for (const c of t.contacts) {
       const k = digest(c);
       if (!seen.has(k)) seen.set(k, c);
     }
   }
 
-  // 4. Public page reads through Agent Reach (Jina Reader backend, keyless).
+  // 4. Public page reads through Agent Reach (Jina Reader backend, keyless),
+    //    with a direct HTTPS fallback per page and the company deadline.
   {
-    const ar = await agentReachLeg(company, domain, city);
+    const remaining = options.deadlineMs
+      ? Math.max(0, options.deadlineMs - (Date.now() - startedAt))
+      : undefined;
+    const ar = await agentReachLeg(company, domain, city, {
+      fetcher: options.fetcher,
+      deadlineMs: remaining,
+    });
     errors.push(...ar.errors);
     for (const c of ar.contacts) {
       const k = digest(c);
