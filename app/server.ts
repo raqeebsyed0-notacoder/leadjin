@@ -179,7 +179,17 @@ function providerErrorResponse(res: any, error: unknown, message: string) {
 
 // --- FOUNDER MODE Configuration ---
 const FOUNDER_EMAIL = process.env.FOUNDER_EMAIL || '';
-const isFounder = (email: string) => FOUNDER_EMAIL ? email?.toLowerCase() === FOUNDER_EMAIL.toLowerCase() : false;
+const isFounder = (email?: string | null) =>
+  !!FOUNDER_EMAIL && typeof email === 'string' && email.toLowerCase() === FOUNDER_EMAIL.toLowerCase();
+
+/** Thrown by the auth limiter's skip predicate on malformed input (HTTP 400). */
+class RateLimitSkipError extends Error {
+  status = 400;
+  constructor(message: string) {
+    super(message);
+    this.name = 'RateLimitSkipError';
+  }
+}
 
 // ── Observability: redacted structured JSON logs with size-based rotation ────
 // Every console call is mirrored as one JSON line. Founder email addresses and
@@ -418,11 +428,54 @@ if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
   console.warn('[CONFIG] Missing GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET — Gmail integration disabled');
 }
 
-// LEADJIN_ADMIN_SECRET is required for unsubscribe token security
-if (!process.env.LEADJIN_ADMIN_SECRET) {
-  console.error('[CONFIG] FATAL: LEADJIN_ADMIN_SECRET is required for email unsubscribe security.');
-  console.error('[CONFIG] Generate a secure random string and set it as LEADJIN_ADMIN_SECRET.');
-  process.exit(1);
+// LEADJIN_ADMIN_SECRET is required for unsubscribe token security and for
+// encrypting stored API keys. It is not optional: without it the server must
+// refuse to boot rather than fall back to a known secret or plaintext storage.
+class MissingAdminSecretError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'MissingAdminSecretError';
+  }
+}
+
+function requireAdminSecret(): string {
+  const secret = process.env.LEADJIN_ADMIN_SECRET;
+  if (!secret) {
+    throw new MissingAdminSecretError(
+      'LEADJIN_ADMIN_SECRET is required: it signs unsubscribe tokens and encrypts stored API keys. ' +
+        'Generate a strong random value (e.g. openssl rand -hex 32) and set it as LEADJIN_ADMIN_SECRET; ' +
+        'the server refuses to start without it (no fallback secret, no plaintext storage).',
+    );
+  }
+  return secret;
+}
+
+const ADMIN_SECRET = requireAdminSecret();
+
+// B3: the product must never borrow the fleet .env for a provider key. A
+// gateway deployment carries its own API_SERVER_KEY / LEADJIN_GATEWAY_API_KEY;
+// without one, refuse to start with a named error instead of falling back to
+// the fleet file (which the product no longer reads).
+if (
+  process.env.NODE_ENV !== 'test' &&
+  LEADJIN_PROVIDER.trim() === 'gateway' &&
+  !(process.env.API_SERVER_KEY || process.env.LEADJIN_GATEWAY_API_KEY || '').trim()
+) {
+  throw new Error(
+    'gateway_key_missing: LEADJIN_PROVIDER=gateway requires API_SERVER_KEY ' +
+      '(or LEADJIN_GATEWAY_API_KEY) in the app environment; the fleet .env is not read',
+  );
+}
+
+/**
+ * Mask an address in operator logs. The domain is kept (it is what makes a
+ * deliverability or SMTP failure debuggable) but the local part is shortened,
+ * so a log line or a captured request no longer hands over a personal address.
+ */
+function maskEmail(email: string): string {
+  const at = email.indexOf('@');
+  if (at <= 0) return '***';
+  return `${email.slice(0, 1)}***${email.slice(at)}`;
 }
 
 if (startupWarnings > 0) console.warn(`[CONFIG] ${startupWarnings} env var(s) missing. Check your .env file.`);
@@ -594,6 +647,15 @@ const authLimiter = rateLimit({
   message: { error: 'Too many requests, please try again in 15 minutes.' },
   skip: (req) => {
     const email = req.body?.email;
+    // A non-string email is a malformed request, not a founder. Throw a named
+    // error instead of silently deciding the skip (the old predicate let a raw
+    // TypeError escape as an unclassified 500).
+    if (email !== undefined && email !== null && typeof email !== 'string') {
+      throw new RateLimitSkipError(
+        'rate_limit_skip_invalid_email: /api/auth/* body.email must be a string or omitted; ' +
+          'refusing to decide the limiter skip silently',
+      );
+    }
     return isFounder(email);
   }
 });
@@ -673,7 +735,7 @@ app.get("/api/health", (req, res) => {
 // Ollama fallback and the lazy gateway-key read) without importing its private
 // constants. Read-only: it never blocks or downgrades a request.
 const HEALTH_PROVIDER_KEY_ENV: Record<string, string> = {
-  gateway: '__gateway__',        // API_SERVER_KEY (env, then Hermes .env file)
+  gateway: '__gateway__',        // API_SERVER_KEY / LEADJIN_GATEWAY_API_KEY (env only)
   openrouter: 'OPENROUTER_API_KEY',
   together: 'TOGETHER_API_KEY',
   nvidia: 'NVIDIA_API_KEY',
@@ -692,15 +754,9 @@ const HEALTH_PROVIDER_MODEL: Record<string, string> = {
 let _healthGatewayKey: string | undefined;
 function healthGatewayKey(): string {
   if (_healthGatewayKey !== undefined) return _healthGatewayKey;
-  let k = (process.env.API_SERVER_KEY || '').trim();
-  if (!k) {
-    try {
-      const txt = readFileSync('/home/euphoria/euphoria-v2/.hermes/.env', 'utf8');
-      const m = txt.match(/^\s*API_SERVER_KEY\s*=\s*(.+)$/m);
-      if (m) k = m[1].trim().replace(/^["']|["']$/g, '');
-    } catch { /* key stays unset */ }
-  }
-  _healthGatewayKey = k || '';
+  // The app's own key only. The fleet .env is never read.
+  const k = (process.env.API_SERVER_KEY || process.env.LEADJIN_GATEWAY_API_KEY || '').trim();
+  _healthGatewayKey = k;
   return _healthGatewayKey;
 }
 
@@ -817,6 +873,15 @@ function requireServiceScope(scope: string) {
   };
 }
 
+// Scopes the app will mint. The only scope the codebase issues is 'jin:drive';
+// the issue route refuses anything else so a caller cannot widen a token past
+// what the rest of the app actually implements.
+const SERVICE_TOKEN_SCOPES = ['jin:drive'] as const;
+
+function isAllowedServiceScope(scope: string): boolean {
+  return (SERVICE_TOKEN_SCOPES as readonly string[]).includes(scope);
+}
+
 // ISSUE: caller proves it holds the app admin secret (Jin's service credential).
 app.post('/api/service-token/issue', (req, res) => {
   const secret = process.env.LEADJIN_ADMIN_SECRET;
@@ -827,7 +892,16 @@ app.post('/api/service-token/issue', (req, res) => {
   const requested = Array.isArray(req.body?.scopes)
     ? req.body.scopes.map((s: any) => String(s).slice(0, 48))
     : [];
-  const scopes = requested.length ? requested : ['jin:drive'];
+  const requestedScopes: string[] = requested.length ? requested : [...SERVICE_TOKEN_SCOPES];
+  const deniedScopes = requestedScopes.filter((scope) => !isAllowedServiceScope(scope));
+  if (deniedScopes.length > 0) {
+    return res.status(400).json({
+      error: 'scope not allowed',
+      denied: deniedScopes,
+      allowed: [...SERVICE_TOKEN_SCOPES] as string[],
+    });
+  }
+  const scopes = [...new Set(requestedScopes)];
   const ttl = Math.min(Math.max(parseInt(req.body?.ttlSeconds, 10) || 3600, 60), 86400);
   const token = issueServiceToken(identity, scopes, ttl);
   const payload = verifyServiceToken(token);
@@ -1564,16 +1638,13 @@ setInterval(() => {
 // --- API Key Encryption ---
 import { createCipheriv, createDecipheriv, scryptSync } from 'crypto';
 
-const ADMIN_ENCRYPTION_KEY = process.env.LEADJIN_ADMIN_SECRET
-  ? scryptSync(process.env.LEADJIN_ADMIN_SECRET, 'salt', 32)
-  : null;
+const ADMIN_ENCRYPTION_KEY = scryptSync(ADMIN_SECRET, 'salt', 32);
 
 const MAIL_CREDENTIALS_KEY = process.env.MAIL_CRED_KEY
   ? scryptSync(process.env.MAIL_CRED_KEY, 'mail-salt', 32)
   : null;
 
 function encryptApiKey(key: string): string {
-  if (!ADMIN_ENCRYPTION_KEY) return key; // Fallback if no secret set
   const iv = randomBytes(16);
   const cipher = createCipheriv('aes-256-gcm', ADMIN_ENCRYPTION_KEY, iv);
   let encrypted = cipher.update(key, 'utf8', 'hex');
@@ -1583,7 +1654,8 @@ function encryptApiKey(key: string): string {
 }
 
 function decryptApiKey(encryptedKey: string): string {
-  if (!ADMIN_ENCRYPTION_KEY || !encryptedKey.includes(':')) return encryptedKey; // Fallback
+  // Rows written before this fix may be plaintext; migrate them on read.
+  if (!encryptedKey.includes(':')) return encryptedKey;
   const [ivHex, authTagHex, encrypted] = encryptedKey.split(':');
   const iv = Buffer.from(ivHex, 'hex');
   const authTag = Buffer.from(authTagHex, 'hex');
@@ -1669,7 +1741,7 @@ app.post("/api/auth/register", async (req, res) => {
   // Founder gets instant elevation
   if (founder) {
     db.prepare("INSERT INTO users (email, password_hash, subscription_plan, monthly_searches_limit, plan, is_founder, is_admin, ramadan_override) VALUES (?, ?, 'founder', -1, 'founder', 1, 1, 1)").run(email, password_hash);
-    console.log(`[FOUNDER MODE] Account auto-created for ${email} with full privileges`);
+    console.log(`[FOUNDER MODE] Account auto-created for ${maskEmail(email)} with full privileges`);
   } else {
     const trialEnds = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().replace('T', ' ').split('.')[0];
     db.prepare("INSERT INTO users (email, password_hash, subscription_plan, monthly_searches_limit, plan, trial_ends_at) VALUES (?, ?, 'trial', -1, 'trial', ?)").run(email, password_hash, trialEnds);
@@ -1830,18 +1902,16 @@ app.post("/api/user/api-key", (req, res) => {
   res.json({ status: "ok", message: "API key saved" });
 });
 
-// GET: Check if user has API key (returns masked)
+// GET: Check if user has API key (returns hasKey only; S13: no key material
+// is echoed, masked or otherwise)
 app.get("/api/user/api-key", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
   const row = db.prepare("SELECT api_key FROM users WHERE id = ?").get(user.id) as any;
   const hasKey = !!(row?.api_key);
-  let maskedKey = null;
-  if (hasKey) {
-    const decryptedKey = decryptApiKey(row.api_key);
-    maskedKey = decryptedKey.substring(0, 6) + '•••••••••••••••' + decryptedKey.slice(-4);
-  }
-  res.json({ hasKey, maskedKey });
+  // Never decrypt or return the key itself — not even a masked preview. The
+  // caller only needs to know whether a key is saved.
+  res.json({ hasKey });
 });
 
 // DELETE: Remove user's API key
@@ -2403,12 +2473,12 @@ You have NO live web access in this environment — do not claim to have searche
 async function smtpVerify(email: string, domain: string): Promise<boolean> {
   // Rate limit check
   if (!canPerformSmtpProbe()) {
-    console.warn(`[SMTP] Rate limit exceeded for email verification: ${email}`);
+    console.warn(`[SMTP] Rate limit exceeded for email verification: ${maskEmail(email)}`);
     return false;
   }
 
   recordSmtpProbe();
-  console.log(`[SMTP] Probing ${email} via MX of ${domain}`);
+  console.log(`[SMTP] Probing ${maskEmail(email)} via MX of ${domain}`);
 
   try {
     const mxRecords = await dns.resolveMx(domain);
@@ -3814,7 +3884,7 @@ app.post("/api/leads/upload-csv/confirm", async (req, res) => {
 
   // Insert leads using same pattern as /api/leads/sync
   const insert = db.prepare(`
-    INSERT OR REPLACE INTO leads (lead_id, name, title, company, email, linkedin, industry, lead_score, vision_2030_score, vision_2030_program, vision_2030_alignment, user_id, stage_entered_at, email_verified, email_source)
+    INSERT INTO leads (lead_id, name, title, company, email, linkedin, industry, lead_score, vision_2030_score, vision_2030_program, vision_2030_alignment, user_id, stage_entered_at, email_verified, email_source)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT stage_entered_at FROM leads WHERE lead_id = ?), CURRENT_TIMESTAMP), ?, ?)
   `);
 
@@ -4339,7 +4409,7 @@ function injectEmailTracking(body: string, emailQueueId: number): string {
 function addUnsubscribeFooter(body: string, toEmail: string): string {
   const appUrl = process.env.APP_URL || 'http://localhost:3000';
   // HMAC-based unsubscribe token — prevents length-extension attacks vs plain hash(email+secret)
-  const unsubscribeToken = createHmac('sha256', process.env.LEADJIN_ADMIN_SECRET || 'leadjin-unsubscribe-fallback').update(toEmail).digest('hex').slice(0, 16);
+  const unsubscribeToken = createHmac('sha256', ADMIN_SECRET).update(toEmail).digest('hex').slice(0, 16);
   const unsubscribeUrl = `${appUrl}/unsubscribe?email=${encodeURIComponent(toEmail)}&token=${unsubscribeToken}`;
 
   const footer = `
@@ -4379,9 +4449,22 @@ app.post("/api/mail/accounts", (req, res) => {
     return res.status(400).json({ error: "address, smtp_host, and smtp_pass required" });
   }
   const encryptedPass = encryptMailCredentials(smtp_pass);
-  db.prepare(
-    "INSERT OR REPLACE INTO mail_accounts (user_id, address, smtp_host, smtp_pass_enc, created_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)"
-  ).run(user.id, address, smtp_host, encryptedPass);
+  const saveMailAccount = db.transaction(() => {
+    // Explicit, caller-scoped upsert keyed on (user_id, address). OR REPLACE
+    // keyed on the autoincrement id, which this statement never supplies, so
+    // it appended a duplicate row on every save instead of updating. The
+    // UPDATE can only touch this user's row for this address — it cannot
+    // reach another user's account or change its identity.
+    const updated = db.prepare(
+      "UPDATE mail_accounts SET smtp_host = ?, smtp_pass_enc = ? WHERE user_id = ? AND address = ?"
+    ).run(smtp_host, encryptedPass, user.id, address);
+    if (updated.changes === 0) {
+      db.prepare(
+        "INSERT INTO mail_accounts (user_id, address, smtp_host, smtp_pass_enc, created_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)"
+      ).run(user.id, address, smtp_host, encryptedPass);
+    }
+  });
+  saveMailAccount();
   res.json({ status: "saved" });
 });
 
@@ -5296,7 +5379,7 @@ const escapeHtml = (value: string): string =>
 function unsubscribeTarget(email: unknown, token: unknown): UnsubscribeTarget {
   if (!email || !token) return { ok: false, status: 400, error: 'Email and token are required' };
   const address = String(email).trim();
-  const expectedToken = createHmac('sha256', process.env.LEADJIN_ADMIN_SECRET || 'leadjin-unsubscribe-fallback').update(address).digest('hex').slice(0, 16);
+  const expectedToken = createHmac('sha256', ADMIN_SECRET).update(address).digest('hex').slice(0, 16);
   if (String(token) !== expectedToken) {
     return { ok: false, status: 400, error: 'Invalid unsubscribe link' };
   }
@@ -5369,6 +5452,12 @@ app.post("/api/quotations/create", (req, res) => {
   const { lead_id, items, notes, valid_days, currency, vat_rate, company_vat_number } = req.body;
   if (!lead_id || !items || !Array.isArray(items)) {
     return res.status(400).json({ error: "lead_id and items array are required" });
+  }
+
+  // S16: a quotation is written for the caller's own lead. Check ownership
+  // before the insert so a foreign lead_id cannot create an invoice row.
+  if (!ownedLead(db, lead_id, user.id)) {
+    return res.status(404).json({ error: 'lead_not_found' });
   }
 
   // Validate amounts are positive
@@ -5840,16 +5929,51 @@ app.get("/api/calendar/events", (req, res) => {
   res.json(events);
 });
 
+// --- Calendar feed token ----------------------------------------------------
+// Calendar clients cannot send Authorization headers, so the feed needs a
+// URL-borne credential. It must not be a session token: a session token is
+// valid on every authenticated route, so a link that lands in a log, a referrer
+// header or a third-party calendar client would expose the whole account.
+// This token is single-purpose and user-bound — the MAC covers the feed purpose
+// and the user id, and only the feed route verifies it. It is stable (a
+// subscription lives as long as the link) and is revoked by rotating
+// LEADJIN_ADMIN_SECRET, which is what the app secret already protects.
+const CALENDAR_FEED_PURPOSE = 'calendar-feed';
+
+function calendarFeedToken(userId: number): string {
+  return createHmac('sha256', ADMIN_SECRET).update(`${CALENDAR_FEED_PURPOSE}:${userId}`).digest('hex');
+}
+
+function isCalendarFeedToken(userId: number, token: unknown): boolean {
+  if (typeof token !== 'string' || token.length === 0) return false;
+  const expected = Buffer.from(calendarFeedToken(userId), 'utf8');
+  const supplied = Buffer.from(token, 'utf8');
+  return supplied.length === expected.length && timingSafeEqual(supplied, expected);
+}
+
+// Mint the caller's own feed link — the URL a calendar client subscribes to.
+// Auth-gated and scoped to the caller, so it cannot mint another user's feed.
+app.get("/api/calendar/feed-url", (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  const base = (process.env.APP_URL || "http://localhost:3000").replace(/\/+$/, "");
+  res.json({
+    url: `${base}/api/calendar/feed.ics?user_id=${encodeURIComponent(String(user.id))}&token=${encodeURIComponent(calendarFeedToken(user.id))}`,
+  });
+});
+
 // Open-source calendar feed: RFC 5545 iCalendar (.ics).
 // Subscribable from Thunderbird, Nextcloud, Radicale, Apple Calendar and any
-// CalDAV/iCalendar-compatible client. Calendar clients cannot send Bearer
-// headers, so a session token may be supplied as ?token= for subscriptions.
+// CalDAV/iCalendar-compatible client. The link carries a single-purpose feed
+// token for the caller's user id; it is not a session token and grants nothing
+// but this feed.
 app.get("/api/calendar/feed.ics", (req, res) => {
-  let user = getUserFromTokenCached(req) as any;
-  if (!user && typeof req.query.token === 'string' && req.query.token) {
-    const session = db.prepare("SELECT * FROM sessions WHERE token = ? AND expires_at > datetime('now')").get(req.query.token) as any;
-    if (session) user = db.prepare("SELECT * FROM users WHERE id = ?").get(session.user_id);
+  const rawUserId = req.query.user_id;
+  const userId = Number(Array.isArray(rawUserId) ? rawUserId[0] : rawUserId);
+  if (!Number.isInteger(userId) || userId <= 0 || !isCalendarFeedToken(userId, req.query.token)) {
+    return res.status(401).json({ error: "authentication required" });
   }
+  const user = db.prepare("SELECT * FROM users WHERE id = ?").get(userId) as any;
   if (!user) return res.status(401).json({ error: "authentication required" });
 
   const events = db.prepare("SELECT id, start_time, end_time, summary, status FROM bookings WHERE user_id = ? ORDER BY start_time ASC").all(user.id) as any[];
@@ -6105,7 +6229,7 @@ app.post("/api/unsubscribe", (req, res) => {
   if (!email || !token) return replyOnce(res)(400, { error: "email and token required" });
 
   // Verify HMAC-based unsubscribe token
-  const expectedToken = createHmac('sha256', process.env.LEADJIN_ADMIN_SECRET || 'leadjin-unsubscribe-fallback').update(email).digest('hex').slice(0, 16);
+  const expectedToken = createHmac('sha256', ADMIN_SECRET).update(email).digest('hex').slice(0, 16);
   if (token !== expectedToken) {
     return replyOnce(res)(400, { error: "Invalid unsubscribe token" });
   }
@@ -8909,8 +9033,10 @@ app.post('/api/jin/telegram', (req, res) => {
 });
 
 app.post('/api/jin/telegram/test', async (req, res) => {
-  const user = requireAuth(req, res) as any;
-  if (!user) return;
+  // S14: the test drives the GLOBAL bot configuration (and can reach the
+  // admin's channel), so only an admin may run it. Any other authenticated
+  // user gets 403; the global state is untouched.
+  if (!requireAdmin(req, res)) return;
   const result = await testTelegram(db);
   if (result.reason === 'not_configured') return res.status(400).json({ error: 'not_configured' });
   res.json({ result, status: telegramStatus(db) });

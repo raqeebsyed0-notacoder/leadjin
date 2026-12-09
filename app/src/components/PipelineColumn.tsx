@@ -3,6 +3,7 @@ import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { TrendingUp, Plus } from 'lucide-react';
 import { SortableLeadCard } from './SortableLeadCard';
+import { EmptyState } from './EmptyState';
 import type { LeadjinLead } from '../services/geminiService';
 
 interface PipelineColumnProps {
@@ -38,9 +39,9 @@ export const PipelineColumn = ({ id, title, leads, language, metrics, t, arabicC
             </div>
           </div>
         </div>
-        
+
         <div className="h-1 w-full bg-app-accent/5 rounded-full overflow-hidden">
-          <motion.div 
+          <motion.div
             initial={{ width: 0 }}
             animate={{ width: `${metrics.probability}%` }}
             className="h-full bg-app-accent"
@@ -48,7 +49,7 @@ export const PipelineColumn = ({ id, title, leads, language, metrics, t, arabicC
         </div>
       </div>
 
-      <div 
+      <div
         ref={setNodeRef}
         className="flex-1 space-y-4 overflow-y-auto pr-2 custom-scrollbar min-h-[200px]"
       >
@@ -57,12 +58,13 @@ export const PipelineColumn = ({ id, title, leads, language, metrics, t, arabicC
             <SortableLeadCard key={lead.lead_id} lead={lead} language={language} arabicCardMode={arabicCardMode} setSelectedLead={setSelectedLead} />
           ))}
         </SortableContext>
-        
+
         {leads.length === 0 && (
-          <div className="h-32 border-2 border-dashed border-app-border/10 rounded-3xl flex flex-col items-center justify-center gap-2 opacity-20 grayscale">
-            <Plus size={20} />
-            <p className="type-caption uppercase tracking-widest font-bold">{t.empty}</p>
-          </div>
+          <EmptyState
+            title={t.empty}
+            icon={<Plus size={20} aria-hidden="true" />}
+            compact
+          />
         )}
       </div>
     </div>

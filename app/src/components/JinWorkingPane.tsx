@@ -18,6 +18,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, Bot, Loader2, RotateCcw, X } from 'lucide-react';
+import { EmptyState } from './EmptyState';
 import { STREAM_KINDS, type StreamEvent } from '../services/stream';
 
 type Language = 'en' | 'ar';
@@ -310,9 +311,7 @@ const JinWorkingPane: React.FC<JinWorkingPaneProps> = ({ authToken, language = '
 
       <div className="jin-transcript custom-scrollbar" role="log" aria-live="polite" aria-relevant="additions">
         {view.steps.length === 0 ? (
-          <div className="jin-empty">
-            <p>{copy.emptyLog}</p>
-          </div>
+          <EmptyState compact title={copy.emptyLog} />
         ) : (
           view.steps.map((step) => (
             <div key={step.id} className="jin-row is-assistant">

@@ -9,6 +9,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, ChevronDown, Columns3, Filter, Save, X } from 'lucide-react';
 import { STAGES, daysInStage, money, stageOf, text, type Lead } from './types';
+import { EmptyState } from '../components/EmptyState';
 
 type ColId = 'company' | 'name' | 'title' | 'status' | 'industry' | 'value' | 'score' | 'days' | 'email' | 'owner' | 'created';
 
@@ -315,13 +316,13 @@ export const TableView: React.FC<Props> = ({ leads, selectedIds, onSelect, onOpe
       </table>
 
       {rows.length === 0 && (
-        <div className="crm-state">
-          <h2>{leads.length === 0 ? 'No leads yet' : 'No rows match these filters'}</h2>
-          <p>{leads.length === 0 ? 'Harvest leads or import a CSV to fill the pipeline.' : 'Clear the filters or change the search to see more records.'}</p>
-          {(statuses.length > 0 || industry || query) && (
-            <button type="button" className="crm-btn" onClick={() => { setStatuses([]); setIndustry(''); onQuery(''); }}>Clear filters</button>
-          )}
-        </div>
+        <EmptyState
+          className="crm-state flex-1 min-h-[200px]"
+          title={leads.length === 0 ? 'No leads yet' : 'No rows match these filters'}
+          description={leads.length === 0 ? 'Harvest leads or import a CSV to fill the pipeline.' : 'Clear the filters or change the search to see more records.'}
+          actionLabel={statuses.length > 0 || industry || query ? 'Clear filters' : undefined}
+          onAction={statuses.length > 0 || industry || query ? () => { setStatuses([]); setIndustry(''); onQuery(''); } : undefined}
+        />
       )}
     </div>
   );

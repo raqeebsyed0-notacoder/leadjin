@@ -14,6 +14,7 @@ import { RecordPanel } from './RecordPanel';
 import { CommandPalette, type Command } from './CommandPalette';
 import { STAGES, money, text, type Lead } from './types';
 import { useCrm } from './useCrm';
+import { EmptyState } from '../components/EmptyState';
 import './crm.css';
 
 interface Props { authToken: string; onClose: () => void; }
@@ -169,10 +170,11 @@ export const CrmWorkspace: React.FC<Props> = ({ authToken, onClose }) => {
             {[0, 1, 2, 3].map((i) => <div key={i} className="crm-col"><div className="crm-skeleton" style={{ margin: 8 }} /></div>)}
           </div>
         ) : crm.leads.length === 0 ? (
-          <div className="crm-state" style={{ flex: 1 }}>
-            <h2>No leads yet</h2>
-            <p>Run a harvest or import a CSV. The board fills from real lead rows only.</p>
-          </div>
+          <EmptyState
+            className="flex-1 min-h-[240px]"
+            title="No leads yet"
+            description="Run a harvest or import a CSV. The board fills from real lead rows only."
+          />
         ) : view === 'board' ? (
           <Board leads={filtered} selectedId={open?.lead_id ?? null} onOpen={(lead) => setOpen(lead)} onMove={move} />
         ) : (

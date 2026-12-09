@@ -25,6 +25,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, KeyRound, Loader2, Save, Search, Server } from 'lucide-react';
 import { i18n } from '../services/i18n';
 import { ProviderHealthPanel } from './ProviderHealth';
+import { EmptyState } from './EmptyState';
 
 export type ModelMode = 'byok' | 'local';
 
@@ -481,13 +482,11 @@ export default function AiConnectionSettings({ authToken }: AiConnectionSettings
       </div>
 
       {detectedModels !== null && detectedModels.length === 0 && (
-        <div className="flex items-start gap-3 rounded-2xl border border-app-border glass px-4 py-3">
-          <Search size={16} className="mt-0.5 shrink-0 opacity-40" aria-hidden="true" />
-          <div className="space-y-1">
-            <p className={labelClass}>{i18n.t('aiDetectedModels')}</p>
-            <p className="text-sm">{i18n.t('aiNoModels')}</p>
-          </div>
-        </div>
+        <EmptyState
+          compact
+          title={i18n.t('aiDetectedModels')}
+          description={i18n.t('aiNoModels')}
+        />
       )}
       {detectedModels && detectedModels.length > 0 && (
         <div className="space-y-3">

@@ -19,9 +19,9 @@
  *   - 'nous'       → Nous Portal free tier https://inference-api.nousresearch.com/v1
  *                    Default model: stepfun/step-3.7-flash:free. $0 plan, no card.
  *
- * Cloud routing: the gateway leg reads its API key from
- * /home/euphoria/euphoria-v2/.hermes/.env (scope: the agent wiring below the
- * app, not the app .env). The app .env is NEVER written to or printed.
+ * Cloud routing: the gateway leg uses the app's own API_SERVER_KEY (or
+ * LEADJIN_GATEWAY_API_KEY) from the process environment. The product never
+ * reads the fleet .env file, and the app .env is NEVER written to or printed.
  * Free serverless keys are read from the app .env.
  *
  * Model choke point: every legacy model literal carried by src/services/**
@@ -41,8 +41,6 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { fileURLToPath } from 'node:url';
 import { resolve, join } from 'node:path';
-// Autopilot v1: brain-slot descriptions are owned by the F3 module.
-import { describeBrainSlot } from './brainSlot.js';
 
 // ---------------------------------------------------------------------------
 // Provider configuration
@@ -68,29 +66,34 @@ const TIER_MODEL_OVERRIDES: Record<ModelTier, string | undefined> = {
 
 // Cloud leg (Finder override): Hermes API gateway, OpenAI-compatible.
 const GATEWAY_BASE = 'http://127.0.0.1:8645/v1';
-// API key is read from /home/euphoria/euphoria-v2/.hermes/.env by the caller
-// wiring; never read from the app .env and never printed.
-// Cloud API key: resolved LAZILY (at call time), so it works whether the
-// process env was populated before or after this module loaded. The key lives
-// in the Hermes env (the agent wiring below the app) — never in the app .env,
-// never copied into another file, and never printed.
+// Cloud API key: the app's own API_SERVER_KEY (or LEADJIN_GATEWAY_API_KEY)
+// from the process environment, resolved LAZILY (at call time) so it works
+// whether the process env was populated before or after this module loaded.
+// The fleet .env is never read; the key is never copied into another file and
+// never printed.
+/** Thrown when the gateway is selected but the app's own key is absent. */
+export class GatewayKeyMissingError extends Error {
+  constructor() {
+    super(
+      'gateway_key_missing: API_SERVER_KEY (or LEADJIN_GATEWAY_API_KEY) is not set in the app environment; ' +
+        'the gateway provider needs its own key and the fleet .env is never read',
+    );
+    this.name = 'GatewayKeyMissingError';
+    (this as Error & { code?: string }).code = 'gateway_key_missing';
+  }
+}
+
 let _gatewayKey: string | undefined;
 function getGatewayApiKey(): string {
   // A BYOK caller's stored key is the gateway credential for this request when
-  // the caller selected the gateway provider; the process cache/env is the
+  // the caller selected the gateway provider; the process env is the
   // server-side default for non-BYOK calls.
   const prefs = getUserAiPreferences();
   if (prefs?.mode === 'byok' && prefs.apiKey) return prefs.apiKey;
   if (_gatewayKey !== undefined) return _gatewayKey;
-  let k = (process.env.API_SERVER_KEY || '').trim();
-  if (!k) {
-    try {
-      const txt = readFileSync('/home/euphoria/euphoria-v2/.hermes/.env', 'utf8');
-      const m = txt.match(/^\s*API_SERVER_KEY\s*=\s*(.+)$/m);
-      if (m) k = m[1].trim().replace(/^["']|["']$/g, '');
-    } catch { /* leave unset */ }
-  }
-  _gatewayKey = k || '';
+  const k = (process.env.API_SERVER_KEY || process.env.LEADJIN_GATEWAY_API_KEY || '').trim();
+  if (!k) throw new GatewayKeyMissingError();
+  _gatewayKey = k;
   return _gatewayKey;
 }
 const CLOUD_MODEL = 'google/flash-2.5-flash-lite';
@@ -861,22 +864,11 @@ export function getGenAI(userApiKey?: string): GenAIClient {
     };
   }
 
-  // Gateway fail-safe: non-silent downgrade when the gateway key is absent.
-  if (provider === PROVIDER_GATEWAY && !configuredKey(getGatewayApiKey)) {
-    console.error(`[genaiClient] ${provider} requires an API key, falling back to local ollama (brain slot: ${describeBrainSlot().provider})`);
-    return {
-      models: {
-        async generateContent(params: { model?: string; contents: unknown; config?: Record<string, unknown> }): Promise<GenAIResult> {
-          const result = await callOllama({ model: resolveModel(PROVIDER_OLLAMA, params.model), contents: params.contents, config: params.config });
-          // Caller-visible signal: the gateway leg was skipped (no API_SERVER_KEY),
-          // so callers must not report this as a gateway-grounded answer.
-          return { ...result, fallbackFrom: PROVIDER_GATEWAY, fallbackReason: 'missing API_SERVER_KEY' };
-        },
-        async generateContentStream(params: { model?: string; contents: unknown; config?: Record<string, unknown> }): Promise<AsyncIterable<{ text: string; model?: string }>> {
-          return generateContentStream({ base: OLLAMA_BASE, chatPath: '/api/chat', model: resolveModel(PROVIDER_OLLAMA, params.model), apiKey: null, messages: buildMessages(params.contents), config: params.config });
-        },
-      },
-    };
+  // Gateway is a paid cloud leg: a missing app key is a named configuration
+  // error, not a silent downgrade to local Ollama (local is opt-in in
+  // production, and a local answer would not be the gateway answer).
+  if (provider === PROVIDER_GATEWAY) {
+    getGatewayApiKey(); // throws GatewayKeyMissingError when unset
   }
 
   return {

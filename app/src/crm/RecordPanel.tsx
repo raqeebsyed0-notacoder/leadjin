@@ -6,6 +6,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { daysInStage, domainOf, money, stageOf, text, type Lead } from './types';
+import { EmptyState } from '../components/EmptyState';
 
 interface Interaction { type: string; summary: string; date: string; outcome?: string }
 
@@ -126,7 +127,11 @@ export const RecordPanel: React.FC<Props> = ({ lead, allLeads, authToken, onClos
             {events === null && <p className="type-label" style={{ color: 'var(--text-tertiary)' }}>Loading activity…</p>}
             {eventsError && <p role="alert" className="type-label" style={{ color: 'var(--state-danger-fg)' }}>{eventsError}</p>}
             {events && events.length === 0 && !eventsError && (
-              <p className="type-label" style={{ color: 'var(--text-tertiary)' }}>No recorded activity for this lead yet. Only real events appear here.</p>
+              <EmptyState
+                compact
+                title="No recorded activity"
+                description="Only real events appear here."
+              />
             )}
             {events && events.length > 0 && (
               <ul className="crm-timeline">
@@ -159,7 +164,7 @@ export const RecordPanel: React.FC<Props> = ({ lead, allLeads, authToken, onClos
 
         {tab === 'contacts' && (
           contacts.length === 0
-            ? <p className="type-label" style={{ color: 'var(--text-tertiary)' }}>No other contacts at this company.</p>
+            ? <EmptyState compact title="No other contacts" description="This is the only contact at this company." />
             : (
               <ul className="crm-timeline">
                 {contacts.map((c) => (

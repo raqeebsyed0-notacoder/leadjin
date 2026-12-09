@@ -4,3 +4,4 @@ export { PipelineColumn } from './PipelineColumn';
 export { MobileLeadCard } from './MobileLeadCard';
 export { LeadSkeleton } from './LeadSkeleton';
 export { OnboardingModal } from './OnboardingModal';
+export { EmptyState } from './EmptyState';

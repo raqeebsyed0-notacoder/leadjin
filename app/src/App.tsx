@@ -15,6 +15,7 @@ import { AskJinDock, type AskJinMessage } from './components/autopilot/AskJinDoc
 // Locale singleton read by AutopilotHome / AskJinDock (task lj-ar/layout-fix2).
 import { i18n } from './services/i18n';
 import AiConnectionSettings from './components/AiConnectionSettings';
+import { EmptyState } from './components/EmptyState';
 // Layout fixes B/C/D for the docked working pane and floating launcher.
 import './components/autopilot/jin-layout.css';
 // Task 2G: Lazy load LandingPage for performance
@@ -333,10 +334,12 @@ const PipelineColumn = ({ id, title, leads, language, metrics, t }: any) => {
         </SortableContext>
         
         {leads.length === 0 && (
-          <div className="h-32 border-2 border-dashed border-app-border/10 rounded-3xl flex flex-col items-center justify-center gap-2 opacity-20 grayscale">
-            <Plus size={20} />
-            <p className="type-caption uppercase tracking-widest font-bold">{t.empty}</p>
-          </div>
+          <EmptyState
+            compact
+            title={t.empty}
+            icon={<Plus size={20} aria-hidden="true" />}
+            className="min-h-[200px]"
+          />
         )}
       </div>
     </div>
@@ -3764,10 +3767,13 @@ const canvas = await html2canvas(element, {
                     </ResponsiveContainer>
                   </div>
                 ) : (
-                  <div className="h-64 flex flex-col items-center justify-center text-center opacity-20 gap-2">
-                    <TrendingUp size={32} />
-                    <p className="type-caption uppercase tracking-widest font-bold">No Pipeline Activity</p>
-                  </div>
+                  <EmptyState
+                    compact
+                    icon={<TrendingUp size={32} />}
+                    title="No Pipeline Activity"
+                    description="Harvest leads and log activity to see the funnel here."
+                    className="h-64"
+                  />
                 )}
               </div>
 
@@ -3796,10 +3802,13 @@ const canvas = await html2canvas(element, {
                     </ResponsiveContainer>
                   </div>
                 ) : (
-                  <div className="h-64 flex flex-col items-center justify-center text-center opacity-20 gap-2">
-                    <Send size={32} />
-                    <p className="type-caption uppercase tracking-widest font-bold">No Outreach Data</p>
-                  </div>
+                  <EmptyState
+                    compact
+                    icon={<Send size={32} />}
+                    title="No Outreach Data"
+                    description="No outreach activity recorded in this range yet."
+                    className="h-64"
+                  />
                 )}
               </div>
 
@@ -4278,7 +4287,7 @@ const canvas = await html2canvas(element, {
                                 <p className="text-3xl font-light">{creditsBalance.remaining.toLocaleString()} <span className="text-sm opacity-50 font-normal">credits remaining</span></p>
                                 <p className="text-xs opacity-40 mt-1">{creditsBalance.used.toLocaleString()} used of {creditsBalance.total.toLocaleString()} total</p>
                               </div>
-                              {creditsBalance.transactions && creditsBalance.transactions.length > 0 && (
+                              {creditsBalance.transactions && creditsBalance.transactions.length > 0 ? (
                                 <div className="space-y-2 pt-4 border-t border-app-border/10">
                                   <p className="type-caption font-bold uppercase tracking-widest opacity-40">Recent Transactions</p>
                                   {creditsBalance.transactions.slice(0, 5).map((tx, i) => (
@@ -4290,6 +4299,13 @@ const canvas = await html2canvas(element, {
                                     </div>
                                   ))}
                                 </div>
+                              ) : (
+                                <EmptyState
+                                  compact
+                                  title="No Recent Transactions"
+                                  description="Transactions will appear here after you use credits or add a top-up."
+                                  className="pt-4 border-t border-app-border/10"
+                                />
                               )}
                             </div>
                           ) : (
@@ -4432,6 +4448,12 @@ const canvas = await html2canvas(element, {
                                     </div>
                                   </div>
                                 ))}
+                                {emailTemplates.length === 0 && (
+                                  <EmptyState
+                                    title="Email Templates"
+                                    description="No outreach templates yet. Create one to start outreach."
+                                  />
+                                )}
                                 <button 
                                   onClick={() => setEditingTemplate({ name: '', subject: '', body: '' })}
                                   className="w-full py-4 glass border-dashed border-2 rounded-2xl type-caption font-bold uppercase tracking-widest hover:border-app-accent hover:text-app-accent transition-all flex items-center justify-center gap-2"

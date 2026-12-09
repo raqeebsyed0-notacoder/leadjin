@@ -17,6 +17,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, Bot, Loader2, RotateCcw, Send, X } from 'lucide-react';
 import { STREAM_KINDS, type StreamEvent } from '../services/stream';
+import { EmptyState } from './EmptyState';
 import { renderJinContent } from './JinMessageRenderer';
 
 type Language = 'en' | 'ar';
@@ -336,12 +337,12 @@ const JinEmployeeDashboard: React.FC<JinDashboardProps> = ({
 
       <div className="jin-transcript custom-scrollbar" role="log" aria-live="polite" aria-relevant="additions">
         {messages.length === 0 ? (
-          <div className="jin-empty">
-            <p>{copy.empty}</p>
-            <button type="button" className="jin-suggestion" onClick={() => void sendMessage(copy.suggestion)}>
-              {copy.suggestion}
-            </button>
-          </div>
+          <EmptyState
+            compact
+            title={copy.empty}
+            actionLabel={copy.suggestion}
+            onAction={() => void sendMessage(copy.suggestion)}
+          />
         ) : (
           messages.map((message) => (
             <div

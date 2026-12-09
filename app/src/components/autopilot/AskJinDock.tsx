@@ -13,6 +13,7 @@
 import React, { useState } from 'react';
 import { Bot, Send } from 'lucide-react';
 import { i18n } from '../../services/i18n';
+import { EmptyState } from '../EmptyState';
 
 export interface AskJinMessage {
   id: string;
@@ -88,7 +89,7 @@ export const AskJinDock: React.FC<AskJinDockProps> = ({
           className="flex max-h-56 flex-1 flex-col gap-2 overflow-y-auto rounded-2xl p-2"
         >
           {messages.length === 0 ? (
-            <p className="text-xs opacity-40 text-center">{t('askjin.noMessages')}</p>
+            <EmptyState compact title={t('askjin.noMessages')} />
           ) : (
             messages.map((message) => (
               <div

@@ -8,6 +8,7 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { STAGES, daysInStage, initials, money, stageOf, text, type Lead } from './types';
+import { EmptyState } from '../components/EmptyState';
 
 interface BoardProps {
   leads: Lead[];
@@ -145,7 +146,12 @@ export const Board: React.FC<BoardProps> = ({ leads, selectedId, onOpen, onMove 
             </header>
             <div className="crm-col__body">
               {rows.length === 0 ? (
-                <p className="crm-empty-col" style={{ cursor: 'default' }}>No leads in this stage</p>
+                <EmptyState
+                  compact
+                  title="No leads in this stage"
+                  description="Drop a card here or add a lead to this stage."
+                  className="min-h-[88px]"
+                />
               ) : rows.map((lead) => (
                 <Card
                   key={lead.lead_id}

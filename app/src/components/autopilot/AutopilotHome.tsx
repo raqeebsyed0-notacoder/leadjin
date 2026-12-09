@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { i18n } from '../../services/i18n';
 import { ProviderHealthPanel, useProviderHealth } from '../ProviderHealth';
+import { EmptyState } from '../EmptyState';
 
 // ---------------------------------------------------------------------------
 // Props - exact names the wiring lane passes in
@@ -175,9 +176,10 @@ export const AutopilotHome: React.FC<AutopilotHomeProps> = ({
               </ul>
             )}
             {engineRows.length === 0 && (
-              <p className="mt-3 text-xs opacity-50">
-                {i18n.locale === 'ar' ? 'لم يعمل أي محرك اليوم بعد.' : 'No engines ran today yet.'}
-              </p>
+              <EmptyState
+                compact
+                title={i18n.locale === 'ar' ? 'لم يعمل أي محرك اليوم بعد.' : 'No engines ran today yet.'}
+              />
             )}
           </section>
         ) : (

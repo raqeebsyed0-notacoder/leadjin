@@ -3,7 +3,7 @@ import * as http from 'http';
 import Database from 'better-sqlite3';
 import { resolve } from 'path';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { copyFileSync, openSync, readFileSync } from 'node:fs';
+import { copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -275,7 +275,6 @@ describe('1. Session revocation', () => {
 // test ceiling so a full-suite run does not spend the auth budget.
 const RATE_PORT = Number(process.env.RATE_PORT || 3790);
 let rateServer: ChildProcess | undefined;
-let rateLog = '';
 
 describe('2. Rate limiting behind a proxy', () => {
   let rateDb = '';
@@ -283,8 +282,6 @@ describe('2. Rate limiting behind a proxy', () => {
   beforeAll(async () => {
     rateDb = join(tmpdir(), `lj-rate-${process.pid}-${Date.now()}.db`);
     copyFileSync(DB_PATH, rateDb);
-    rateLog = join(tmpdir(), `lj-rate-boot-${process.pid}.log`);
-    const logFd = openSync(rateLog, 'w');
     rateServer = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
       cwd: resolve(__dirname, '..'),
       env: {
@@ -298,7 +295,7 @@ describe('2. Rate limiting behind a proxy', () => {
         LEADJIN_ADMIN_SECRET:
           process.env.LEADJIN_ADMIN_SECRET || 'test-only-rate-limit-secret',
       },
-      stdio: ['ignore', logFd, logFd],
+      stdio: 'ignore',
     });
     upstreamPort = RATE_PORT;
     for (let i = 0; i < 80; i += 1) {
@@ -310,9 +307,7 @@ describe('2. Rate limiting behind a proxy', () => {
       }
       await new Promise((r) => setTimeout(r, 250));
     }
-    throw new Error(
-      `rate-limit server never became healthy on ${RATE_PORT}; boot log:\n${readFileSync(rateLog, 'utf8').slice(-2000)}`,
-    );
+    throw new Error(`rate-limit server never became healthy on ${RATE_PORT}`);
   }, 60000);
 
   afterAll(() => {

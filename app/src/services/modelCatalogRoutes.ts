@@ -1,5 +1,4 @@
 import { Router } from 'express';
-import { readFileSync } from 'fs';
 
 /**
  * modelCatalogRoutes.ts — live provider catalogue endpoint.
@@ -86,23 +85,15 @@ const ALL_PROVIDERS: readonly string[] = (() => {
 })();
 
 /**
- * Credential check, mirroring server.ts getLiveProviderInfo() (line 325-345).
- * The gateway leg reads API_SERVER_KEY (including the value carried in the
- * Hermes .env file); every other keyed provider reads process.env[keyEnv].
+ * Credential check, mirroring server.ts getLiveProviderInfo().
+ * The gateway leg reads the app's own API_SERVER_KEY / LEADJIN_GATEWAY_API_KEY
+ * from process.env only; every other keyed provider reads process.env[keyEnv].
+ * The fleet .env is never read.
  */
 function credentialPresent(provider: string, keyEnv: string | undefined): boolean {
   if (provider === 'ollama') return true;
   if (keyEnv === '__gateway__') {
-    let key = (process.env.API_SERVER_KEY || '').trim();
-    if (!key) {
-      try {
-        const txt = readFileSync('/home/euphoria/euphoria-v2/.hermes/.env', 'utf8');
-        const m = txt.match(/^\s*API_SERVER_KEY\s*=\s*(.+)$/m);
-        if (m) key = m[1].trim().replace(/^["\']/, '').replace(/["']$/, '');
-      } catch {
-        // .hermes/.env may not exist — key stays unset.
-      }
-    }
+    const key = (process.env.API_SERVER_KEY || process.env.LEADJIN_GATEWAY_API_KEY || '').trim();
     return !!key;
   }
   return !!(process.env[keyEnv!] || '').trim();
