@@ -83,6 +83,7 @@ vi.stubGlobal('fetch', async (input: any, init?: any) => {
 });
 
 let serverUp = false;
+let serverModule: typeof import('../server.js') | null = null;
 
 async function waitForHealth(): Promise<void> {
   for (let i = 0; i < 240; i += 1) {
@@ -141,8 +142,10 @@ beforeAll(async () => {
   process.env.NODE_ENV = 'test';
   process.env.LEADJIN_ADMIN_SECRET = ADMIN_SECRET;
   process.env.LEADJIN_PROVIDER = 'ollama'; // process default; the caller's provider must win in BYOK
-  // The real server.ts starts listening on import (startServer() is module-level).
-  await import('../server.js');
+  // LJ-010/LJ-011: server.ts no longer starts on import (entry-module guard, and
+  // no module-import timers). An in-process import starts the server explicitly.
+  serverModule = await import('../server.js');
+  await serverModule.startServer();
   await waitForHealth();
   serverUp = true;
 }, 120_000);
@@ -150,8 +153,9 @@ beforeAll(async () => {
 afterAll(() => {
   vi.unstubAllGlobals();
   if (serverUp) {
-    // The server keeps the worker's event loop alive; vitest reaps the worker
-    // after the file finishes, so nothing else to shut down here.
+    // LJ-011: stop the tracked background timers; the listener itself is reaped
+    // with the worker when the file finishes.
+    serverModule?.stopServer();
   }
   rmSync(TMP_DIR, { recursive: true, force: true });
 });
