@@ -9199,13 +9199,32 @@ function classifyApiError(err: unknown): { status: number; code: string; error: 
   if (err instanceof ProviderError) {
     return { ...apiErrorMeta(err.code), code: err.code };
   }
-  const candidate = err as { code?: unknown; name?: unknown; message?: unknown } | null;
+  const candidate = err as { code?: unknown; name?: unknown; message?: unknown; status?: unknown; statusCode?: unknown } | null;
   if (candidate && typeof candidate === "object") {
     if (typeof candidate.code === "string" && API_ERROR_CATALOG[candidate.code]) {
       return { ...apiErrorMeta(candidate.code), code: candidate.code };
     }
     if (candidate.name === "ProviderError") {
       return { ...apiErrorMeta("provider_error"), code: "provider_error" };
+    }
+    // http-errors (body-parser etc.) attach a numeric status/statusCode;
+    // honour it so e.g. a malformed JSON body is a 400, not a 500.
+    const numeric = typeof candidate.status === "number"
+      ? candidate.status
+      : typeof candidate.statusCode === "number"
+        ? candidate.statusCode
+        : null;
+    if (numeric !== null && numeric >= 400 && numeric <= 599) {
+      for (const [code, meta] of Object.entries(API_ERROR_CATALOG)) {
+        if (meta.status === numeric) {
+          return { ...meta, code };
+        }
+      }
+      return {
+        status: numeric,
+        error: numeric >= 500 ? "Internal Server Error" : "Bad Request",
+        code: numeric >= 500 ? "internal_error" : "bad_request",
+      };
     }
     const message = String(candidate.message ?? err ?? "").toLowerCase();
     if (message.includes("model_not_configured") || message.includes("model not configured")) {

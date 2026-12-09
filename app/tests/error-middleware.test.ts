@@ -123,4 +123,16 @@ describe('L2.1 error middleware', () => {
     expect(typeof body.code).toBe('string');
     expect((body.code as string).length).toBeGreaterThan(0);
   });
+
+  it('malformed JSON body on an /api route returns 400 with the { error, code } shape', async () => {
+    const res = await realFetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{"email": "broken',
+    });
+    expect(res.status).toBe(400);
+    const body = await assertJsonErrorShape(res);
+    expect(body.code).toBe('bad_request');
+    expect(body.error).toBe('Bad Request');
+  });
 });

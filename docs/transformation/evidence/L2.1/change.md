@@ -99,3 +99,25 @@ stubbed to reject, in-process `startServer()`):
   not a hang, no unhandled rejection).
 
 Test suite not run in full locally per lane rules; CI runs it.
+
+## Follow-up (same lane): honour err.status / err.statusCode
+
+Reproduced with a one-off probe: `POST /api/auth/register` with a malformed
+JSON body answered `500 {"error":"Internal Server Error","code":"internal_error"}`
+— the shape was stable but the status was wrong (body-parser's http-errors
+value carries `status: 400`, which `classifyApiError` ignored).
+
+Fix at the source, `app/server.ts` (`classifyApiError`): before the message
+heuristics, a numeric `err.status`/`err.statusCode` in [400, 599] is honoured —
+mapped to the catalog entry with that status when one exists, else answered
+with that status and the generic 4xx/5xx code (`bad_request`/`internal_error`).
+Candidate type widened to carry `status?`/`statusCode?`.
+
+Re-probe after the fix: malformed JSON → `400 {"error":"Bad Request","code":"bad_request"}`.
+
+New assertion in `app/tests/error-middleware.test.ts` (third test): malformed
+JSON body on an `/api` route must return `400` with
+`{ error: 'Bad Request', code: 'bad_request' }`.
+
+Verification after the fix: `npx tsc --noEmit -p tsconfig.server.json` exit 0;
+`vitest run` (temp single-file config) — Test Files 1 passed, Tests 3 passed.
