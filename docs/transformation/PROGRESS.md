@@ -61,6 +61,8 @@ Run state: W0 in progress. **No owner contact until the final report (19.1.2).**
 - 2026-12-09: **L0.1 done** — both DBs located, checksummed, restore-drilled, receipt written (`evidence/L0.1/custody-receipt.md`).
 - 2026-12-09: W0 baseline captured (`evidence/W0-baseline/baseline.md`): 218 routes, 9060 lines, 57 tests, landing sha 0399c68d.
 - 2026-12-09: Committed run scaffolding to `transform/main` (`63cfa7d`) and pushed; CI queued (run 48372935458). Prior CI runs on `fix/p0-tenancy` all failed — the baseline red that L0.2 fixes.
+- 2026-12-09: CI on `transform/L0.2` (run 48373667652): **56/57 test files, 394 tests pass** — the LJ-010 entry-module fix works. One file fails: `ai-settings-wiring.test.ts` ("throwaway server on :3761 did not become healthy"), because it imports `server.js` in-process and relied on the old import-time start. Steered the lane owner with the fix: export `startServer` and call it in the test.
+- 2026-12-09: L1.8 recon evidence landed (`evidence/L1.8/recon.md`). W0 lanes still in flight; all five children running on pool solar-mini-4-5.
 
 ## Foreman second-model review (2026-12-09)
 Reviewer: nous / upstage/solar-mini-4-5 (different model from author). Verdict: PASS WITH NOTES. No BLOCKING findings.
