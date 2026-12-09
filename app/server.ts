@@ -27,6 +27,7 @@ import { runLeadDiscovery } from "./src/services/leadDiscoveryPipeline.js";
 import type { LeadjinLead } from "./src/services/geminiService.ts";
 import { getGenAI, resolveModel, LEADJIN_PROVIDER, type UserAiPreferences, runWithUserAiPreferences, clearUserAiPreferences } from "./src/services/genaiClient.js";
 import { waterfallEnrichment } from './src/services/waterfallEnrichment.js';
+import { assertDatabaseIntact } from './src/services/dbGuard.js';
 import { enrichLead, enqueueEnrichment, enrichBatch, getQueueItem, getEnrichmentStats, type EnrichmentInput, setDatabase } from './src/services/enrichmentEngine.js';
 import {
   checkEnrichmentCredits,
@@ -882,10 +883,22 @@ app.post('/api/service/jin/lead.verify', requireServiceScope('jin:drive'), async
 // --- Database Setup (CRM & Email Queue) ---
 let db: Database.Database;
 try {
-  db = new Database(process.env.DATABASE_PATH || process.env.DB_PATH || "leadjin.db");
+  const dbFile = process.env.DATABASE_PATH || process.env.DB_PATH || "leadjin.db";
+  let existedBefore = false;
+  let sizeBefore = 0;
+  try {
+    const fs = require('node:fs');
+    if (fs.existsSync(dbFile)) {
+      existedBefore = true;
+      sizeBefore = fs.statSync(dbFile).size;
+    }
+  } catch { /* stat failure is treated as a fresh path */ }
+  db = new Database(dbFile);
   // Enable WAL mode for better concurrent write performance
   db.pragma('journal_mode = WAL');
   db.pragma('busy_timeout = 5000');
+  // Refuse to serve a database whose schema has collapsed (see dbGuard.ts).
+  assertDatabaseIntact(db, dbFile, existedBefore, sizeBefore);
   console.log("Database initialized successfully (WAL mode enabled).");
 } catch (error) {
   console.error("Failed to initialize database:", error);
