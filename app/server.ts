@@ -2842,7 +2842,7 @@ app.post("/api/leads/harvest", async (req, res) => {
   // inside the handler — no response, no job id, client timeout.
   if (!req.body?.searchParams) return res.status(400).json({ error: "searchParams required" });
   const normalized = normalizeHarvestParams(req.body.searchParams);
-  if (!normalized.ok) {
+  if (normalized.ok === false) {
     if (normalized.code === "missing") {
       return res.status(400).json({ error: `${normalized.field} is required` });
     }

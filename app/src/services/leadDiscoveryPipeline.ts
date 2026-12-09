@@ -25,8 +25,7 @@ import { fetchWathqLead } from "./wathqService.js";
 import { generateLeadjinLeads } from "./geminiService.js";
 import { engineAvailability, runLegacyEngine, type LegacyEngine } from "./legacyEngines.js";
 import { harvestContactsForCompany, type HarvestedContact } from "./contactHarvest.js";
-import {
-  evaluateLeadProvenance,
+import { evaluateLeadProvenance,
   lookupVerificationRecord,
   recordVerifiedEmail,
   type LeadProvenanceContext,
@@ -34,6 +33,8 @@ import {
   type LeadProvenanceVerdict,
   type ProvenanceField,
 } from "./verificationProviders.js";
+import { initVerificationTable, recordVerification, type VerificationRecordRow } from "./verificationRecord.js";
+import { verifyEmailSMTP, type SMTPVerificationResult } from "./jinHandsVerifier.js";
 import { sourceStatus } from "./discoverySources.js";
 
 /** Stage codes (also the source_engine tag). */
@@ -645,6 +646,12 @@ async function runLeadDiscoveryInner(
 
   const harvestedKeys = new Set<string>();
   for (const ci of contactCompanies) {
+    // If this run fetched any page on the company's own site, the site itself is
+    // a live source for the website field (not a guess): register the canonical
+    // homepage so provenance can defend it.
+    if (ci.domain && registry.hasOrigin(`https://${ci.domain}`)) {
+      registry.mark(`https://${ci.domain}`);
+    }
     let contactIndex = 0;
     let result: { contacts: HarvestedContact[]; errors: string[] };
     try {
