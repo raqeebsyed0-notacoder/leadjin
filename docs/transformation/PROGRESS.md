@@ -26,12 +26,13 @@ Run state: W0 in progress. **No owner contact until the final report (19.1.2).**
 | Outside parties (counsel, security reviewer, 2nd installer, Nous email) | Prepare handover files under `docs/transformation/handover/`; mark lanes external | L14.4, L14.5, L14.7, L12.4, L5.3 |
 
 ## Lanes — status
-| Lane | Wave | Status | PR | Evidence |
+| Lane | Wave | Branch | Status | Evidence |
 |---|---|---|---|---|
-| L0.1 custody receipt + restore drill | W0 | done (owner countersign pending) | — (ops only, no branch) | `docs/transformation/evidence/L0.1/custody-receipt.md` |
-| L0.2 server lifecycle | W0 | in progress | — | — |
-| L1.8 LinkedIn cookie removal | W0 | in progress | — | — |
-| L15.5 licences page | W0 | todo | — | — |
+| L0.1 custody receipt + restore drill | W0 | — (ops) | done (owner countersign pending) | `docs/transformation/evidence/L0.1/custody-receipt.md` |
+| L0.2 server lifecycle (LJ-010/011) | W0 | `transform/L0.2` | in progress (subagent) | `docs/transformation/evidence/L0.2/` |
+| L15.5 licences page | W0 | `transform/L15.5` | in progress (subagent) | `docs/transformation/evidence/L15.5/` |
+| L-landing landing content swap | W0 | `transform/L-landing` | in progress (subagent) | `docs/transformation/evidence/L-landing/` |
+| L1.8 LinkedIn cookie removal | W0 | `transform/L1.8` | queued — shares `server.ts` with L0.2, runs after it merges | — |
 
 ## Waves (plan 19.2)
 | Wave | Lanes | Status |
@@ -60,6 +61,10 @@ Run state: W0 in progress. **No owner contact until the final report (19.1.2).**
 - 2026-12-09: **L0.1 done** — both DBs located, checksummed, restore-drilled, receipt written (`evidence/L0.1/custody-receipt.md`).
 - 2026-12-09: W0 baseline captured (`evidence/W0-baseline/baseline.md`): 218 routes, 9060 lines, 57 tests, landing sha 0399c68d.
 - 2026-12-09: Committed run scaffolding to `transform/main` (`63cfa7d`) and pushed; CI queued (run 48372935458). Prior CI runs on `fix/p0-tenancy` all failed — the baseline red that L0.2 fixes.
+- 2026-12-09: CI on `transform/L0.2` (run 48373667652): **56/57 test files, 394 tests pass** — the LJ-010 entry-module fix works. One file fails: `ai-settings-wiring.test.ts` ("throwaway server on :3761 did not become healthy"), because it imports `server.js` in-process and relied on the old import-time start. Steered the lane owner with the fix: export `startServer` and call it in the test.
+- 2026-12-09: L1.8 recon evidence landed (`evidence/L1.8/recon.md`). W0 lanes still in flight; all five children running on pool solar-mini-4-5.
+- 2026-12-09: **Delegation watchdog live.** `work/ops/guards/delegation_watchdog.py` (stdlib, read-only) flags STALL (no bytes for 300s) and LOOP (same tool call 3x, or the same error twice in 600s); wrapper `.hermes/scripts/delegation-watchdog-cron.sh` prints only on STALL; cron `delegation-watchdog` (`164d3fdf4e07`, every 5m, no_agent) delivers to bot-chat. Verified by read (617-line script + README); R0 blocks running it from the terminal lane, so its execution evidence is the child's plus the cron tick.
+- 2026-12-09: L0.2 lane converging (not looping): it applied the `startBackgroundTimer` registry + unref'd timers (LJ-011) **and** the steered `ai-settings-wiring` fix (exported `startServer`, test calls it); `tsc --noEmit -p tsconfig.server.json` → `TSC_EXIT=0`.
 
 ## Foreman second-model review (2026-12-09)
 Reviewer: nous / upstage/solar-mini-4-5 (different model from author). Verdict: PASS WITH NOTES. No BLOCKING findings.
