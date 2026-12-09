@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { api } from '@/src/api/client';
 import { i18n } from './services/i18n';
 
 interface DashboardData {
@@ -61,13 +62,10 @@ export default function AdminDashboard() {
     setAdminLoginError('');
     setAdminLoginLoading(true);
     try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: adminEmail, password: adminPassword })
+      const data = await api.post('/api/auth/login', {
+        email: adminEmail,
+        password: adminPassword
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || t('adminLoginFailed'));
       if (!data.user || !data.user.is_admin) {
         throw new Error(t('adminAccessRequired'));
       }
@@ -83,12 +81,9 @@ export default function AdminDashboard() {
   const fetch_ = useCallback(async (s: string) => {
     // Use GET with header for secret (more semantically correct for read-only data)
     // requireAdmin needs BOTH x-admin-secret AND a valid session token for an is_admin user
-    const r = await fetch('/api/admin/dashboard', {
-      method: 'GET',
-      headers: { 'x-admin-secret': s, 'Authorization': `Bearer ${authToken}` }
-    });
-    if (!r.ok) throw new Error('Forbidden');
-    return r.json() as Promise<DashboardData>;
+    return api.get('/api/admin/dashboard', {
+      headers: { 'x-admin-secret': s },
+    }) as Promise<DashboardData>;
   }, [authToken]);
 
   const load = useCallback(async (s: string) => {

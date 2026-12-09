@@ -7,6 +7,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Lead } from './types';
+import { api } from '@/src/api/client';
 
 export interface CrmState {
   leads: Lead[];
@@ -19,12 +20,6 @@ export interface CrmState {
   moveLeads: (ids: string[], status: string) => Promise<{ ok: number; failed: number }>;
   updateLead: (id: string, patch: Partial<Pick<Lead, 'name' | 'title' | 'company' | 'industry' | 'email' | 'phone' | 'linkedin'>>) => Promise<boolean>;
   logNote: (id: string, summary: string) => Promise<boolean>;
-}
-
-async function jsonOrThrow(res: Response) {
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((body as any)?.error || `Request failed (${res.status})`);
-  return body;
 }
 
 export function useCrm(authToken: string): CrmState {
@@ -44,16 +39,13 @@ export function useCrm(authToken: string): CrmState {
     setLoading(true);
     setError(null);
     try {
-      const headers = { Authorization: `Bearer ${authToken}` };
-      const [leadsRes, boardRes] = await Promise.all([
-        fetch('/api/leads', { headers, signal: controller.signal }),
-        fetch('/api/jin/board', { headers, signal: controller.signal }),
-      ]);
-      const rows = await jsonOrThrow(leadsRes);
+      const leadsRes = await api.get('/api/leads');
       if (controller.signal.aborted) return;
-      setLeads(Array.isArray(rows) ? (rows as Lead[]) : []);
+      setLeads(Array.isArray(leadsRes) ? (leadsRes as Lead[]) : []);
+      let boardRes: any = null;
+      try { boardRes = await api.get('/api/jin/board'); } catch { /* board is optional */ }
       try {
-        const board = await jsonOrThrow(boardRes);
+        const board = boardRes;
         const cpl = (board as any)?.costPerLead;
         setCostPerLead(typeof cpl === 'number' && Number.isFinite(cpl) ? cpl : null);
         setCostPerLeadKnown(typeof cpl === 'number' && Number.isFinite(cpl));
@@ -77,12 +69,8 @@ export function useCrm(authToken: string): CrmState {
     let failed = 0;
     for (const id of ids) {
       try {
-        const res = await fetch('/api/leads/status', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
-          body: JSON.stringify({ id, status }),
-        });
-        if (res.ok) ok += 1; else failed += 1;
+        await api.post('/api/leads/status', { id, status });
+        ok += 1;
       } catch { failed += 1; }
     }
     // Optimistic local move so the board does not jump, then re-read the truth.
@@ -95,12 +83,7 @@ export function useCrm(authToken: string): CrmState {
 
   const updateLead = useCallback(async (id: string, patch: Record<string, unknown>) => {
     try {
-      const res = await fetch(`/api/leads/${encodeURIComponent(id)}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
-        body: JSON.stringify(patch),
-      });
-      if (!res.ok) return false;
+      await api.put(`/api/leads/${encodeURIComponent(id)}`, patch);
       setLeads((prev) => prev.map((l) => (l.lead_id === id ? { ...l, ...(patch as Partial<Lead>) } : l)));
       return true;
     } catch { return false; }
@@ -108,12 +91,8 @@ export function useCrm(authToken: string): CrmState {
 
   const logNote = useCallback(async (id: string, summary: string) => {
     try {
-      const res = await fetch(`/api/leads/${encodeURIComponent(id)}/interactions`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
-        body: JSON.stringify({ type: 'NOTE', summary }),
-      });
-      return res.ok;
+      await api.post(`/api/leads/${encodeURIComponent(id)}/interactions`, { type: 'NOTE', summary });
+      return true;
     } catch { return false; }
   }, [authToken]);
 

@@ -19,6 +19,7 @@ import { AlertCircle, Bot, Loader2, RotateCcw, Send, X } from 'lucide-react';
 import { STREAM_KINDS, type StreamEvent } from '../services/stream';
 import { EmptyState } from './EmptyState';
 import { renderJinContent } from './JinMessageRenderer';
+import { api } from '@/src/api/client';
 
 type Language = 'en' | 'ar';
 
@@ -162,16 +163,7 @@ const JinEmployeeDashboard: React.FC<JinDashboardProps> = ({
       append({ role: 'user', content: cleanProse(text, lang) });
 
       try {
-        const response = await fetch('/api/jin/chat', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${authToken}`,
-          },
-          body: JSON.stringify({ message: text }),
-        });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const data = await response.json().catch(() => ({}));
+        const data = await api.post('/api/jin/chat', { message: text });
         append({
           role: 'assistant',
           content: cleanProse(data?.reply ?? copy.errorTitle, lang),

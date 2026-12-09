@@ -26,6 +26,7 @@ import { AlertCircle, CheckCircle2, KeyRound, Loader2, Save, Search, Server } fr
 import { i18n } from '../services/i18n';
 import { ProviderHealthPanel } from './ProviderHealth';
 import { EmptyState } from './EmptyState';
+import { api } from '@/src/api/client';
 
 export type ModelMode = 'byok' | 'local';
 
@@ -142,20 +143,13 @@ export default function AiConnectionSettings({ authToken }: AiConnectionSettings
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const authHeaders = useCallback(
-    () => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` }),
-    [authToken],
-  );
-
   // Load the caller's stored mode. The apiKey is never part of this response.
   useEffect(() => {
     let cancelled = false;
 
     (async () => {
       try {
-        const res = await fetch('/api/settings/model', { headers: { Authorization: `Bearer ${authToken}` } });
-        if (!res.ok) return;
-        const data = (await res.json()) as ModelSettingsStatus | null;
+        const data = (await api.get('/api/settings/model')) as ModelSettingsStatus | null;
         if (cancelled || !data || typeof data !== 'object') return;
 
         const nextMode: ModelMode = data.mode === 'local' ? 'local' : 'byok';
@@ -219,17 +213,12 @@ export default function AiConnectionSettings({ authToken }: AiConnectionSettings
       const body = mode === 'byok'
         ? { ...buildBody(), apiKey: apiKey.trim() }
         : buildBody();
-      const res = await fetch('/api/settings/model', { method: 'PUT', headers: authHeaders(), body: JSON.stringify(body) });
-      const data = (await res.json().catch(() => null)) as { error?: string } | null;
-      if (!res.ok) {
-        setError(typeof data?.error === 'string' && data.error ? data.error : i18n.t('aiSaveError'));
-        return;
-      }
+      await api.put('/api/settings/model', body);
       setKeySaved(true);
       setApiKey(''); // The key stays on the server; never keep it in the field.
       setNotice(i18n.t('aiSaveSuccess'));
-    } catch {
-      setError(i18n.t('aiSaveError'));
+    } catch (err: any) {
+      setError(typeof err?.message === 'string' ? err.message : i18n.t('aiSaveError'));
     } finally {
       setSaving(false);
     }
@@ -243,18 +232,18 @@ export default function AiConnectionSettings({ authToken }: AiConnectionSettings
     setTesting(true);
 
     try {
-      const res = await fetch('/api/settings/model/test', {
-        method: 'POST',
-        headers: authHeaders(),
-        body: JSON.stringify(buildBody()),
-      });
-
-      if (res.status === 404 || res.status === 405) {
-        setTestUnavailable(true);
+      let data: ModelTestResult | null = null;
+      try {
+        data = await api.post('/api/settings/model/test', buildBody());
+      } catch (err: any) {
+        if (err.status === 404 || err.status === 405) {
+          setTestUnavailable(true);
+          return;
+        }
+        setTestResult({ ok: false, error: i18n.t('aiTestNetworkError') });
         return;
       }
 
-      const data = (await res.json().catch(() => null)) as ModelTestResult | null;
       if (!data || typeof data !== 'object') {
         setTestResult({ ok: false, error: i18n.t('aiTestMalformed') });
         return;
@@ -277,12 +266,7 @@ export default function AiConnectionSettings({ authToken }: AiConnectionSettings
     setDetectError(null);
     setDetectedModels(null);
     try {
-      const res = await fetch('/api/settings/models', { headers: { Authorization: `Bearer ${authToken}` } });
-      if (!res.ok) {
-        setDetectError(i18n.t('aiCatalogUnavailable'));
-        return;
-      }
-      const data: unknown = await res.json().catch(() => null);
+      const data: unknown = await api.get('/api/settings/models');
       const ids = extractModelIds(data);
       if (ids.length === 0) {
         setDetectedModels([]);

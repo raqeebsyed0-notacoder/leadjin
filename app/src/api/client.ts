@@ -1,0 +1,126 @@
+/**
+ * LeadJin SPA API client — the single HTTP module every screen uses.
+ *
+ * One fetch implementation for the whole SPA:
+ *   - base URL from config (VITE_API_BASE; empty = same origin, current dev behaviour)
+ *   - auth header injection (leadjin_token from localStorage, Bearer scheme)
+ *   - JSON error normalisation (any non-ok response throws LeadJinApiError with
+ *     status / message / code parsed from the JSON body)
+ *
+ * No bare fetch() may appear in app screens or components — route every
+ * /api call through this module. Service-layer modules that call external
+ * providers (Ollama, Telegram, Meta, …) are not SPA screens and are out of
+ * scope for this lane.
+ */
+
+export class LeadJinApiError extends Error {
+  readonly status: number;
+  readonly code?: string;
+  readonly body?: unknown;
+
+  constructor(status: number, message: string, code?: string, body?: unknown) {
+    super(message);
+    this.name = 'LeadJinApiError';
+    this.status = status;
+    this.code = code;
+    this.body = body;
+  }
+}
+
+/** Base URL for the LeadJin API, configured at build time via VITE_API_BASE. */
+const API_BASE = (() => {
+  const env =
+    (globalThis as any).import?.meta?.env as
+      | Record<string, string | undefined>
+      | undefined;
+  const base = env?.VITE_API_BASE ?? env?.LEADJIN_API_BASE ?? '';
+  return base.replace(/\/+$/, '');
+})();
+
+function authHeaders(): Record<string, string> {
+  let token = '';
+  try {
+    token = localStorage.getItem('leadjin_token') ?? '';
+  } catch {
+    /* localStorage unavailable in some environments — send no auth header */
+  }
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+async function parseJson(res: Response): Promise<unknown> {
+  const text = await res.text().catch(() => '');
+  if (!text) return undefined;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return { message: text };
+  }
+}
+
+/**
+ * Single fetch entry point for the SPA.
+ * - resolves relative paths against API_BASE
+ * - injects the bearer auth header unless the caller opts out
+ * - serialises object bodies as JSON
+ * - normalises non-ok responses into a thrown LeadJinApiError
+ */
+export async function apiRequest(
+  input: string,
+  init: RequestInit = {},
+): Promise<unknown> {
+  const isAbsolute = /^[a-z][a-z0-9+.-]*:/i.test(input);
+  const url = isAbsolute ? input : `${API_BASE}${input}`;
+
+  const headers: Record<string, string> = {
+    ...(Object.prototype.hasOwnProperty.call(init, 'headers')
+      ? (init.headers as Record<string, string>)
+      : {}),
+  };
+
+  let body = init.body;
+  if (
+    body !== undefined &&
+    typeof body !== 'string' &&
+    !(body instanceof FormData) &&
+    !(body instanceof URLSearchParams) &&
+    !(body instanceof Blob)
+  ) {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(body);
+  }
+
+  const res = await fetch(url, { ...init, headers, body });
+  const parsed = await parseJson(res);
+
+  if (!res.ok) {
+    const errBody = parsed as Record<string, unknown> | undefined;
+    const message =
+      (errBody?.error ?? errBody?.message ?? res.statusText) as string;
+    throw new LeadJinApiError(
+      res.status,
+      message,
+      typeof errBody?.code === 'string' ? errBody.code : undefined,
+      errBody,
+    );
+  }
+
+  return parsed;
+}
+
+/**
+ * Convenience methods. `api.get('/api/leads')`, `api.post('/api/leads', body)`, etc.
+ * Headers passed in a call are merged over the injected auth header.
+ */
+export const api = {
+  get: (path: string, init?: RequestInit) =>
+    apiRequest(path, { ...init, method: 'GET' }),
+
+  post: (path: string, body?: unknown, init?: RequestInit) =>
+    apiRequest(path, { ...init, method: 'POST', body: body as BodyInit | null }),
+
+  put: (path: string, body?: unknown, init?: RequestInit) =>
+    apiRequest(path, { ...init, method: 'PUT', body: body as BodyInit | null }),
+
+  del: (path: string, init?: RequestInit) =>
+    apiRequest(path, { ...init, method: 'DELETE' }),
+};

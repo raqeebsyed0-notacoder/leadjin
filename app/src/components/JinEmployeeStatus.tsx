@@ -28,6 +28,7 @@ import {
   Briefcase
 } from 'lucide-react';
 import { i18n } from '../services/i18n';
+import { api } from '@/src/api/client';
 
 interface JinWorkLogEntry {
   timestamp: string;
@@ -86,13 +87,8 @@ export const JinEmployeeStatus: React.FC<JinEmployeeStatusProps> = ({
 
   const fetchStatus = useCallback(async () => {
     try {
-      const response = await fetch('/api/jin/status', {
-        headers: { Authorization: `Bearer ${authToken}` }
-      });
-      if (response.ok) {
-        const data = await response.json();
-        setStatus(data);
-      }
+      const data = await api.get('/api/jin/status');
+      setStatus(data);
     } catch (error) {
       console.error('[Jin] Failed to fetch status:', error);
     }
@@ -113,17 +109,12 @@ export const JinEmployeeStatus: React.FC<JinEmployeeStatusProps> = ({
     if (extractionJobId && isExtracting) {
       const jobInterval = setInterval(async () => {
         try {
-          const response = await fetch(`/api/jin/jobs/${extractionJobId}`, {
-            headers: { Authorization: `Bearer ${authToken}` }
-          });
-          if (response.ok) {
-            const job = await response.json();
-            if (job.status === 'completed' || job.status === 'failed') {
+          const job = await api.get(`/api/jin/jobs/${extractionJobId}`);
+          if (job.status === 'completed' || job.status === 'failed') {
               setIsExtracting(false);
               setExtractionJobId(null);
               fetchStatus();
             }
-          }
         } catch (error) {
           console.error('[Jin] Failed to fetch job status:', error);
         }
@@ -139,28 +130,13 @@ export const JinEmployeeStatus: React.FC<JinEmployeeStatusProps> = ({
     setIsLoading(true);
     
     try {
-      const response = await fetch('/api/jin/extract', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`
-        },
-        body: JSON.stringify({
-          domain: domainInput.trim(),
-          companyName: companyInput.trim() || undefined
-        })
+      const data = await api.post('/api/jin/extract', {
+        domain: domainInput.trim(),
+        companyName: companyInput.trim() || undefined,
       });
-      
-      if (response.ok) {
-        const data = await response.json();
-        setExtractionJobId(data.jobId);
-        setDomainInput('');
-        setCompanyInput('');
-      } else {
-        const error = await response.json();
-        alert(error.error || i18n.t('jinExtractionFailed'));
-        setIsExtracting(false);
-      }
+      setExtractionJobId(data.jobId);
+      setDomainInput('');
+      setCompanyInput('');
     } catch (error) {
       console.error('[Jin] Extraction failed:', error);
       setIsExtracting(false);
