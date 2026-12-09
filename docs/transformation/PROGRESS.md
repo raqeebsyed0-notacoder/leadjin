@@ -1,0 +1,104 @@
+# LeadJin transformation — PROGRESS
+
+Acceptance: 2026-12-09 — owner instruction: "use /ulw-work and use multiple subagents … Attached is LeadJin-plan-v4.md. Please execute it. This instruction is my acceptance of the plan."
+Plan: `docs/LeadJin-plan-v4.md` (v4, revised Section 19). Owner decisions D1–D10 recorded in plan Section 17.
+Integration branch: `transform/main`, created from `516b84a` (tip of `origin/fix/p0-tenancy`, the live tree).
+Run state: W0 in progress. **No owner contact until the final report (19.1.2).** Inputs are found or worked around, never requested (19.4). Reviews judge the lane's own diff, never the branch vs `main` (19.3). Decisions recorded in `docs/transformation/DECISIONS.md` (19.6).
+
+## Boundaries (never, plan 19.3)
+- Never push to `main` (it changes only after Checkpoint F).
+- Never change or delete the original production DB or the pre-reset runtime DB, except L0.9 after Checkpoint F.
+- Never run tests or scripts against the live service on `:3001` or the live runtime DB.
+- Never start a test/dev server on this host (Founder rule 2026-12-09). Suites run in CI or off-box.
+- Never commit secrets; never implement browser-session extraction or the LinkedIn `li_at` path; never serve many users from one Nous subscription.
+- Never spend money, submit to a store, or publish a release.
+
+## Inputs (plan 19.4) — found or worked around, never requested
+| Input | Resolution | Effect |
+|---|---|---|
+| Pre-reset runtime DB backup | Found: `work/leadjin/backups/pre-wipe-20261209T045921.db` (54 tables, 787 leads, 422 users), restore-drilled (L0.1) | L0.1 done |
+| Original production DB | Found: `/home/euphoria/LEADJIN COMPLETE FOLDER/.../data/leadjin.db` (38 tables, 867 leads, 8,333 signals), restore-drilled (L0.1) | L0.1 done |
+| Repo access | Verified: `gh` authed as `raqeebsyed0-notacoder`; push dry-run to `transform/main` succeeds | Push lane branches |
+| Hermes version | Pinned v0.23.6 (installed) — see DECISIONS.md | L0.8 |
+| 10 GB VRAM box | Probe this host at L6.1; mark the 10 GB measurement external if under | L6.x, T4 external if needed |
+| Live model API keys | Use env/CI keys only; else mock servers, live smoke marked external | L4.1, L5.1 external if none |
+| Store accounts / signing | Not needed during the run — store lanes stop at package-ready | L0.8, L9.3, L10.2, L12.3 |
+| Outside parties (counsel, security reviewer, 2nd installer, Nous email) | Prepare handover files under `docs/transformation/handover/`; mark lanes external | L14.4, L14.5, L14.7, L12.4, L5.3 |
+
+## Lanes — status
+| Lane | Wave | Status | PR | Evidence |
+|---|---|---|---|---|
+| L0.1 custody receipt + restore drill | W0 | done (owner countersign pending) | — (ops only, no branch) | `docs/transformation/evidence/L0.1/custody-receipt.md` |
+| L0.2 server lifecycle | W0 | in progress | — | — |
+| L1.8 LinkedIn cookie removal | W0 | in progress | — | — |
+| L15.5 licences page | W0 | todo | — | — |
+
+## Waves (plan 19.2)
+| Wave | Lanes | Status |
+|---|---|---|
+| W0 | L0.1, L0.2, L0.8, L1.8, L5.3, L14.5, L15.4, L15.5 | in progress |
+| W1 | L0.3, L0.4, L0.6, L0.9 (prepare only), L2.1 | todo |
+| W2 | L0.5, L0.7, L1.1, L2.2, L2.3, L7.1, L14.1 | todo |
+| W3 | L1.2, L1.3, L1.4, L1.5, L1.6, L1.7, L1.9, L1.10, L3.1, L4.1, L7.6, L8.1, L14.2, L14.3 | todo |
+| W4 | L1.11, L3.2, L4.2, L4.5, L5.1, L6.1, L7.2, L7.5, L8.3, L8.5 | todo |
+| W5 | L3.3, L4.3, L4.6, L6.2, L6.3, L7.3, L8.4, L14.7 | todo |
+| W6 | L3.4, L4.4, L8.2, L10.1 | todo |
+| W7 | L3.5, L10.2, L11.1 (blocked D5) | todo |
+| W8 | L3.6, L7.4, L9.1, L12.1, L12.4, L14.6 | todo |
+| W9 | L9.2, L11.2 (blocked), L12.2, L14.4 | todo |
+| W10 | L5.2, L9.3, L11.3 (blocked), L12.3 | todo |
+| W11 | L13.1 | todo |
+| W12 | L15.0 (final end-to-end verification) | todo |
+| W13 | L15.1 (Checkpoint F), then L15.2, L15.3 | todo |
+
+## Lanes — detail
+(one row per lane: status, PR, evidence path — filled as lanes land)
+
+## Run log
+- 2026-12-09: Read plan v4 and `landingContent.ts` end to end. Reconnaissance of live tree. Created `transform/main` from `516b84a`. Verified push access. Located both DBs. Checkpoint A inputs requested.
+
+## Foreman second-model review (2026-12-09)
+Reviewer: nous / upstage/solar-mini-4-5 (different model from author). Verdict: PASS WITH NOTES. No BLOCKING findings.
+Note on target: the review diffed the branch against `origin/main`, so it reviewed the 9 pre-existing `fix/p0-tenancy` commits (the live tree), NOT this run's change. This run has committed nothing; its only write is `docs/transformation/`.
+
+| Finding | Sev | Disposition (re-derived against the code this run) |
+|---|---|---|
+| `agentReachLeg.ts` direct fallback follows redirects and accepts any HTML on a data-derived URL | HIGH | Confirmed true. `tryDirect` uses `redirect: "follow"` and accepts `text/html` (lines 297, 309). URL is data-derived (company domain), not user-input. Owned by plan lane L1.1 (outbound-fetch guard, LJ-037, SCOPE: harvest fetchers). Carried into L1.1 as an explicit input. |
+| `agentReachLeg.ts` records `usedUrl` as the original candidate, not the post-redirect URL | HIGH | Confirmed true. `readPage` returns `usedUrl: candidate` (lines 353, 375) and `tryDirect` does not capture `res.url`. Provenance weakness. Owned by L1.1 (fix: record the final URL). |
+| `agentReachLeg.ts` attempts direct fetch when `AGENT_REACH_ENABLED=false` | HIGH | Not accurate. The exported `agentReachLeg()` returns `{contacts:[],errors:[]}` at line 397 before `readPage` is called (line 416); the `!ENABLED` branch inside `readPage` (lines 349-363) is unreachable from the product path. Disposition: dead branch, no gate bypass in practice; tidy when L1.1 runs. |
+
+MEDIUM findings (`server.ts` harvest_jobs migration, `ADMIN_ENCRYPTION_KEY` plaintext-decrypt path, `contactHarvest.ts` name heuristics) are pre-existing and map to lanes L0.5 (migrations), L1.4 (LJ-018 key handling), L4.5 (keyless contact quality).
+
+### Second review pass (2026-12-09, bounce 2/3) — verdict BLOCKED
+Again the diff is `transform/main` vs `origin/main`, so every finding is in the 9 pre-existing commits, not this run's change.
+
+| Finding | Sev | Disposition |
+|---|---|---|
+| `app/tests/contact-email-leg.test.ts` "asserts a bug: role address labelled but returned as a contact" | BLOCKING | Not a defect. The test asserts the code's documented design: `agentReachLeg.ts` header lines 25-26 state a role address "is labelled as a role address" and "never carries a person's name"; the test checks `is_role_address===true` and `name===""`. Role inboxes are deliberately returned but labelled, not presented as a person. The plan register (LJ-001..050) does not list this as a defect. |
+| `server.ts` decryptApiKey returns plaintext for legacy rows | HIGH | Real; pre-existing; owned by L1.4 (LJ-018). |
+| `server.ts` writeLimiter mounted before auth and IP-keyed | HIGH | Real; pre-existing; owned by L1.7 (LJ-019) with L1.2/L1.3. |
+| `server.ts` service-token scope default `['jin:drive']` | HIGH | Real; pre-existing; owned by L3.2 (LJ-044). |
+| `agentReachLeg.ts` direct fallback fetches any URL / follows redirects | HIGH | Real; pre-existing; owned by L1.1 (LJ-037). |
+| `agentReachLeg.ts` extractPerson window can attach a wrong name | HIGH | Real; pre-existing; owned by L4.5 (contact quality). |
+| `agentReachLeg.ts` isPersonName accepts non-person two-word names | HIGH | Real; pre-existing; owned by L4.5. |
+| `contactHarvest.ts` tinyfishContactName accepts two capitalised words | HIGH | Real; pre-existing; owned by L4.5. |
+| `server.ts` RateLimitSkipError in the skip predicate | MEDIUM | Pre-existing; owned by L1.3. |
+| `harvest-async.test.ts` mocks the pipeline | MEDIUM | Pre-existing; owned by L0.2 / L2.1 test depth. |
+
+None of these is in this run's change. Fixing them IS the plan, executed lane by lane; patching them out of band would collide with the named lanes and break the one-branch-per-lane rule (plan 19.3).
+
+### Third review pass (2026-12-09, bounce 3/3) — verdict BLOCKED (gate exhausted; owner decides)
+Same target (branch vs `origin/main`), same class of findings.
+
+| Finding | Sev | Disposition |
+|---|---|---|
+| `app/tests/contact-email-leg.test.ts` "asserts the old buggy behaviour" | BLOCKING | Not a defect, and this wording is self-contradictory: it claims "the first case expects the role address to be a contact with a person name", but both cases in the file assert `name === ""` (lines 96, 126). The test asserts the documented design (role address labelled, no person name). |
+| `server.ts` harvest job created before `setImmediate`; crash leaves a `running` job and consumes quota until the reaper | HIGH | Real; pre-existing; NEW durability gap not in the register. Carry into L2.1 (async error handling) and L14.3 (ops/restore) as an added input. |
+| `server.ts` decryptApiKey plaintext fallback | HIGH | Real; pre-existing; L1.4 (LJ-018). |
+| `server.ts` service-token scope allowlist may break existing callers | HIGH | Pre-existing; L3.2 (LJ-044); verify every issuance path when L3.2 runs. |
+| `server.ts` write limiter on broad prefixes | MEDIUM | Pre-existing; L1.7 (LJ-019). |
+| `server.ts` RateLimitSkipError mapping | MEDIUM | Pre-existing; L1.3. |
+| `harvest-async.test.ts` crash-window coverage gap | MEDIUM | Pre-existing; L0.2 / L2.1. |
+| `vitest.config.ts` async test uses fixed port 3791 | MEDIUM | Pre-existing; directly in scope for L0.3 (tests own server, random port). |
+
+Reviewer model: nous / upstage/solar-mini-4-5 (different from the author). No finding is in this run's change. The two genuinely new items (harvest crash window, fixed port 3791) are added to L2.1 and L0.3.
