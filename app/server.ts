@@ -8,7 +8,7 @@ import express from "express";
 import { createServer as createViteServer } from "vite";
 import path from "path";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync } from "fs";
-import { fileURLToPath } from "url";
+import { fileURLToPath, pathToFileURL } from "url";
 import dotenv from "dotenv";
 import nodemailer from "nodemailer";
 import type { Transporter } from "nodemailer";
@@ -9055,6 +9055,22 @@ app.post('/api/jin/telegram/send', async (req, res) => {
 // port). Production is started as `tsx server.ts`, so it always boots.
 export { app };
 
-if (process.env.VITEST !== 'true') {
+// LJ-010: start only when this module is the process entry point. The old
+// `process.env.VITEST !== 'true'` guard was inherited by every throwaway server
+// the tests spawn with `...process.env`, so those children never listened and
+// the harness health wait timed out. Comparing `process.argv[1]` to this
+// module's URL starts the real entry (`tsx server.ts`) and leaves an importing
+// test harness with no listener.
+const isEntryModule = (() => {
+  try {
+    const entry = process.argv[1];
+    if (!entry) return false;
+    return import.meta.url === pathToFileURL(entry).href;
+  } catch {
+    return false;
+  }
+})();
+
+if (isEntryModule) {
   startServer();
 }
