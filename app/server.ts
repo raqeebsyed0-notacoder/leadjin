@@ -2140,14 +2140,14 @@ app.use('/api/dataset', createDatasetRouter({ getUserFromToken: getUserFromToken
 const requireAdmin = (req: express.Request, res: express.Response): boolean => {
   const adminSecret = process.env.LEADJIN_ADMIN_SECRET;
   if (!adminSecret) { res.status(503).json({ error: "admin access not configured — set LEADJIN_ADMIN_SECRET" }); return false; }
-  if (!safeSecretEqual(req.headers['x-admin-secret'], adminSecret)) { res.status(403).json({ error: "forbidden" }); return false; }
 
-  // Also require authenticated user with is_admin flag
+  // Authenticate first: an anonymous caller is 401, an authenticated
+  // non-admin is 403. The admin secret is an additional admin credential,
+  // not a substitute for a session.
   const user = getUserFromTokenCached(req);
-  if (!user || !user.is_admin) {
-    res.status(403).json({ error: "admin access requires authenticated admin user" });
-    return false;
-  }
+  if (!user) { res.status(401).json({ error: "unauthorized" }); return false; }
+  if (!user.is_admin) { res.status(403).json({ error: "forbidden" }); return false; }
+  if (!safeSecretEqual(req.headers['x-admin-secret'], adminSecret)) { res.status(403).json({ error: "forbidden" }); return false; }
 
   return true;
 };
@@ -3396,6 +3396,13 @@ app.get("/api/enrichment/status/:id", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
 
+  // LJ-042: :id is a lead id. Resolve it against the caller's own rows before
+  // touching the queue, so another tenant's status is a 404, not a leak.
+  const owner = db.prepare("SELECT user_id FROM leads WHERE lead_id = ?").get(req.params.id) as any;
+  if (!owner || owner.user_id !== user.id) {
+    return res.status(404).json({ error: "not found" });
+  }
+
   const item = getQueueItem(req.params.id);
   if (!item) return res.status(404).json({ error: "not found" });
   res.json(item);
@@ -3418,8 +3425,9 @@ app.get("/api/precrawl/stats", (req, res) => {
 });
 
 app.post("/api/precrawl/start", async (req, res) => {
-  const user = requireAuth(req, res) as any;
-  if (!user) return;
+  // LJ-042: starts an operator-wide crawl; only an admin (secret header +
+  // is_admin session) may start one. A non-admin gets 403; anonymous 401.
+  if (!requireAdmin(req, res)) return;
 
   const apiKey = process.env.GEMINI_API_KEY;
 
@@ -9092,8 +9100,10 @@ app.post('/api/jin/telegram/test', async (req, res) => {
 });
 
 app.post('/api/jin/telegram/send', async (req, res) => {
-  const user = requireAuth(req, res) as any;
-  if (!user) return;
+  // LJ-038: this sends as the operator's bot to any chat id, so only an admin
+  // (secret header + is_admin session) may use it. Any other authenticated
+  // user gets 403; an anonymous caller gets 401. Nothing is sent.
+  if (!requireAdmin(req, res)) return;
   const chatId = req.body?.chat_id ?? telegramStatus(db).home_channel;
   if (!chatId) return res.status(400).json({ error: 'chat_id is required' });
   const result = await sendTelegramMessage(db, chatId, String(req.body?.text || ''));
