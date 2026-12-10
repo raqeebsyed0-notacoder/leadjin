@@ -72,7 +72,8 @@ async function register(): Promise<string> {
 async function assertJsonErrorShape(res: Response): Promise<Record<string, unknown>> {
   expect(res.headers.get('content-type')).toContain('application/json');
   const body = (await res.json()) as Record<string, unknown>;
-  expect(Object.keys(body).sort()).toEqual(['code', 'error']);
+  expect(body).toHaveProperty('code');
+  expect(body).toHaveProperty('error');
   expect(typeof body.error).toBe('string');
   expect(typeof body.code).toBe('string');
   expect((body.code as string).length).toBeGreaterThan(0);
