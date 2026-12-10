@@ -35,6 +35,11 @@ import type { LeadjinLead } from "./src/services/geminiService.ts";
 import { getGenAI, resolveModel, LEADJIN_PROVIDER, type UserAiPreferences, runWithUserAiPreferences, clearUserAiPreferences } from "./src/services/genaiClient.js";
 import { waterfallEnrichment } from './src/services/waterfallEnrichment.js';
 import { assertDatabaseIntact } from './src/services/dbGuard.js';
+import {
+  createLivenessHandler,
+  createReadinessHandler,
+  EXPECTED_SCHEMA_VERSION,
+} from './src/services/readiness.js';
 import { enrichLead, enqueueEnrichment, enrichBatch, getQueueItem, getEnrichmentStats, type EnrichmentInput, setDatabase } from './src/services/enrichmentEngine.js';
 import {
   checkEnrichmentCredits,
@@ -703,21 +708,43 @@ app.use('/api/verify', writeLimiter);             // canonical name; no handler 
 app.use('/api/verify-lead', writeLimiter);
 app.use('/api/pdpl', writeLimiter);               // covers /basis and /withdraw
 
-app.get("/api/health", (req, res) => {
-  const liveProvider = getLiveProviderInfo();
-  res.json({
-    status: "ok",
-    timestamp: new Date().toISOString(),
-    uptime: Math.round(process.uptime()),       // seconds since process start
-    version: APP_VERSION,
-    provider: liveProvider.provider,
-    db: (() => {
-      if (!db) return "initializing";
-      try { db.prepare('SELECT 1').get(); return "connected"; }
-      catch { return "disconnected"; }
-    })(),
-  });
-});
+// Liveness: proves the process is up and nothing about dependencies. It must
+// stay 200 even when the database is unreachable, or an orchestrator would
+// restart a healthy process on every database blip.
+app.get("/api/health", createLivenessHandler({ version: APP_VERSION }));
+
+// Readiness: 200 only when the database is reachable AND the schema is the
+// version this build expects; otherwise 503 with a named reason. A fresh boot
+// before the schema is applied, or with the database unreachable, reports
+// ready=false here instead of a bare failure.
+app.get("/api/health/ready", createReadinessHandler([
+  {
+    name: "database",
+    check: () => {
+      if (!db) return "database_not_initialized";
+      try {
+        db.prepare("SELECT 1").get();
+        return null;
+      } catch (error) {
+        return `database_unreachable: ${(error as Error).message}`;
+      }
+    },
+  },
+  {
+    name: "schema",
+    check: () => {
+      if (!db) return "database_not_initialized";
+      try {
+        const version = db.pragma("user_version", { simple: true }) as number;
+        return version === EXPECTED_SCHEMA_VERSION
+          ? null
+          : `schema_version_mismatch: expected ${EXPECTED_SCHEMA_VERSION}, found ${version}`;
+      } catch (error) {
+        return `schema_unreadable: ${(error as Error).message}`;
+      }
+    },
+  },
+]));
 
 // ===========================================================================
 // wave2/w2-server — live provider health + scoped driver service token
@@ -9099,6 +9126,22 @@ app.post('/api/jin/telegram/send', async (req, res) => {
   const result = await sendTelegramMessage(db, chatId, String(req.body?.text || ''));
   res.status(result.ok ? 200 : 400).json(result);
 });
+
+// LJ-14.1: stamp the schema version after every table and migration above has
+// run, so the readiness probe never observes a schema this build did not
+// apply. A newer version is left alone: this build must not downgrade a
+// database it does not understand. A failure here must not take the process
+// down — the readiness probe reports it as a 503 with a named reason instead.
+let appliedSchemaVersion = 0;
+try {
+  appliedSchemaVersion = db.pragma("user_version", { simple: true }) as number;
+  if (appliedSchemaVersion < EXPECTED_SCHEMA_VERSION) {
+    db.pragma(`user_version = ${EXPECTED_SCHEMA_VERSION}`);
+    console.log(`[Schema] user_version set to ${EXPECTED_SCHEMA_VERSION} (was ${appliedSchemaVersion}).`);
+  }
+} catch (error) {
+  console.error('[Schema] could not read/write user_version; readiness will report the schema as not ready:', (error as Error).message);
+}
 
 // Export the app for the integration test harness, which listens on its own
 // port or (since LJ-010) calls the exported startServer() in-process. Production
