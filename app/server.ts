@@ -2195,15 +2195,23 @@ app.use('/api/settings', createModelCatalogRouter());
 app.use('/api/dataset', createDatasetRouter({ getUserFromToken: getUserFromTokenCached }));
 
 // Shared admin guard helper - requires BOTH admin secret AND valid user session with is_admin flag
+const ADMIN_ERROR_CODE = "ADMIN_REQUIRED";
+const adminDenied = (res: express.Response, error: string): void => {
+  res.status(403).json({
+    error,
+    code: ADMIN_ERROR_CODE,
+    message: "This route requires the admin secret and an authenticated admin user.",
+  });
+};
 const requireAdmin = (req: express.Request, res: express.Response): boolean => {
   const adminSecret = process.env.LEADJIN_ADMIN_SECRET;
   if (!adminSecret) { res.status(503).json({ error: "admin access not configured — set LEADJIN_ADMIN_SECRET" }); return false; }
-  if (!safeSecretEqual(req.headers['x-admin-secret'], adminSecret)) { res.status(403).json({ error: "forbidden" }); return false; }
+  if (!safeSecretEqual(req.headers['x-admin-secret'], adminSecret)) { adminDenied(res, "forbidden"); return false; }
 
   // Also require authenticated user with is_admin flag
   const user = getUserFromTokenCached(req);
   if (!user || !user.is_admin) {
-    res.status(403).json({ error: "admin access requires authenticated admin user" });
+    adminDenied(res, "admin access requires authenticated admin user");
     return false;
   }
 
@@ -3454,6 +3462,13 @@ app.get("/api/enrichment/status/:id", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
 
+  // LJ-042: :id is a lead id. Resolve it against the caller's own rows before
+  // touching the queue, so another tenant's status is a 404, not a leak.
+  const owner = db.prepare("SELECT user_id FROM leads WHERE lead_id = ?").get(req.params.id) as any;
+  if (!owner || owner.user_id !== user.id) {
+    return res.status(404).json({ error: "not found" });
+  }
+
   const item = getQueueItem(req.params.id);
   if (!item) return res.status(404).json({ error: "not found" });
   res.json(item);
@@ -3469,6 +3484,21 @@ app.get("/api/enrichment/stats", (req, res) => {
 // Pre-Crawl Engine — Builds lead database before users search
 // ---------------------------------------------------------------------------
 
+// LJ-042: the pre-crawl batch is the cross product of cities × industries.
+// It is capped by PRECRAWL_MAX_JOBS (default 50, the service default 5×10);
+// a larger request is refused with 400 PRECRAWL_BATCH_TOO_LARGE instead of
+// starting an uncapped crawl against the operator Gemini key.
+const PRECRAWL_MAX_JOBS = (() => {
+  const parsed = Number(process.env.PRECRAWL_MAX_JOBS);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 50;
+})();
+
+function normalizeBatchList(value: unknown): string[] | undefined {
+  if (value === undefined || value === null) return undefined;
+  const list = Array.isArray(value) ? value : [value];
+  return [...new Set(list.map((v) => String(v).trim()).filter(Boolean))];
+}
+
 app.get("/api/precrawl/stats", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
@@ -3476,12 +3506,30 @@ app.get("/api/precrawl/stats", (req, res) => {
 });
 
 app.post("/api/precrawl/start", async (req, res) => {
-  const user = requireAuth(req, res) as any;
-  if (!user) return;
+  // LJ-042: starts an operator-wide crawl; only an admin (secret header +
+  // is_admin session) may start one. A non-admin gets 403 ADMIN_REQUIRED.
+  if (!requireAdmin(req, res)) return;
 
   const apiKey = process.env.GEMINI_API_KEY;
 
-  const { cities, industries, delay_ms } = req.body;
+  const requestedCities = normalizeBatchList(req.body?.cities);
+  const requestedIndustries = normalizeBatchList(req.body?.industries);
+  const cities = requestedCities;
+  const industries = requestedIndustries;
+  const effectiveCities = cities === undefined ? KSA_CITIES.slice(0, 5) : cities;
+  const effectiveIndustries = industries === undefined ? INDUSTRIES.slice(0, 10) : industries;
+  const jobCount = effectiveCities.length * effectiveIndustries.length;
+  if (jobCount > PRECRAWL_MAX_JOBS) {
+    return res.status(400).json({
+      error: "batch_too_large",
+      code: "PRECRAWL_BATCH_TOO_LARGE",
+      message: `Pre-crawl batch exceeds the maximum of ${PRECRAWL_MAX_JOBS} city×industry jobs`,
+      requested_jobs: jobCount,
+      max_jobs: PRECRAWL_MAX_JOBS,
+    });
+  }
+
+  const { delay_ms } = req.body;
 
   // Non-blocking — crawl runs in background
   res.json({ status: 'started', cities: cities || KSA_CITIES.slice(0, 5), industries: industries || INDUSTRIES.slice(0, 10) });
@@ -9154,8 +9202,10 @@ app.post('/api/jin/telegram/test', async (req, res) => {
 });
 
 app.post('/api/jin/telegram/send', async (req, res) => {
-  const user = requireAuth(req, res) as any;
-  if (!user) return;
+  // LJ-038: this sends as the operator's bot to any chat id, so only an admin
+  // (secret header + is_admin session) may use it. Any other authenticated
+  // user gets 403 with code ADMIN_REQUIRED; nothing is sent.
+  if (!requireAdmin(req, res)) return;
   const chatId = req.body?.chat_id ?? telegramStatus(db).home_channel;
   if (!chatId) return res.status(400).json({ error: 'chat_id is required' });
   const result = await sendTelegramMessage(db, chatId, String(req.body?.text || ''));
