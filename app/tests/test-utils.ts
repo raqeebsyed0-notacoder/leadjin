@@ -15,13 +15,13 @@ import { join, resolve, dirname } from 'path';
 import { spawn, type ChildProcess } from 'child_process';
 import { fileURLToPath } from 'url';
 import { setTimeout as sleep } from 'timers/promises';
+import { ADMIN_SECRET } from './admin-secret';
 import Database from 'better-sqlite3';
 
 const __filename = fileURLToPath(import.meta.url);
 const HERE = dirname(__filename);
 const APP = resolve(HERE, '..');
 const FIXTURE_DB = resolve(APP, 'data/test-gate1.db');
-const ADMIN_SECRET = 'leadjin-test-admin-secret';
 
 /** Allocates a free ephemeral port on 127.0.0.1. */
 export async function getFreePort(): Promise<number> {
