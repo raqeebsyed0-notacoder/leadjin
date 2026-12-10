@@ -56,6 +56,8 @@ cd app && npx tsc --noEmit -p tsconfig.server.json
 exit code: 0
 ```
 
+Re-verified after commit on `transform/L1.3`: `npx vitest run tests/l1-3-founder-email.test.ts` → `Test Files 1 passed (1), Tests 4 passed (4)`; `npx tsc --noEmit -p tsconfig.server.json` → exit code 0.
+
 ## Files changed
 
 - `app/server.ts` — deleted email-based `isFounder`; register always plain trial; auth limiter skip removed; all founder bypasses now DB-flag only; seed production gate reads DB flag; `FOUNDER_EMAIL` retained only for log redaction.
