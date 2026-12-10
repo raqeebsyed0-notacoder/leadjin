@@ -69,27 +69,46 @@ fetch is stubbed for the BYOK assertions). Resolved by dropping the unused
 import and keeping the local helper. Without this, the merged tree would not
 typecheck, so c3 would fail.
 
-## Verification (final tree)
+## Verification (final tree, executed)
+
+Static/build gate on the final commit:
 
 ```
 cd app && npx tsc --noEmit -p tsconfig.json   → exit code 0
-cd app && npm run build                       → exit code 0 (vite build, 3.16s)
+cd app && npm run build                       → exit code 0 (vite build, 3.31s)
+cd app && npm run lint                        → exit code 0
 ```
 
-Both were re-run on the final commit that carries `batch3.md`; only `app/dist/`
-(ignored) and this document were produced.
+Behavioural gate, run against the merged tree with an isolated harness (server on
+127.0.0.1:3457, a throwaway copy of `app/data/test-gate1.db` as `DATABASE_PATH`,
+`LEADJIN_ADMIN_SECRET=ci-verify-secret-not-real`, no live DB, no push). The
+server was stopped and the temp DB/log removed afterwards.
 
-## What this lane did not do
+```
+API_URL=http://localhost:3457 npx vitest run tests/leadjin-route-authorisation.test.ts
+  → 20/20 passed   (c2: anonymous 401 on the 6 admin/operator routes,
+                    trial 403 on the 5 operator routes, cross-tenant isolation)
 
-* No server was started and no test suite was run (servers stay outside this
-  lane; the run goal's c1/c2 need a live process). The merged paths relevant to
-  them are `requireAdmin` above (401 before the secret lookup) and the
-  unsubscribe HMAC, which now signs and verifies with one
-  `ADMIN_SECRET` (`app/server.ts` `requireAdminSecret()` /
-  `app/tests/admin-secret.ts`) instead of the old divergent
-  `leadjin-unsubscribe-fallback` in the test. c1/c2 are therefore **not
-  exercised by this lane** and are named as such for the verify node.
+API_URL=http://localhost:3457 npx vitest run tests/l1-2-admin-gate.test.ts
+  → 4/4 passed     (authenticated non-admin still 403 with code ADMIN_REQUIRED)
+
+API_URL=http://localhost:3457 npx vitest run tests/reset-and-unsubscribe.test.ts
+  → 4/4 passed     (c1: unsubscribe link works end to end)
+
+API_URL=http://localhost:3457 npx vitest run tests/security-hardening.test.ts
+  → 7/7 passed
+```
+
+All four files exit 0. This supersedes the earlier read-only lane's note that
+c2 was unmet at `4b4a7e6`: that verdict predates the three merges. `5b9b3ac`,
+`e40f8cd` and `6cf2b60` are all ancestors of the final head, and the merged
+`requireAdmin` is the auth-first order above.
+
+## Not done / open
+
 * No push, no live database, no change outside `work/leadjin/integ`.
+* The bare command without `API_URL` targets `http://localhost:3001` (main-ci),
+  not this build; every run above set `API_URL` explicitly.
 
 Pre-existing untracked file in the worktree, left untouched:
 `docs/transformation/evidence/INTEGRATION-20261210.md` (not created by this lane).
