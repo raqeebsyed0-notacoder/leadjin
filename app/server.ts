@@ -39,8 +39,17 @@ import { assertDatabaseIntact } from './src/services/dbGuard.js';
 import {
   createLivenessHandler,
   createReadinessHandler,
+  evaluateReadiness,
   EXPECTED_SCHEMA_VERSION,
+  type ReadinessCheck,
 } from './src/services/readiness.js';
+import { metrics } from './src/services/metrics.js';
+import {
+  REQUEST_STARTED_AT,
+  correlationIdFromHeaders,
+  durationSince,
+  logHttpError,
+} from './src/services/structuredLog.js';
 import { enrichLead, enqueueEnrichment, enrichBatch, getQueueItem, getEnrichmentStats, type EnrichmentInput, setDatabase } from './src/services/enrichmentEngine.js';
 import {
   checkEnrichmentCredits,
@@ -556,6 +565,13 @@ const __dirname = path.dirname(__filename);
 const PROJECT_ROOT = process.env.LEADJIN_PROJECT_ROOT || __dirname;
 
 const app = express();
+
+// LJ-14.2: start-time stamp so the error-boundary structured log can report a
+// real duration_ms. One middleware, no per-route logging.
+app.use((req: express.Request, _res: express.Response, next: express.NextFunction) => {
+  (req as any)[REQUEST_STARTED_AT] = Date.now();
+  next();
+});
 const PORT = parseInt(process.env.PORT || '3001', 10);
 
 // Reverse-proxy trust: only the hops the operator names are trusted, and only
@@ -775,7 +791,7 @@ app.get("/api/health", createLivenessHandler({ version: APP_VERSION }));
 // version this build expects; otherwise 503 with a named reason. A fresh boot
 // before the schema is applied, or with the database unreachable, reports
 // ready=false here instead of a bare failure.
-app.get("/api/health/ready", createReadinessHandler([
+const readinessChecks: ReadinessCheck[] = [
   {
     name: "database",
     check: () => {
@@ -802,7 +818,15 @@ app.get("/api/health/ready", createReadinessHandler([
       }
     },
   },
-]));
+];
+
+// LJ-14.2: keep the readiness gauge in step with the probe that just ran, so
+// the not_ready alert evaluates live state, not a stale setter.
+const readinessHandler = createReadinessHandler(readinessChecks);
+app.get("/api/health/ready", (req, res, next) => {
+  metrics.setReadiness(evaluateReadiness(readinessChecks).ready);
+  readinessHandler(req, res, next);
+});
 
 // ===========================================================================
 // wave2/w2-server — live provider health + scoped driver service token
@@ -9332,6 +9356,20 @@ function classifyApiError(err: unknown): { status: number; code: string; error: 
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
   if (res.headersSent || res.writableEnded) return next(err);
   const { status, code, error } = classifyApiError(err);
+  // LJ-14.2: the single structured-log + metrics boundary (error path only).
+  // Logs/records status + classified code + route pattern only — never the
+  // raw error, headers, cookies, tokens or bodies.
+  const routePattern = (req as any).route?.path as string | undefined;
+  const metricRoute = `${req.method} ${(req.baseUrl ?? '') + (routePattern ?? '') || 'unmatched'}`;
+  metrics.recordRequest(metricRoute, status);
+  metrics.recordError(code);
+  logHttpError({
+    route: `${req.method} ${typeof req.path === 'string' ? req.path : 'unmatched'}`,
+    status,
+    code,
+    correlationId: correlationIdFromHeaders(req.headers),
+    durationMs: durationSince((req as any)[REQUEST_STARTED_AT]),
+  });
   res.status(status).json({ error, code });
 });
 
