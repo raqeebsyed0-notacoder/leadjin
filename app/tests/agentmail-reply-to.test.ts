@@ -51,7 +51,7 @@ function createSmtpSink(): Promise<{ server: Server; port: number; messages: Cap
     let authStep: 'none' | 'user' | 'pass' = 'none';
     const send = (line: string) => socket.write(`${line}\r\n`);
 
-    const acceptCredentials = (): void => send('235 2.7.0 Authentication successful');
+    const acceptCredentials = () => send('235 2.7.0 Authentication successful');
 
     socket.on('data', (chunk: Buffer) => {
       buffer += chunk.toString('utf8');
@@ -164,7 +164,7 @@ async function copyFixtureDb(dest: string): Promise<void> {
   const src = new Database(FIXTURE_DB, { readonly: true });
   const dst = new Database(dest);
   try {
-    await src.backup(dest);
+    await src.backup(dest) as any;
   } finally {
     dst.close();
     src.close();
@@ -237,13 +237,13 @@ async function waitForSent(
   timeoutMs = 20_000,
 ): Promise<QueueRow> {
   const deadline = Date.now() + timeoutMs;
-  let last: Record<string, unknown> | undefined;
+  let last: QueueRow | undefined;
   while (Date.now() < deadline) {
     const db = new Database(dbPath, { readonly: true });
     try {
       const row = db
         .prepare('SELECT * FROM email_queue WHERE to_email = ? ORDER BY id DESC LIMIT 1')
-        .get(email) as Record<string, unknown> | undefined;
+        .get(email) as QueueRow | undefined;
       if (row) {
         last = row;
         if (row.status === 'SENT' || row.status === 'FAILED') return row;
