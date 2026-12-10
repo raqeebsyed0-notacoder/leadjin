@@ -8107,7 +8107,7 @@ app.post('/api/pdpl/withdraw', (req, res) => {
     String(action ?? 'unspecified'),
     user.id,
   );
-  if (!withdrawal.ok && withdrawal.reason === 'not_found') {
+  if ('reason' in withdrawal && withdrawal.reason === 'not_found') {
     return res.status(404).json({ error: 'lead_not_found' });
   }
   res.json(withdrawal);

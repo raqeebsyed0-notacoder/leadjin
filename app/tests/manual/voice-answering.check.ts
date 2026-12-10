@@ -45,9 +45,9 @@ async function main() {
   const db = new Database(join(dir, 'check.db'));
   try {
     ensureVoiceTables(db);
-    recordCall(db, { callId: 'call-1', locale: 'ar', transcript: 'أبي موعد', turns: 1, outcome: 'book' });
-    recordCall(db, { callId: 'call-1', locale: 'ar', transcript: 'أبي موعد بكرة', turns: 2, outcome: 'book' });
-    const rows = listCalls(db) as any[];
+    recordCall(db, { callId: 'call-1', locale: 'ar', transcript: 'أبي موعد', turns: 1, outcome: 'book' }, 1);
+    recordCall(db, { callId: 'call-1', locale: 'ar', transcript: 'أبي موعد بكرة', turns: 2, outcome: 'book' }, 1);
+    const rows = listCalls(db, 1) as any[];
     check('a call is recorded once per call id and updated in place', rows.length === 1 && rows[0].turns === 2);
 
     const noStt = await transcribeAudio('/tmp/nope.wav', { env: {} });

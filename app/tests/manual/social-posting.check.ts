@@ -25,28 +25,28 @@ async function main() {
   const db = new Database(join(dir, 'check.db'));
   try {
     ensureSocialTables(db);
-    const bad = createPost(db, { platform: 'linkedin', body: 'Less work — more progress' });
+    const bad = createPost(db, { userId: 1, platform: 'linkedin', body: 'Less work — more progress' });
     check('a post with a dash is refused at creation', bad.ok === false && bad.reason?.startsWith('copy:') === true);
 
-    const draft = createPost(db, { platform: 'linkedin', body: 'Your team sells more when the follow up is automatic.', queue: true });
+    const draft = createPost(db, { userId: 1, platform: 'linkedin', body: 'Your team sells more when the follow up is automatic.', queue: true });
     check('a queued post is stored with its platform', draft.ok === true && draft.post?.status === 'queued' && draft.post?.platform === 'linkedin');
 
-    const unconfigured = await publishPost(db, draft.post!.id, { env: {}, fetchImpl: (async () => { throw new Error('must not be called'); }) as any });
-    const stillQueued = listPosts(db, 'queued');
+    const unconfigured = await publishPost(db, draft.post!.id, { userId: 1, env: {}, fetchImpl: (async () => { throw new Error('must not be called'); }) as any });
+    const stillQueued = listPosts(db, 1, 'queued');
     check('publishing without a key is typed unconfigured and the post stays queued', unconfigured.status === 'unconfigured' && stillQueued.length === 1);
 
-    const noId = await publishPost(db, draft.post!.id, {
+    const noId = await publishPost(db, draft.post!.id, { userId: 1,
       env: { POSTIZ_API_KEY: 'k' },
       fetchImpl: (async () => ({ ok: true, json: async () => ({}) })) as any,
     });
     check('a publisher answer without an id is a failure, never published', noId.status === 'failed' && noId.reason === 'publisher_returned_no_id');
 
-    const d2 = createPost(db, { platform: 'x', body: 'The follow up runs itself.', queue: true });
-    const published = await publishPost(db, d2.post!.id, {
+    const d2 = createPost(db, { userId: 1, platform: 'x', body: 'The follow up runs itself.', queue: true });
+    const published = await publishPost(db, d2.post!.id, { userId: 1,
       env: { POSTIZ_API_KEY: 'k' },
       fetchImpl: (async () => ({ ok: true, json: async () => ({ id: 'post_9' }) })) as any,
     });
-    const row = listPosts(db, 'published')[0] as any;
+    const row = listPosts(db, 1, 'published')[0] as any;
     check('a real publish stores the publisher id and the published state', published.ok === true && published.externalId === 'post_9' && row?.external_id === 'post_9');
   } finally {
     db.close();

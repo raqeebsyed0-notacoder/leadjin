@@ -56,19 +56,19 @@ try {
   const blockedBefore = approvalGate(db, 101);
   check('a pending draft blocks the send', blockedBefore.allowed === false && isApproved(db, 101) === false);
 
-  const approved = approveDraft(db, draft.id, 'founder');
+  const approved = approveDraft(db, draft.id, 7, 'founder');
   check('approveDraft releases it', approved.status === 'APPROVED' && isApproved(db, 101) === true);
 
   let threw = false;
   try {
-    approveDraft(db, draft.id, 'founder');
+    approveDraft(db, draft.id, 7, 'founder');
   } catch {
     threw = true;
   }
   check('approving twice is refused', threw);
 
   const d2 = createDraft(db, { emailQueueId: 102, leadId: 'lead-2', userId: 7 });
-  const rejected = rejectDraft(db, d2.id, 'wrong tone');
+  const rejected = rejectDraft(db, d2.id, 7, 'wrong tone');
   check(
     'rejectDraft blocks the send',
     rejected.status === 'REJECTED' && approvalGate(db, 102).allowed === false,

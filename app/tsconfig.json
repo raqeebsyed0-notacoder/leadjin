@@ -33,6 +33,7 @@
     "backups-*",
     "**/*.bak*",
     "**/*.pre-fix-*",
+    "_tmp",
     "audit"
   ]
 }

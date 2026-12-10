@@ -30,6 +30,7 @@ async function main() {
       interaction_history TEXT DEFAULT '[]', last_interaction_at DATETIME);
       CREATE TABLE activity_log (id INTEGER PRIMARY KEY AUTOINCREMENT, lead_id TEXT, user_id INTEGER, type TEXT, description TEXT);`);
     db.prepare('INSERT INTO leads (lead_id, company, name, email, status) VALUES (?, ?, ?, ?, ?)').run('l-1', 'Acme', 'Sara', 'sara@acme.sa', 'MEETING');
+    db.prepare('UPDATE leads SET user_id = 1 WHERE lead_id = ?').run('l-1');
     ensureCrmSyncTable(db);
 
     const internal = await pushDeal(db, { leadId: 'l-1', stage: 'MEETING', env: {}, fetchImpl: (async () => { throw new Error('must not be called'); }) as any });
@@ -74,7 +75,7 @@ async function main() {
       fetchImpl: (async () => ({ ok: false, status: 500, text: async () => '' })) as any,
     });
     check('a failing CRM is recorded as failed, not pushed', failing.status === 'failed' && failing.reason === 'webhook_http_500');
-    check('the history shows the internal move, the webhook push and the failure', (crmHistory(db, 'l-1') as any[]).length === 3);
+    check('the history shows the internal move, the webhook push and the failure', (crmHistory(db, 'l-1', 1) as any[]).length === 3);
 
     const noAttioId = await pushDeal(db, {
       leadId: 'l-1',

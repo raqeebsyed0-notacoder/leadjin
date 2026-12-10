@@ -49,6 +49,7 @@ export function SectionShell({
   title,
   subtitle,
   status,
+  t,
   children,
   className = '',
 }: {
@@ -57,6 +58,7 @@ export function SectionShell({
   title: React.ReactNode;
   subtitle?: React.ReactNode;
   status?: string;
+  t?: any;
   children?: React.ReactNode;
   className?: string;
 }) {
