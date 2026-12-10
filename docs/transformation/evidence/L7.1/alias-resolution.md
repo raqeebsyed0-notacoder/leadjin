@@ -119,6 +119,6 @@ Files changed in the lane: **25** — 10 import sites, `api/client.ts`, `tsconfi
 
 ## 7. Delivery state (what a person must do)
 
-- HEAD on `transform/L7.1` is `43bc87b`; `origin/transform/L7.1` is still at `3aad2c2` (the broken commit). The two fix commits are local and unpushed.
+- HEAD on `transform/L7.1` is the commit that cleared the typecheck debt (see `git log`); `origin/transform/L7.1` is still at `3aad2c2` (the broken commit). The fix commits are local and unpushed.
 - A push was attempted and blocked by policy: pushes to the shared remote require a person (OMH PR-delivery grant is off; only bot-prefixed branches are automated). So a person/orchestration lane must push `transform/L7.1` before any remote-based check or CI run sees the fix.
 - The full CI job (start service + `npx vitest run`) was not run here: starting the service and using the database are outside this lane's scope and blocked. The task's stated gates — build and tsc — pass; `build:server` and `npm run lint` also pass.
