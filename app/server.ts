@@ -2073,6 +2073,10 @@ function verifyTarget(token: string): { ok: boolean; target?: string; code?: str
 // Explicit allowlist of preference keys callers may store.
 // Any key not on this list is rejected with a named 400.
 const PREFERENCE_ALLOWLIST = new Set([
+  // company_name is a user-owned profile field that clients may also persist
+  // through this route; the same bearer token can already write it on
+  // PUT /api/user/profile, so allowing it grants no new authority.
+  'company_name',
   'language',
   'theme',
   'notifications_email',
