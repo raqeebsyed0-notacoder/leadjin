@@ -3,7 +3,7 @@ import { TiltCard } from '../animations/TiltCard';
 
 export const SectorsSection: React.FC<{ t: any }> = ({ t }) => {
   return (
-    <SectionShell eyebrow={t.sectors.eyebrow} title={t.sectors.title}>
+    <SectionShell eyebrow={t.sectors.eyebrow} title={t.sectors.title} t={t}>
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 mt-10">
         {t.sectors.items.map((item: any, idx: number) => (
           <Reveal key={idx} delay={idx * 0.06}>

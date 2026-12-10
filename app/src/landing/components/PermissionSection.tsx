@@ -8,6 +8,7 @@ export const PermissionSection: React.FC<{ t: any }> = ({ t }) => {
       title={t.permission.title}
       subtitle={t.permission.body}
       status={t.permission.status}
+      t={t}
     >
       <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 mt-8">
         {t.permission.rules.map((rule: any, idx: number) => (

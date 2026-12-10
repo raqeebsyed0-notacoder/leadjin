@@ -3,7 +3,7 @@ import { TiltCard } from '../animations/TiltCard';
 
 export const PrivacySection: React.FC<{ t: any }> = ({ t }) => {
   return (
-    <SectionShell id="privacy" eyebrow={t.privacy.eyebrow} title={t.privacy.title}>
+    <SectionShell id="privacy" eyebrow={t.privacy.eyebrow} title={t.privacy.title} t={t}>
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 mt-10">
         {t.privacy.points.map((point: any, idx: number) => (
           <Reveal key={idx} delay={idx * 0.06}>

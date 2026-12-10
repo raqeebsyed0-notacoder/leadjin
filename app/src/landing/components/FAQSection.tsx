@@ -11,7 +11,7 @@ export const FAQSection: React.FC<{ t: any }> = ({ t }) => {
   const items = (t.faq.items as { q: string; a: string }[]).filter((item) => !isPlaceholder(item.a));
 
   return (
-    <SectionShell id="faq" eyebrow={t.faq.eyebrow} title={t.faq.title}>
+    <SectionShell id="faq" eyebrow={t.faq.eyebrow} title={t.faq.title} t={t}>
       <div className="space-y-3 mt-10 max-w-[820px] mx-auto">
         {items.map((item, idx) => (
           <Reveal key={idx} delay={idx * 0.05}>
