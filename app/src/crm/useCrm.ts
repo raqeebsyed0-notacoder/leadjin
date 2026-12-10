@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Lead } from './types';
-import { api } from '@/api/client';
+import { api } from '@/src/api/client';
 
 export interface CrmState {
   leads: Lead[];

@@ -64,10 +64,10 @@ async function parseJson(res: Response): Promise<unknown> {
  * - serialises object bodies as JSON
  * - normalises non-ok responses into a thrown LeadJinApiError
  */
-export async function apiRequest(
+export async function apiRequest<T = any>(
   input: string,
   init: RequestInit = {},
-): Promise<unknown> {
+): Promise<T> {
   const isAbsolute = /^[a-z][a-z0-9+.-]*:/i.test(input);
   const url = isAbsolute ? input : `${API_BASE}${input}`;
 
@@ -104,7 +104,7 @@ export async function apiRequest(
     );
   }
 
-  return parsed;
+  return parsed as T;
 }
 
 /**
@@ -112,15 +112,15 @@ export async function apiRequest(
  * Headers passed in a call are merged over the injected auth header.
  */
 export const api = {
-  get: (path: string, init?: RequestInit) =>
-    apiRequest(path, { ...init, method: 'GET' }),
+  get: <T = any>(path: string, init?: RequestInit) =>
+    apiRequest<T>(path, { ...init, method: 'GET' }),
 
-  post: (path: string, body?: unknown, init?: RequestInit) =>
-    apiRequest(path, { ...init, method: 'POST', body: body as BodyInit | null }),
+  post: <T = any>(path: string, body?: unknown, init?: RequestInit) =>
+    apiRequest<T>(path, { ...init, method: 'POST', body: body as BodyInit | null }),
 
-  put: (path: string, body?: unknown, init?: RequestInit) =>
-    apiRequest(path, { ...init, method: 'PUT', body: body as BodyInit | null }),
+  put: <T = any>(path: string, body?: unknown, init?: RequestInit) =>
+    apiRequest<T>(path, { ...init, method: 'PUT', body: body as BodyInit | null }),
 
-  del: (path: string, init?: RequestInit) =>
-    apiRequest(path, { ...init, method: 'DELETE' }),
+  del: <T = any>(path: string, init?: RequestInit) =>
+    apiRequest<T>(path, { ...init, method: 'DELETE' }),
 };

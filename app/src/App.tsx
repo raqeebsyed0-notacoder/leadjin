@@ -13,7 +13,7 @@ import { AutopilotHome, type DecisionItem, type ReportSummary } from './componen
 import { AskJinDock, type AskJinMessage } from './components/autopilot/AskJinDock';
 // Locale singleton read by AutopilotHome / AskJinDock (task lj-ar/layout-fix2).
 import { i18n } from './services/i18n';
-import { api } from '@/api/client';
+import { api } from '@/src/api/client';
 import AiConnectionSettings from './components/AiConnectionSettings';
 import { EmptyState } from './components/EmptyState';
 // Layout fixes B/C/D for the docked working pane and floating launcher.

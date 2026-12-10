@@ -8,7 +8,7 @@
  */
 
 import React, { createContext, useContext, useState, useCallback } from 'react';
-import { api } from '@/api/client';
+import { api } from '@/src/api/client';
 import type { LeadjinLead } from '../services/geminiService';
 
 // Types
