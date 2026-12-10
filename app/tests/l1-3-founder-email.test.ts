@@ -115,5 +115,15 @@ describe('L1.3 — configured founder email is a plain user', () => {
     const row = db.prepare('SELECT is_founder, is_admin FROM users WHERE email = ?').get(FOUNDER_EMAIL);
     expect(row.is_founder).toBe(1);
     expect(row.is_admin).toBe(1);
+
+    // The same CLI revokes explicitly; elevation is never implicit again.
+    execFileSync('node', [path.join(appDir, 'scripts/promote-user.mjs'), FOUNDER_EMAIL, '--revoke'], {
+      cwd: appDir,
+      env: { ...process.env, DATABASE_PATH: DB_PATH },
+      encoding: 'utf8',
+    });
+    const revoked = db.prepare('SELECT is_founder, is_admin FROM users WHERE email = ?').get(FOUNDER_EMAIL);
+    expect(revoked.is_founder).toBe(0);
+    expect(revoked.is_admin).toBe(0);
   }, 30000);
 });
