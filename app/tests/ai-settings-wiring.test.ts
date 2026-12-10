@@ -28,7 +28,6 @@ import {
   createTempDir,
   copyFixtureDb,
   startInProcessServer,
-  waitForHealth,
   cleanupTempDirs,
 } from './test-utils.js';
 
