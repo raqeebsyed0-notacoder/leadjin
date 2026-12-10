@@ -9,6 +9,7 @@ import { createServer as createViteServer } from "vite";
 import path from "path";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync } from "fs";
 import { fileURLToPath, pathToFileURL } from "url";
+import { createRequire } from "module";
 import dotenv from "dotenv";
 import nodemailer from "nodemailer";
 import type { Transporter } from "nodemailer";
@@ -151,6 +152,63 @@ import {
   getPipelineMetrics,
   type UpdateIntelligenceInput
 } from './src/services/intelligenceHub.js';
+
+// ── L2.1: Express 4 async rejection propagation (vendored express-async-errors v3.1.1, MIT) ──
+// Express 4 does not catch async handler rejections. This replicates the
+// upstream patch (same algorithm, same MIT licence) so every Layer/Router
+// handler is wrapped: the wrapper preserves fn.length and forwards a
+// rejected promise to next(err), where the global error middleware
+// answers with the stable { error, code } JSON shape.
+const nodeRequire = createRequire(import.meta.url);
+const LayerModule: any = nodeRequire("express/lib/router/layer");
+const RouterModule: any = nodeRequire("express/lib/router");
+
+const last = (arr: any[] = []) => arr[arr.length - 1];
+const noop = Function.prototype;
+
+function copyFnProps(oldFn: any, newFn: any): any {
+  Object.keys(oldFn).forEach((key: string) => {
+    newFn[key] = oldFn[key];
+  });
+  return newFn;
+}
+
+function wrapAsyncLayerHandle(fn: any): any {
+  const newFn = function newFn(this: any, ...args: any[]): any {
+    const ret = fn.apply(this, args);
+    const next = (args.length === 5 ? args[2] : last(args)) || noop;
+    if (ret && typeof ret.catch === "function") {
+      ret.catch((err: any) => next(err));
+    }
+    return ret;
+  };
+  Object.defineProperty(newFn, "length", {
+    value: fn.length,
+    writable: false,
+  });
+  return copyFnProps(fn, newFn);
+}
+
+function patchRouterParam(): void {
+  const originalParam = RouterModule.prototype.constructor.param;
+  RouterModule.prototype.constructor.param = function param(this: any, name: any, fn: any) {
+    fn = wrapAsyncLayerHandle(fn);
+    return originalParam.call(this, name, fn);
+  };
+}
+
+Object.defineProperty(LayerModule.prototype, "handle", {
+  enumerable: true,
+  get(this: any) {
+    return this.__handle;
+  },
+  set(fn: any) {
+    this.__handle = wrapAsyncLayerHandle(fn);
+  },
+});
+
+patchRouterParam();
+
 dotenv.config();
 
 // AI-backed routes must fail closed with 503 when the configured provider is
@@ -172,9 +230,9 @@ function providerErrorResponse(res: any, error: unknown, message: string) {
   // already sent by the handler or by any wrapper cannot raise ERR_HTTP_HEADERS_SENT.
   if (res.headersSent || res.writableEnded) return;
   if (isProviderUnavailable(error)) {
-    return res.status(503).json({ error: 'AI provider unavailable', message });
+    return res.status(503).json({ error: 'AI provider unavailable', code: 'provider_unavailable' });
   }
-  return res.status(500).json({ error: message });
+  return res.status(500).json({ error: 'Internal Server Error', code: 'internal_error' });
 }
 
 // --- FOUNDER MODE Configuration ---
@@ -9102,6 +9160,102 @@ app.post('/api/jin/telegram/send', async (req, res) => {
   if (!chatId) return res.status(400).json({ error: 'chat_id is required' });
   const result = await sendTelegramMessage(db, chatId, String(req.body?.text || ''));
   res.status(result.ok ? 200 : 400).json(result);
+});
+
+// ── L2.1: JSON 404 for unmatched /api/* (LJ-045 part) ──
+// Registered after every route so unknown /api/* paths get a JSON 404
+// instead of falling through to the SPA HTML catch-all.
+app.use("/api", (req: express.Request, res: express.Response) => {
+  res.status(404).json({ error: "Not Found", code: "not_found" });
+});
+
+// ── L2.1: global error middleware (one error middleware) ──
+// Express 4 does not catch async handler rejections, but every handler that
+// throws synchronously, or forwards an error via next(err), funnels here.
+// Every API failure is answered with the stable { error, code } JSON shape;
+// raw error text is never returned to clients.
+const API_ERROR_CATALOG: Record<string, { status: number; error: string }> = {
+  not_found: { status: 404, error: "Not Found" },
+  bad_request: { status: 400, error: "Bad Request" },
+  unauthorized: { status: 401, error: "Unauthorized" },
+  forbidden: { status: 403, error: "Forbidden" },
+  payload_too_large: { status: 413, error: "Payload Too Large" },
+  unsupported_media_type: { status: 415, error: "Unsupported Media Type" },
+  provider_error: { status: 502, error: "Provider Error" },
+  model_not_configured: { status: 503, error: "Model Not Configured" },
+  internal_error: { status: 500, error: "Internal Server Error" },
+};
+
+/** Typed provider/model configuration failure: a rejected provider leg
+ *  must surface as a coded error, never as success content. */
+class ProviderError extends Error {
+  readonly code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = "ProviderError";
+    this.code = code;
+  }
+}
+
+function apiErrorMeta(code: string): { status: number; error: string } {
+  return API_ERROR_CATALOG[code] ?? API_ERROR_CATALOG.internal_error;
+}
+
+function classifyApiError(err: unknown): { status: number; code: string; error: string } {
+  if (err instanceof ProviderError) {
+    return { ...apiErrorMeta(err.code), code: err.code };
+  }
+  const candidate = err as { code?: unknown; name?: unknown; message?: unknown; status?: unknown; statusCode?: unknown; type?: unknown } | null;
+  if (candidate && typeof candidate === "object") {
+    // body-parser tags its http-errors with a `type`; map the entity faults
+    // to truthful codes so e.g. a 413 is not answered as a generic bad_request.
+    const parserType = typeof candidate.type === "string" ? candidate.type : "";
+    if (parserType === "entity.too.large") {
+      return { ...apiErrorMeta("payload_too_large"), code: "payload_too_large" };
+    }
+    if (parserType === "charset.unsupported" || parserType === "encoding.unsupported") {
+      return { ...apiErrorMeta("unsupported_media_type"), code: "unsupported_media_type" };
+    }
+    if (typeof candidate.code === "string" && API_ERROR_CATALOG[candidate.code]) {
+      return { ...apiErrorMeta(candidate.code), code: candidate.code };
+    }
+    if (candidate.name === "ProviderError") {
+      return { ...apiErrorMeta("provider_error"), code: "provider_error" };
+    }
+    // http-errors (body-parser etc.) attach a numeric status/statusCode;
+    // honour it so e.g. a malformed JSON body is a 400, not a 500.
+    const numeric = typeof candidate.status === "number"
+      ? candidate.status
+      : typeof candidate.statusCode === "number"
+        ? candidate.statusCode
+        : null;
+    if (numeric !== null && numeric >= 400 && numeric <= 599) {
+      for (const [code, meta] of Object.entries(API_ERROR_CATALOG)) {
+        if (meta.status === numeric) {
+          return { ...meta, code };
+        }
+      }
+      return {
+        status: numeric,
+        error: numeric >= 500 ? "Internal Server Error" : "Bad Request",
+        code: numeric >= 500 ? "internal_error" : "bad_request",
+      };
+    }
+    const message = String(candidate.message ?? err ?? "").toLowerCase();
+    if (message.includes("model_not_configured") || message.includes("model not configured")) {
+      return { ...apiErrorMeta("model_not_configured"), code: "model_not_configured" };
+    }
+    if (/(fetch failed|econnrefused|enotfound|etimedout|connection refused|provider (unavailable|not available)|gateway)/.test(message)) {
+      return { ...apiErrorMeta("provider_error"), code: "provider_error" };
+    }
+  }
+  return { ...apiErrorMeta("internal_error"), code: "internal_error" };
+}
+
+app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (res.headersSent || res.writableEnded) return next(err);
+  const { status, code, error } = classifyApiError(err);
+  res.status(status).json({ error, code });
 });
 
 // Export the app for the integration test harness, which listens on its own
