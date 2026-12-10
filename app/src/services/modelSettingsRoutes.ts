@@ -24,6 +24,7 @@
 
 import { Router, type Request } from 'express';
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'crypto';
+import { safeFetch, SafeFetchRefusal } from './safeFetch.js';
 
 // ---------------------------------------------------------------------------
 // Encryption helpers (mirrors server.ts:871-890). The apiKey is never stored in
@@ -270,10 +271,14 @@ export function createModelSettingsRouter(
     if (mode === 'local') {
       try {
         const reply = await withTimeout(async (signal) => {
-          const response = await fetch(`${origin}/api/tags`, {
-            signal,
-            headers: { Accept: 'application/json' },
-          });
+          const response = await safeFetch(
+            `${origin}/api/tags`,
+            {
+              signal,
+              headers: { Accept: 'application/json' },
+            },
+            { timeoutMs: 5000 },
+          );
           return {
             httpStatus: response.status,
             body: (await response.json().catch(() => null)) as any,
@@ -313,16 +318,20 @@ export function createModelSettingsRouter(
         }
         try {
           const completion = await withTimeout(async (signal) => {
-            const response = await fetch(`${origin}/v1/chat/completions`, {
-              method: 'POST',
-              signal,
-              headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-              body: JSON.stringify({
-                model: probeModel,
-                messages: [{ role: 'user', content: 'ping' }],
-                max_tokens: 1,
-              }),
-            });
+            const response = await safeFetch(
+              `${origin}/v1/chat/completions`,
+              {
+                method: 'POST',
+                signal,
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                body: JSON.stringify({
+                  model: probeModel,
+                  messages: [{ role: 'user', content: 'ping' }],
+                  max_tokens: 1,
+                }),
+              },
+              { timeoutMs: 20000 },
+            );
             return {
               httpStatus: response.status,
               body: (await response.json().catch(() => null)) as any,
@@ -337,6 +346,14 @@ export function createModelSettingsRouter(
             return res.json(result);
           }
         } catch (probeErr) {
+          if (probeErr instanceof SafeFetchRefusal) {
+            result.ok = false;
+            result.reason = 'blocked_target';
+            result.error = `Target refused by the outbound guard: ${probeErr.code}`;
+            result.model = probeModel;
+            result.latencyMs = latencyMs();
+            return res.json(result);
+          }
           result.ok = false;
           result.reason = isAbortError(probeErr) ? 'model_timeout' : 'model_unloadable';
           result.error = isAbortError(probeErr)
@@ -351,6 +368,18 @@ export function createModelSettingsRouter(
         result.error = null;
         return res.json(result);
       } catch (err) {
+        if (err instanceof SafeFetchRefusal) {
+          return res.json({
+            ok: false,
+            kind: 'local',
+            status: 0,
+            model: model ?? null,
+            models: [],
+            latencyMs: latencyMs(),
+            reason: 'blocked_target',
+            error: `Target refused by the outbound guard: ${err.code}`,
+          });
+        }
         return res.json({
           ok: false,
           kind: 'local',
@@ -369,19 +398,23 @@ export function createModelSettingsRouter(
     // byok: one-token chat completion, provider's own error text on failure.
     try {
       const reply = await withTimeout(async (signal) => {
-        const response = await fetch(`${origin}/chat/completions`, {
-          method: 'POST',
-          signal,
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${apiKey}`,
+        const response = await safeFetch(
+          `${origin}/chat/completions`,
+          {
+            method: 'POST',
+            signal,
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${apiKey}`,
+            },
+            body: JSON.stringify({
+              ...(model ? { model } : {}),
+              max_tokens: 1,
+              messages: [{ role: 'user', content: 'ping' }],
+            }),
           },
-          body: JSON.stringify({
-            ...(model ? { model } : {}),
-            max_tokens: 1,
-            messages: [{ role: 'user', content: 'ping' }],
-          }),
-        });
+          { timeoutMs: 10000 },
+        );
         const rawText = await response.text();
         let body: any = null;
         try {
@@ -402,6 +435,15 @@ export function createModelSettingsRouter(
       };
       return res.json(result);
     } catch (err) {
+      if (err instanceof SafeFetchRefusal) {
+        return res.json({
+          ok: false,
+          status: 0,
+          model: model ?? null,
+          latencyMs: latencyMs(),
+          error: `Target refused by the outbound guard: ${err.code}`,
+        });
+      }
       return res.json({
         ok: false,
         status: 0,
