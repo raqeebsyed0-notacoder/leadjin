@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { api } from '@/src/api/client';
+import { api } from '@/api/client';
 import { i18n } from './services/i18n';
 
 interface DashboardData {

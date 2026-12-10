@@ -20,7 +20,7 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Loader2 } from 'lucide-react';
 import { i18n } from '../services/i18n';
-import { api } from '@/src/api/client';
+import { api } from '@/api/client';
 
 export interface ProviderHealth {
   status?: string;

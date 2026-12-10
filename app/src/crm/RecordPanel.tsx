@@ -7,7 +7,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { daysInStage, domainOf, money, stageOf, text, type Lead } from './types';
 import { EmptyState } from '../components/EmptyState';
-import { api } from '@/src/api/client';
+import { api } from '@/api/client';
 
 interface Interaction { type: string; summary: string; date: string; outcome?: string }
 

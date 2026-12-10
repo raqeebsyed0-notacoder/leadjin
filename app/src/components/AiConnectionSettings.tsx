@@ -26,7 +26,7 @@ import { AlertCircle, CheckCircle2, KeyRound, Loader2, Save, Search, Server } fr
 import { i18n } from '../services/i18n';
 import { ProviderHealthPanel } from './ProviderHealth';
 import { EmptyState } from './EmptyState';
-import { api } from '@/src/api/client';
+import { api } from '@/api/client';
 
 export type ModelMode = 'byok' | 'local';
 

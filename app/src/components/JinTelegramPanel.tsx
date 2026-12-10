@@ -9,7 +9,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, KeyRound, Loader2, Send, Smartphone } from 'lucide-react';
-import { api } from '@/src/api/client';
+import { api } from '@/api/client';
 
 export interface TelegramStatusShape {
   configured: boolean;

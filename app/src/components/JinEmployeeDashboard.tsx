@@ -19,7 +19,7 @@ import { AlertCircle, Bot, Loader2, RotateCcw, Send, X } from 'lucide-react';
 import { STREAM_KINDS, type StreamEvent } from '../services/stream';
 import { EmptyState } from './EmptyState';
 import { renderJinContent } from './JinMessageRenderer';
-import { api } from '@/src/api/client';
+import { api } from '@/api/client';
 
 type Language = 'en' | 'ar';
 

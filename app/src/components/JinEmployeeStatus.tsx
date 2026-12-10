@@ -28,7 +28,7 @@ import {
   Briefcase
 } from 'lucide-react';
 import { i18n } from '../services/i18n';
-import { api } from '@/src/api/client';
+import { api } from '@/api/client';
 
 interface JinWorkLogEntry {
   timestamp: string;
