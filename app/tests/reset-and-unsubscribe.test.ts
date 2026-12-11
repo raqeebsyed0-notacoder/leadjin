@@ -3,6 +3,7 @@ import request from 'supertest';
 import Database from 'better-sqlite3';
 import { createHmac } from 'crypto';
 import { resolve } from 'path';
+import { ADMIN_SECRET } from './admin-secret';
 
 /**
  * R-03 — the reset link and the unsubscribe path must both work end to end.
@@ -28,8 +29,6 @@ const DB_PATH =
   process.env.TEST_DB_PATH ||
   process.env.DATABASE_PATH ||
   resolve(__dirname, '../data/test-gate1.db');
-// Same fallback the server uses for the unsubscribe HMAC.
-const ADMIN_SECRET = process.env.LEADJIN_ADMIN_SECRET || 'leadjin-unsubscribe-fallback';
 
 const unique = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
