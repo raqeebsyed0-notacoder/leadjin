@@ -8712,6 +8712,8 @@ async function startServer() {
     // Serve public folder explicitly for PWA assets (manifest, icons, sw.js)
     app.use(express.static(path.join(PROJECT_ROOT, "public")));
     app.get("*", (req, res) => {
+      const accept = req.headers.accept || "";
+      console.log(`[SPA] Serving index.html for: ${req.url} (Accept: ${accept || 'none'})`);
       res.sendFile(path.join(PROJECT_ROOT, "dist", "index.html"));
     });
   }
