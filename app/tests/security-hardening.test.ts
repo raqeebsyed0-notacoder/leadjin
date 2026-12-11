@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as http from 'http';
+import { createHash } from 'crypto';
 import Database from 'better-sqlite3';
 import { resolve } from 'path';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -234,9 +235,10 @@ describe('1. Session revocation', () => {
     let resetToken = '';
     try {
       resetToken = `rs_${unique()}`;
+      // L1.5: insert the hashed form exactly as the forgot handler does.
       db.prepare(
-        "INSERT INTO password_reset_tokens (user_id, token, expires_at) VALUES (?, ?, datetime('now','+1 hour'))",
-      ).run(user.id, resetToken);
+        "INSERT INTO password_reset_tokens (user_id, token, token_hash, expires_at) VALUES (?, '', ?, datetime('now','+1 hour'))",
+      ).run(user.id, createHash('sha256').update(resetToken, 'utf8').digest('hex'));
     } finally {
       db.close();
     }

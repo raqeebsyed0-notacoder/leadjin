@@ -72,6 +72,7 @@ export default defineConfig({
       'tests/tenant-isolation-activity.test.ts',
       'tests/lead-provenance.test.ts',
       'tests/reset-and-unsubscribe.test.ts',
+      'tests/l1-5-token-hashing.test.ts',
       'tests/agentmail-transport.test.ts',
       'tests/security-hardening.test.ts',
       'tests/agentmail-worker.test.ts',

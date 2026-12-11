@@ -89,17 +89,24 @@ describe('R-03 reset link and unsubscribe', () => {
     expect(resetUrl.pathname, `reset URL pointed at ${resetUrl.pathname}`).toBe('/api/auth/reset');
     expect(resetUrl.searchParams.get('reset'), 'reset URL must carry the token').toBeTruthy();
 
-    // The token in the link is the one the handler will accept.
+    // The token in the reset link is accepted by hash lookup (L1.5): the DB
+    // stores only token_hash, never the raw token — asserted here directly.
     const db = openDb();
     let tokenRow: any;
     try {
+      const { createHash } = await import('crypto');
+      const tokenHash = createHash('sha256').update(resetUrl.searchParams.get('reset')!, 'utf8').digest('hex');
       tokenRow = db
-        .prepare('SELECT user_id, expires_at FROM password_reset_tokens WHERE token = ?')
-        .get(resetUrl.searchParams.get('reset'));
+        .prepare('SELECT user_id, expires_at, token FROM password_reset_tokens WHERE token_hash = ?')
+        .get(tokenHash);
+      expect(tokenRow?.token ?? '', 'raw reset token must not be stored').toBe('');
+      // and no row carries the raw token in the plaintext column
+      const rawRow = db.prepare('SELECT user_id FROM password_reset_tokens WHERE token = ?').get(resetUrl.searchParams.get('reset'));
+      expect(rawRow, 'no plaintext reset-token row may exist').toBeUndefined();
     } finally {
       db.close();
     }
-    expect(tokenRow, 'the token in the reset link must exist in password_reset_tokens').toBeTruthy();
+    expect(tokenRow, 'the token in the reset link must exist in password_reset_tokens (by hash)').toBeTruthy();
     expect(Number(tokenRow.user_id)).toBe(user.id);
 
     // GET of the reset path must not fall through to the app shell.

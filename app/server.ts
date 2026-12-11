@@ -52,6 +52,7 @@ import { whatsappService } from './src/services/whatsappService.js';
 import { intentSignalService } from './src/services/intentSignals.js';
 import { createCompleteJinRouter } from './src/services/jinCompleteRoutes.js';
 import { createJinHuntStreamRouter } from './src/services/jinHuntStream.js';
+import { hashToken, newRawToken, findByRawToken, ensureHashedTokenSchema, issueStreamTicket, resolveStreamTicket, isExpired } from './src/services/tokenHash.js';
 import { createArtisanRouter } from './src/services/artisanRoutes.js';
 import { assertSendable, ensureSuppressionSchema, suppress } from './src/services/suppressionGate.js';
 // Autopilot v1 producers (wiring lane). All routes below use the existing requireAuth helper.
@@ -261,12 +262,21 @@ const FOUNDER_EMAIL_RE = FOUNDER_EMAIL
   ? new RegExp(FOUNDER_EMAIL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi')
   : null;
 const SENSITIVE_KEY_RE = /^(password|passwd|secret|token|authorization|api[_-]?key|cookie|set-cookie)$/i;
+// L1.5: a string log arg may still embed a URL carrying ?token=/reset= values.
+// Redact those query values so no raw bearer secret (session, reset, stream
+// ticket) ever reaches the access log surface, whatever call site logs it.
+function redactTokenQueryValues(value: string): string {
+  return value
+    .replace(/([?&](?:token|reset|ticket)=)[^&\s"'<]+/gi, '$1[redacted]')
+    .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, '$1[redacted]');
+}
 
 function redactLogValue(value: unknown, depth = 0, seen = new WeakSet<object>()): unknown {
   if (value instanceof Error) return '[Error redacted]';
   if (typeof value === 'bigint') return value.toString();
   if (typeof value === 'string') {
-    return FOUNDER_EMAIL_RE ? value.replace(FOUNDER_EMAIL_RE, '[redacted-founder-email]') : value;
+    const noFounder = FOUNDER_EMAIL_RE ? value.replace(FOUNDER_EMAIL_RE, '[redacted-founder-email]') : value;
+    return redactTokenQueryValues(noFounder);
   }
   if (value === null || typeof value !== 'object') return value;
   if (Buffer.isBuffer(value)) return '[Buffer redacted]';
@@ -1277,7 +1287,12 @@ db.exec(`
 
   CREATE TABLE IF NOT EXISTS sessions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    token TEXT UNIQUE NOT NULL,
+    -- L1.5: the credential itself is never kept here. token holds only a
+    -- cleared placeholder (NULL on new rows) and token_hash holds the SHA-256
+    -- of the presented bearer value; token is deliberately not UNIQUE because
+    -- every row now shares the empty/NULL sentinel.
+    token TEXT,
+    token_hash TEXT UNIQUE,
     user_id INTEGER NOT NULL,
     expires_at DATETIME NOT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -1294,7 +1309,10 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS password_reset_tokens (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
-    token TEXT UNIQUE NOT NULL,
+    -- L1.5: same as sessions — the raw token is never stored, only its SHA-256
+    -- in token_hash. token is nullable and not UNIQUE for the same reason.
+    token TEXT,
+    token_hash TEXT UNIQUE,
     expires_at DATETIME NOT NULL,
     used INTEGER DEFAULT 0,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -1365,6 +1383,12 @@ db.exec(`
 
 // Email safety: hard email-keyed suppression table (blocks addresses with no lead row).
 ensureSuppressionSchema(db);
+// L1.5: add token_hash columns to sessions / password_reset_tokens and back-fill
+// them from any plaintext rows (rehash migration). A live session presented
+// after this boot keeps working: its hash column is filled here, and any row
+// without one is rehashed on first use (see findByRawToken). Plaintext is
+// cleared by the writers below; legacy reads clear it on rehash.
+ensureHashedTokenSchema(db);
 // Autopilot v1 schema boot — idempotent CREATE TABLE IF NOT EXISTS, same DB handle.
 ensureConsentSchema(db);
 ensureAutopilotRunsSchema(db);
@@ -1631,8 +1655,8 @@ const verifyPassword = async (pw: string, hash: string) => bcrypt.compare(pw, ha
 const getUserFromToken = (req: express.Request): any | null => {
   const token = req.headers.authorization?.replace('Bearer ', '');
   if (!token) return null;
-  const session = db.prepare("SELECT * FROM sessions WHERE token = ? AND expires_at > datetime('now')").get(token) as any;
-  if (!session) return null;
+  const session = findByRawToken(db, 'sessions', token) as any;
+  if (!session || isExpired(session.expires_at)) return null;
   return db.prepare("SELECT * FROM users WHERE id = ?").get(session.user_id);
 };
 
@@ -1813,9 +1837,9 @@ app.post("/api/auth/register", async (req, res) => {
     grantEnrichmentCredits(user.id, 50, 'trial_grant', '50 free enrichment credits on trial signup');
   }
 
-  const token = randomBytes(32).toString('hex');
+  const token = newRawToken();
   const expires = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().replace('T', ' ').split('.')[0];
-  db.prepare("INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)").run(token, user.id, expires);
+  db.prepare("INSERT INTO sessions (token, token_hash, user_id, expires_at) VALUES (NULL, ?, ?, ?)").run(hashToken(token), user.id, expires);
   const subStatus = getSubscriptionStatus(user);
   res.json({ status: "registered", token, user: { ...user, founder: !!user.is_founder, subscription_status: subStatus.status, subscription_days_left: subStatus.daysLeft, subscription_active: subStatus.isActive } });
 });
@@ -1831,18 +1855,33 @@ app.post("/api/auth/login", async (req, res) => {
   if (!valid) return res.status(401).json({ error: "invalid credentials" });
   resetMonthlyIfNeeded(user.id);
   const fresh = db.prepare("SELECT id, email, subscription_plan, monthly_searches_used, monthly_searches_limit, subscription_expires_at, trial_ends_at, plan, is_founder, is_admin, ramadan_override FROM users WHERE id = ?").get(user.id) as any;
-  const token = randomBytes(32).toString('hex');
+  const token = newRawToken();
   const expires = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().replace('T', ' ').split('.')[0];
-  db.prepare("INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)").run(token, user.id, expires);
+  db.prepare("INSERT INTO sessions (token, token_hash, user_id, expires_at) VALUES (NULL, ?, ?, ?)").run(hashToken(token), user.id, expires);
   const subStatus = getSubscriptionStatus(fresh);
   res.json({ status: "ok", token, user: { ...fresh, founder: !!fresh.is_founder, subscription_status: subStatus.status, subscription_days_left: subStatus.daysLeft, subscription_active: subStatus.isActive } });
+});
+
+// --- SSE stream tickets (L1.5) ---------------------------------------------
+// EventSource cannot send Authorization headers, and the full session token
+// must never travel in a URL (access logs, history, referrers). The client
+// mints a short-lived (120 s), single-purpose ticket with its session header
+// first; only the ticket's hash is stored (stream_tickets.ticket_hash). The
+// ticket grants nothing but GET /api/jin/hunt/stream — it is not a session.
+// Prune expired tickets opportunistically on each mint.
+app.post("/api/auth/stream-ticket", (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  db.prepare("DELETE FROM stream_tickets WHERE expires_at <= ?").run(Date.now());
+  const ticket = issueStreamTicket(db, user.id);
+  res.json({ ticket, expires_in: 120 });
 });
 
 // Logout — delete session and clear cache
 app.post("/api/auth/logout", (req, res) => {
   const token = req.headers.authorization?.replace('Bearer ', '');
   if (token) {
-    db.prepare("DELETE FROM sessions WHERE token = ?").run(token);
+    db.prepare("DELETE FROM sessions WHERE token_hash = ? OR token = ?").run(hashToken(token), token);
     clearSessionCache(token);
   }
   res.json({ status: "ok" });
@@ -1856,9 +1895,9 @@ app.post("/api/auth/forgot", async (req, res) => {
   // Always return 200 to avoid email enumeration
   if (!user) return res.json({ status: "ok" });
 
-  const token = randomBytes(32).toString('hex');
+  const token = newRawToken();
   const expires = new Date(Date.now() + 60 * 60 * 1000).toISOString().replace('T', ' ').split('.')[0]; // 1 hour
-  db.prepare("INSERT INTO password_reset_tokens (user_id, token, expires_at) VALUES (?, ?, ?)").run(user.id, token, expires);
+  db.prepare("INSERT INTO password_reset_tokens (user_id, token, token_hash, expires_at) VALUES (?, NULL, ?, ?)").run(user.id, hashToken(token), expires);
 
   // The link must hit the reset handler. A link to the app root is a shell
   // that can never accept the token, so the path is the API route.
@@ -1903,13 +1942,13 @@ app.post("/api/auth/reset", async (req, res) => {
   if (!token || !password) return res.status(400).json({ error: "token and password required" });
   if (password.length < 8) return res.status(400).json({ error: "password must be at least 8 characters" });
 
-  const row = db.prepare("SELECT * FROM password_reset_tokens WHERE token = ? AND used = 0 AND expires_at > datetime('now')").get(token) as any;
-  if (!row) return res.status(400).json({ error: "invalid or expired token" });
+  const row = findByRawToken(db, 'password_reset_tokens', token) as any;
+  if (!row || Number(row.used) !== 0 || isExpired(row.expires_at)) return res.status(400).json({ error: "invalid or expired token" });
 
   const password_hash = await hashPassword(password);
   db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(password_hash, row.user_id);
   // Delete used token instead of just marking as used
-  db.prepare("DELETE FROM password_reset_tokens WHERE token = ?").run(token);
+  db.prepare("DELETE FROM password_reset_tokens WHERE id = ?").run(row.id);
   // Invalidate all existing sessions for security
   db.prepare("DELETE FROM sessions WHERE user_id = ?").run(row.user_id);
   // The 60 s session cache would otherwise keep those tokens usable: drop the
@@ -2053,9 +2092,9 @@ const getUserFromTokenCached = (req: express.Request): any | null => {
     return cached.user;
   }
 
-  // Cache miss - query DB
-  const session = db.prepare("SELECT * FROM sessions WHERE token = ? AND expires_at > datetime('now')").get(token) as any;
-  if (!session) return null;
+  // Cache miss - query DB (by hash; legacy plaintext rows rehash on first use)
+  const session = findByRawToken(db, 'sessions', token) as any;
+  if (!session || isExpired(session.expires_at)) return null;
 
   const user = db.prepare("SELECT * FROM users WHERE id = ?").get(session.user_id);
   if (user) {
@@ -2180,7 +2219,7 @@ app.get('/api/jin/board', (req, res) => {
 // --- Jin AI Employee Routes (All Modules) ---
 app.use('/api/jin', createCompleteJinRouter(db, getUserFromTokenCached));
 // LeadJin live hunt stream (SSE) — mounted on the /api/jin router
-app.use('/api/jin', createJinHuntStreamRouter(db, getUserFromTokenCached));
+app.use('/api/jin', createJinHuntStreamRouter(db, getUserFromTokenCached, (rawTicket) => resolveStreamTicket(db, rawTicket)));
 
 // --- LeadJin Artisan Routes (Modules 3-5) ---
 app.use('/api/artisan', createArtisanRouter(db, getUserFromTokenCached));
@@ -4927,12 +4966,12 @@ app.get("/api/auth/google/callback", async (req, res) => {
       `).run(userId, userEmail, userName, tokens.access_token, tokens.refresh_token, tokens.expiry_date);
     }
 
-    // Create a session token so the user is logged in
+    // Create a session token so the user is logged in (stored hashed, L1.5)
     let sessionToken = null;
     if (userId) {
-      sessionToken = randomBytes(32).toString('hex');
+      sessionToken = newRawToken();
       const expires = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
-      db.prepare("INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)").run(sessionToken, userId, expires);
+      db.prepare("INSERT INTO sessions (token, token_hash, user_id, expires_at) VALUES (NULL, ?, ?, ?)").run(hashToken(sessionToken), userId, expires);
     }
 
     // XSS-safe JSON stringification

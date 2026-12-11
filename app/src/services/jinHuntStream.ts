@@ -55,26 +55,29 @@ function makeHuntSource(bus: EventBus): AsyncIterable<StreamEvent> {
  */
 export function createJinHuntStreamRouter(
   db: Database.Database,
-  getUser: (req: Request) => any | null
+  getUser: (req: Request) => any | null,
+  resolveTicket?: (rawTicket: string) => number | null
 ): Router {
   const router = Router();
 
   router.get('/hunt/stream', (req: Request, res: Response) => {
-    // EventSource cannot carry request headers, so the client passes the
-    // session token as the `token` query param. The session resolver
-    // (server.ts getUserFromTokenCached) reads the Authorization header,
-    // so build a request object for getUser that lifts the query token
-    // into `authorization: 'Bearer <token>'` — but only when no
-    // Authorization header is already set, preserving the existing 401
-    // when neither is present.
-    const token = (req.query as { token?: string }).token;
-    const user = getUser({
-      ...req,
-      headers: {
-        ...req.headers,
-        authorization: req.headers.authorization ?? `Bearer ${token}`,
-      },
-    } as Request);
+    // L1.5: EventSource cannot carry request headers, so the client presents
+    // a short-lived stream ticket (?ticket=…) minted via
+    // POST /api/auth/stream-ticket with the session header. Only the ticket
+    // hash is stored, it expires in 120 s, and it grants nothing but this
+    // feed. The legacy ?token=<session token> form is rejected: a full
+    // session credential must never travel in a URL (access logs, history).
+    // An Authorization header (non-EventSource clients) still works directly.
+    let user: any | null = null;
+    if (req.headers.authorization) {
+      user = getUser(req);
+    } else {
+      const ticket = (req.query as { ticket?: string }).ticket;
+      const ticketUserId = ticket && resolveTicket ? resolveTicket(ticket) : null;
+      if (ticketUserId) {
+        user = db.prepare('SELECT * FROM users WHERE id = ?').get(ticketUserId);
+      }
+    }
     if (!user) {
       res.status(401).json({ error: 'authentication required' });
       return;

@@ -207,7 +207,9 @@ export const migration = {
 
       CREATE TABLE IF NOT EXISTS sessions (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        token TEXT UNIQUE NOT NULL,
+        -- L1.5: raw credential never stored; token_hash holds its SHA-256.
+        token TEXT,
+        token_hash TEXT UNIQUE,
         user_id INTEGER NOT NULL,
         expires_at DATETIME NOT NULL,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -216,7 +218,9 @@ export const migration = {
       CREATE TABLE IF NOT EXISTS password_reset_tokens (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         user_id INTEGER NOT NULL,
-        token TEXT UNIQUE NOT NULL,
+        -- L1.5: raw credential never stored; token_hash holds its SHA-256.
+        token TEXT,
+        token_hash TEXT UNIQUE,
         expires_at DATETIME NOT NULL,
         used INTEGER DEFAULT 0,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
