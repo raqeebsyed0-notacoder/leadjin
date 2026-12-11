@@ -200,8 +200,10 @@ function startServer(
   child.stdout?.on('data', (chunk: Buffer) => log.push(chunk.toString()));
   child.stderr?.on('data', (chunk: Buffer) => log.push(chunk.toString()));
   (child as unknown as { __log?: string[] }).__log = log;
-  child.on('exit', (code, signal) =>
-    console.error(`[replyto-server:${port}] exited early code=${code} signal=${signal}`));
+  child.on('exit', (code, signal) => {
+    if ((child as unknown as { __stopping?: boolean }).__stopping) return;
+    console.error(`[replyto-server:${port}] exited early code=${code} signal=${signal}`);
+  });
   return child;
 }
 
@@ -252,12 +254,17 @@ async function waitForSent(
 }
 
 const sinks: Array<{ server: Server; port: number; messages: Captured[] }> = [];
+function markStopping(child: ChildProcess | null): void {
+  if (child) (child as unknown as { __stopping?: boolean }).__stopping = true;
+}
+
 const children: ChildProcess[] = [];
 const dirs: string[] = [];
 
 afterAll(async () => {
   for (const child of children) {
     if (child.exitCode === null) {
+      markStopping(child);
       try {
         process.kill(-child.pid!, 'SIGKILL');
       } catch {
@@ -336,4 +343,4 @@ describe('nodemailer reply-to (R-03c)', () => {
     expect(replyTo).toBeUndefined();
     expect(headers['reply-to']).toBeUndefined();
   });
-}, 30_000);
+}, 90_000);

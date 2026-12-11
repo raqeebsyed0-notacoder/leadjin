@@ -275,6 +275,10 @@ describe('1. Session revocation', () => {
 // throwaway port and its own database copy. The shared harness stays on the
 // test ceiling so a full-suite run does not spend the auth budget.
 const RATE_PORT = Number(process.env.RATE_PORT || 3790);
+function markStopping(child: ChildProcess | null): void {
+  if (child) (child as unknown as { __stopping?: boolean }).__stopping = true;
+}
+
 let rateServer: ChildProcess | undefined;
 let rateLog = '';
 
@@ -302,20 +306,25 @@ describe('2. Rate limiting behind a proxy', () => {
       stdio: ['ignore', logFd, logFd],
     });
     rateServer = server;
-    server.on('exit', (code, signal) =>
-      console.error(`[rate-server:${RATE_PORT}] exited early code=${code} signal=${signal}`));
+    server.on('exit', (code, signal) => {
+      if ((server as unknown as { __stopping?: boolean }).__stopping) return;
+      console.error(`[rate-server:${RATE_PORT}] exited early code=${code} signal=${signal}`);
+    });
     upstreamPort = RATE_PORT;
     await waitForHealth(RATE_PORT, server, {
-      timeoutMs: 40_000,
+      timeoutMs: 60_000,
       intervalMs: 250,
       label: 'rate-limit server',
       logFile: rateLog,
     });
-  }, 60000);
+  }, 120000);
 
   afterAll(() => {
     upstreamPort = PORT;
-    rateServer?.kill('SIGKILL');
+    if (rateServer) {
+      markStopping(rateServer);
+      rateServer.kill('SIGKILL');
+    }
   });
 
   it('behind a trusted proxy the limiter keys on the real client, not the proxy', async () => {

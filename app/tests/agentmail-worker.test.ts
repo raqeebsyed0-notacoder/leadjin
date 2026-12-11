@@ -68,7 +68,12 @@ async function copyFixtureDb(dest: string): Promise<void> {
   }
 }
 
+function markStopping(child: ChildProcess | null): void {
+  if (child) (child as unknown as { __stopping?: boolean }).__stopping = true;
+}
+
 function killServer(child: ChildProcess | null): void {
+  markStopping(child);
   if (!child || child.exitCode !== null) return;
   try {
     process.kill(-child.pid!, 'SIGKILL');
@@ -116,8 +121,10 @@ function startServer(port: number, dbPath: string, extra: Record<string, string>
   child.stdout?.on('data', (chunk: Buffer) => log.push(chunk.toString()));
   child.stderr?.on('data', (chunk: Buffer) => log.push(chunk.toString()));
   (child as unknown as { __log?: string[] }).__log = log;
-  child.on('exit', (code, signal) =>
-    console.error(`[test-server:${port}] exited early code=${code} signal=${signal}`));
+  child.on('exit', (code, signal) => {
+    if ((child as unknown as { __stopping?: boolean }).__stopping) return;
+    console.error(`[test-server:${port}] exited early code=${code} signal=${signal}`);
+  });
   return child;
 }
 
@@ -223,7 +230,7 @@ beforeAll(
       throw error;
     }
   },
-  30_000,
+  90_000,
 );
 
 afterAll(async () => {

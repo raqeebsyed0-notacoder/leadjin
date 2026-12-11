@@ -148,41 +148,40 @@ beforeAll(async () => {
   process.env.LEADJIN_PROVIDER = 'ollama'; // process default; the caller's provider must win in BYOK
   // This file starts the real server in-process, so there is no child process
   // to read: the server's own boot output is the only evidence of why it did
-  // not come up. Capture it for the health timeout.
+  // not come up. Capture stdout/stderr around the import, because server.ts
+  // installs its logger during module load and would replace a console wrapper.
   const boot: string[] = [];
+  const stdoutWrite = process.stdout.write.bind(process.stdout);
+  const stderrWrite = process.stderr.write.bind(process.stderr);
+  // The test harness casts here: the write signature is overloaded and the
+  // capture only needs the chunk, not the encoding/callback arguments.
+  const capture = (chunk: unknown): boolean => {
+    boot.push(typeof chunk === 'string' ? chunk : String(chunk));
+    return true;
+  };
+  process.stdout.write = ((chunk: unknown, ...rest: unknown[]) => {
+    capture(chunk);
+    return (stdoutWrite as (c: unknown, ...r: unknown[]) => boolean)(chunk, ...rest);
+  }) as typeof process.stdout.write;
+  process.stderr.write = ((chunk: unknown, ...rest: unknown[]) => {
+    capture(chunk);
+    return (stderrWrite as (c: unknown, ...r: unknown[]) => boolean)(chunk, ...rest);
+  }) as typeof process.stderr.write;
   let healthy = false;
-  let captured = false;
   try {
     // The real server.ts starts listening on import (startServer() is module-level).
     await import('../server.js');
-    // server.ts installs its structured logger at module load; wrap the live
-    // logger so anything it prints from here on is captured for the timeout.
-    const nativeLog = console.log;
-    const nativeError = console.error;
-    console.log = (...args: unknown[]) => {
-      boot.push(args.map((a) => String(a)).join(' '));
-      nativeLog(...args);
-    };
-    console.error = (...args: unknown[]) => {
-      boot.push(args.map((a) => String(a)).join(' '));
-      nativeError(...args);
-    };
-    captured = true;
-    try {
-      await waitForHealth(boot);
-      healthy = true;
-    } finally {
-      if (captured) {
-        console.log = nativeLog;
-        console.error = nativeError;
-      }
-    }
+    await waitForHealth(boot);
+    healthy = true;
   } catch (error) {
     if (String((error as Error)?.message).includes('did not become healthy')) throw error;
     throw new Error(
       `throwaway server on :${PORT} failed to start: ${error instanceof Error ? error.message : String(error)}\n` +
         `--- server log (tail) ---\n${boot.slice(-60).join('')}`,
     );
+  } finally {
+    process.stdout.write = stdoutWrite as typeof process.stdout.write;
+    process.stderr.write = stderrWrite as typeof process.stderr.write;
   }
   serverUp = healthy;
 }, 120_000);
