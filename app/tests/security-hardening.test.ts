@@ -4,7 +4,7 @@ import { createHash } from 'crypto';
 import Database from 'better-sqlite3';
 import { resolve } from 'path';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { copyFileSync } from 'node:fs';
+import { copyFileSync, openSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -277,6 +277,11 @@ describe('1. Session revocation', () => {
 // test ceiling so a full-suite run does not spend the auth budget.
 const RATE_PORT = Number(process.env.RATE_PORT || 3790);
 let rateServer: ChildProcess | undefined;
+function markStopping(child: ChildProcess | null): void {
+  if (child) (child as unknown as { __stopping?: boolean }).__stopping = true;
+}
+
+let rateLog = '';
 
 describe('2. Rate limiting behind a proxy', () => {
   let rateDb = '';
@@ -284,7 +289,9 @@ describe('2. Rate limiting behind a proxy', () => {
   beforeAll(async () => {
     rateDb = join(tmpdir(), `lj-rate-${process.pid}-${Date.now()}.db`);
     copyFileSync(DB_PATH, rateDb);
-    rateServer = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
+    rateLog = join(tmpdir(), `lj-rate-boot-${process.pid}.log`);
+    const logFd = openSync(rateLog, 'w');
+    const server = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
       cwd: resolve(__dirname, '..'),
       env: {
         ...process.env,
@@ -297,24 +304,39 @@ describe('2. Rate limiting behind a proxy', () => {
         LEADJIN_ADMIN_SECRET:
           process.env.LEADJIN_ADMIN_SECRET || 'test-only-rate-limit-secret',
       },
-      stdio: 'ignore',
+      stdio: ['ignore', logFd, logFd],
+    });
+    rateServer = server;
+    server.on('exit', (code, signal) => {
+      if ((server as unknown as { __stopping?: boolean }).__stopping) return;
+      console.error(`[rate-server:${RATE_PORT}] exited early code=${code} signal=${signal}`);
     });
     upstreamPort = RATE_PORT;
+    let lastStatus = 'no response';
     for (let i = 0; i < 80; i += 1) {
+      if (server.exitCode !== null || server.killed) break;
       try {
         const r = await fetch(`http://127.0.0.1:${RATE_PORT}/api/health`);
         if (r.status === 200) return;
-      } catch {
-        /* not up yet */
+        lastStatus = `HTTP ${r.status}`;
+      } catch (e) {
+        lastStatus = `fetch failed: ${(e as Error).message}`;
       }
       await new Promise((r) => setTimeout(r, 250));
     }
-    throw new Error(`rate-limit server never became healthy on ${RATE_PORT}`);
+    throw new Error(
+      `rate-limit server never became healthy on ${RATE_PORT} ` +
+        `(last: ${lastStatus}, exitCode=${server.exitCode}, signal=${server.signalCode})\n` +
+        `--- boot log (tail) ---\n${readFileSync(rateLog, 'utf8').slice(-2000)}`,
+    );
   }, 60000);
 
   afterAll(() => {
     upstreamPort = PORT;
-    rateServer?.kill('SIGKILL');
+    if (rateServer) {
+      markStopping(rateServer);
+      rateServer.kill('SIGKILL');
+    }
   });
 
   it('behind a trusted proxy the limiter keys on the real client, not the proxy', async () => {
