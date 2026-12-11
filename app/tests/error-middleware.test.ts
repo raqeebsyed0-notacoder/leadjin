@@ -27,6 +27,10 @@ const realFetch = globalThis.fetch;
 
 // Simulate a provider outage: any call to the (hardcoded) Ollama base
 // (localhost:11434) fails immediately with a fetch TypeError.
+// providerErrorMessage is mutable so a regression test can inject a sentinel
+// that must never reach the wire body.
+let providerErrorMessage = 'fetch failed';
+
 vi.stubGlobal('fetch', (async (input: any, init?: any) => {
   const url = typeof input === 'string'
     ? input
@@ -34,7 +38,7 @@ vi.stubGlobal('fetch', (async (input: any, init?: any) => {
       ? input.href
       : String((input as any)?.url ?? '');
   if (url.includes(':11434')) {
-    throw new TypeError('fetch failed');
+    throw new TypeError(providerErrorMessage);
   }
   return realFetch(input, init);
 }) as typeof fetch);
@@ -123,6 +127,30 @@ describe('L2.1 error middleware', () => {
     const body = await assertJsonErrorShape(res);
     expect(typeof body.code).toBe('string');
     expect((body.code as string).length).toBeGreaterThan(0);
+  });
+
+  it('provider failure body does not leak the raw provider message into detail', async () => {
+    const sentinel = `SENTINEL-PROVIDER-$${Math.random().toString(36).slice(2)}`;
+    const token = await register();
+    const previous = providerErrorMessage;
+    providerErrorMessage = `${sentinel} upstream said boom`;
+    try {
+      const res = await realFetch(`${baseUrl}/api/jin/chat`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: 'hello world no tool match' }),
+      });
+      expect(res.status).toBeGreaterThanOrEqual(400);
+      expect(res.status).toBeLessThanOrEqual(599);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(JSON.stringify(body)).not.toContain(sentinel);
+      expect(body).toHaveProperty('code');
+      expect(body).toHaveProperty('error');
+      expect(typeof body.code).toBe('string');
+      expect(typeof body.error).toBe('string');
+    } finally {
+      providerErrorMessage = previous;
+    }
   });
 
   it('malformed JSON body on an /api route returns 400 with the { error, code } shape', async () => {
