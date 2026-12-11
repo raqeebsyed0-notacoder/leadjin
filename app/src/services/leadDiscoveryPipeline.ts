@@ -36,6 +36,7 @@ import { evaluateLeadProvenance,
 import { initVerificationTable, recordVerification, type VerificationRecordRow } from "./verificationRecord.js";
 import { verifyEmailSMTP, type SMTPVerificationResult } from "./jinHandsVerifier.js";
 import { sourceStatus } from "./discoverySources.js";
+import { safeFetch } from "./safeFetch.js";
 
 /** Stage codes (also the source_engine tag). */
 export const STAGE_CACHE = "cache";
@@ -238,13 +239,10 @@ export class LiveFetchRegistry {
 
   async fetch(url: string, init?: RequestInit, opts: { timeoutMs?: number } = {}): Promise<Response> {
     this.mark(url);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 10_000);
-    try {
-      return await fetch(url, { ...init, signal: init?.signal ?? controller.signal });
-    } finally {
-      clearTimeout(timer);
-    }
+    // Every page the harvest fetches goes through the outbound guard: a
+    // discovered site that resolves to loopback/private/link-local is refused
+    // with a named error instead of being crawled.
+    return await safeFetch(url, init, { timeoutMs: opts.timeoutMs ?? 10_000 });
   }
 }
 

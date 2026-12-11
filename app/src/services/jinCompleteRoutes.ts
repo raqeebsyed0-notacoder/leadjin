@@ -28,7 +28,7 @@ import {
   saveStakeholder,
   getStakeholdersByDomain
 } from './jinLedger.js';
-import { getGenAI, LEADJIN_PROVIDER } from './genaiClient.js';
+import { getGenAI, LEADJIN_PROVIDER, resolveCallerProvider, isCallerModelConfigured } from './genaiClient.js';
 import { dispatchJinCommand } from './jinTools.js';
 import {
   verifyEmailSMTP,
@@ -787,62 +787,76 @@ function modelUnavailable(res: Response, error: unknown) {
   // ============================================================================
   // Jin Chat Endpoint
   //
-  // Local models only. No Gemini / Vertex / WATHQ keys are consulted here.
-  // If a local model path/environment is not configured, the endpoint
-  // transparently falls back to a data-driven stub built from existing Jin
-  // verify / status data, and labels the response clearly as "stubbed".
+  // The caller's resolved provider answers: a BYOK caller's credential is
+  // published per request by the host middleware (AsyncLocalStorage) and
+  // genaiClient dispatches to that provider with that key; otherwise the
+  // process default applies. When no model is configured the endpoint returns
+  // a coded 409 model_not_configured — never a stub string. Every await runs
+  // inside try/catch so Express 4 never sees an unhandled rejection and the
+  // client never hangs (LJ-001, LJ-002, LJ-003).
   // ============================================================================
 
   router.post('/chat', async (req: Request, res: Response) => {
     const user = requireAuth(req, res);
     if (!user) return;
 
-    const { message, history } = req.body;
+    const { message } = req.body;
     if (!message || typeof message !== 'string') {
       return res.status(400).json({ error: 'message is required' });
     }
 
-    // --- Local model gate (NO Gemini / Vertex / WATHQ) ---
-    // LOCAL mode is the default: LEADJIN_PROVIDER=ollama drives the
-    // provider-agnostic genaiClient at src/services/genaiClient.ts, which
-    // dispatches to local Ollama gemma4:e4b. An explicit local path
-    // (LOCAL_MODEL_PATH / OLLAMA_MODEL) takes precedence over the env default.
-    const localModelPath = process.env.LOCAL_MODEL_PATH || process.env.OLLAMA_MODEL || null;
-    const isLocal = localModelPath !== null || process.env.LEADJIN_PROVIDER === 'ollama';
+    try {
+      // Resolve the provider per request (LJ-001): the BYOK caller's provider
+      // wins; the process default applies otherwise. Refuse BEFORE any side
+      // effect when the caller has no usable model.
+      const provider = resolveCallerProvider();
+      if (!isCallerModelConfigured()) {
+        return res.status(409).json({
+          error: 'Model not configured',
+          code: 'model_not_configured',
+          provider,
+          detail: 'No AI model is configured for this account. Connect your own model in Settings → AI connection.',
+          action: 'open_ai_connection_settings'
+        });
+      }
 
-    // --- Run the deterministic tool router FIRST ---
-    // When a tool runs we report tool_calls: [result] and let the model
-    // summarise the real result (the tool result is fed into the prompt).
-    const toolResult = await dispatchJinCommand(message, { db, userId: user.id });
-    if (toolResult) {
-      const isLocal = localModelPath !== null || process.env.LEADJIN_PROVIDER === 'ollama';
-      const localModel = localModelPath;
+      const ai = getGenAI();
+
+      // --- Run the deterministic tool router FIRST ---
+      // When a tool runs we report tool_calls: [result] and let the model
+      // summarise the real result (the tool result is fed into the prompt).
+      const toolResult = await dispatchJinCommand(message, { db, userId: user.id });
+
       let reply: string;
       let source: string;
+      let toolCalls: unknown[] | undefined;
 
-      if (isLocal) {
-        // Local model — feed the real tool result into the prompt so the model
-        // summarises the real result rather than answering from memory.
-        const ai = getGenAI();
+      if (toolResult) {
+        // Feed the real tool result into the prompt so the model summarises
+        // the real result rather than answering from memory.
         const aiResponse = await ai.models.generateContent({
-          model: localModel || undefined,
           contents: `${message}\n\n--- TOOL RESULT (${toolResult.tool}) ---\n${JSON.stringify(toolResult, null, 2)}`,
           config: { temperature: 0.2, maxTokens: 1024 },
         });
-        reply = cleanModelText(aiResponse.text || '[Jin] (no reply from local model)');
+        reply = cleanModelText(aiResponse.text || '');
         source = 'tool_calls';
+        toolCalls = [toolResult];
       } else {
-        // No local model — the stub path stays; just report the tool call.
-        const jinStatus = getEnhancedJinStatus(db, user.id);
-        const metrics = (jinStatus.allTime || {}) as any;
-        reply =
-          `[STUBBED — no local model configured] ` +
-          `Jin's tool ran: ${toolResult.tool}. ${toolResult.summary} ` +
-          `Current state: ${metrics.totalStakeholders || 0} stakeholders found, ` +
-          `${metrics.totalVerified || 0} verified, ` +
-          `${metrics.totalOutreachSent || 0} outreach sent. ` +
-          `Local LLM chat is offline — data-driven stub.`;
-        source = 'stubbed_no_local_model';
+        const aiResponse = await ai.models.generateContent({
+          contents: message,
+          config: { temperature: 0.2, maxTokens: 1024 },
+        });
+        reply = cleanModelText(aiResponse.text || '');
+        source = provider;
+      }
+
+      if (!reply) {
+        return res.status(502).json({
+          error: 'AI provider unavailable',
+          code: 'model_unavailable',
+          provider,
+          detail: 'The configured provider returned an empty completion.'
+        });
       }
 
       // Persist a lightweight chat log entry into the existing work log.
@@ -851,70 +865,48 @@ function modelUnavailable(res: Response, error: unknown) {
         action_type: 'chat' as any,
         entity_domain: user.email || 'unknown',
         entity_name: user.email || 'unknown',
-        description: `Jin tool: ${toolResult.tool}`,
+        description: toolResult ? `Jin tool: ${toolResult.tool}` : `Jin chat: "${message.slice(0, 200)}"`,
         status: 'completed',
-        metadata: { user_id: user.id, source, tool: toolResult.tool, tool_result: toolResult }
+        metadata: toolResult
+          ? { user_id: user.id, source, tool: toolResult.tool, tool_result: toolResult }
+          : { user_id: user.id, source, provider }
       });
 
       res.json({
         reply,
         source,
-        localModel,
-        isStubbed: !isLocal,
+        provider,
+        localModel: provider === 'ollama'
+          ? (process.env.LOCAL_MODEL_PATH || process.env.OLLAMA_MODEL || null)
+          : null,
+        isStubbed: false,
         timestamp: new Date().toISOString(),
-        tool_calls: [toolResult]
+        ...(toolCalls ? { tool_calls: toolCalls } : {})
       });
-      return;
-    }
-
-    // --- No tool ran: existing model path (unchanged) ---
-    let reply: string;
-    let source: string;
-
-    if (isLocal) {
-      // A local model is configured — invoke it through the provider-agnostic
-      // genaiClient (LOCAL mode → Ollama gemma4:e4b). No Gemini / Vertex /
-      // WATHQ keys are consulted here.
-      const ai = getGenAI();
-      const aiResponse = await ai.models.generateContent({
-        model: localModelPath || undefined,
-        contents: message,
-        config: { temperature: 0.2, maxTokens: 1024 },
+    } catch (error) {
+      // LJ-002: an async throw must become a JSON error response, never an
+      // unhandled rejection that leaves the client hanging until a timeout.
+      const err = error as Error & { code?: string };
+      const detail = (err?.message || String(error)).slice(0, 500);
+      if (err?.code === 'model_not_configured' || err?.code === 'gateway_key_missing') {
+        return res.status(409).json({
+          error: 'Model not configured',
+          code: 'model_not_configured',
+          provider: resolveCallerProvider(),
+          detail,
+          action: 'open_ai_connection_settings'
+        });
+      }
+      if (err?.code === 'cloud_cap_exceeded') {
+        return res.status(429).json({ error: 'Monthly cloud cap exceeded', code: 'cloud_cap_exceeded', detail });
+      }
+      return res.status(502).json({
+        error: 'AI provider unavailable',
+        code: 'model_unavailable',
+        provider: resolveCallerProvider(),
+        detail
       });
-      reply = cleanModelText(aiResponse.text || '[Jin] (no reply from local model)');
-      source = 'local';
-    } else {
-      // No local model available — stub using existing Jin verify/status data.
-      const jinStatus = getEnhancedJinStatus(db, user.id);
-      const metrics = (jinStatus.allTime || {}) as any;
-      reply =
-        `[STUBBED — no local model configured] ` +
-        `Jin is available. Current state: ` +
-        `${metrics.totalStakeholders || 0} stakeholders found, ` +
-        `${metrics.totalVerified || 0} verified, ` +
-        `${metrics.totalOutreachSent || 0} outreach sent. ` +
-        `You said: "${message}". Local LLM chat is offline — this is a data-driven stub from Jin's verify/status tables.`;
-      source = 'stubbed_no_local_model';
     }
-
-    // Persist a lightweight chat log entry into the existing work log.
-    addWorkLogEntry(db, {
-      job_id: `chat-${Date.now()}`,
-      action_type: 'chat' as any,
-      entity_domain: user.email || 'unknown',
-      entity_name: user.email || 'unknown',
-      description: `Jin chat: "${message.slice(0, 200)}"`,
-      status: 'completed',
-      metadata: { user_id: user.id, source, local_model: localModelPath }
-    });
-
-    res.json({
-      reply,
-      source,
-      localModel: localModelPath,
-      isStubbed: !isLocal,
-      timestamp: new Date().toISOString()
-    });
   });
 
   return router;

@@ -8,6 +8,7 @@ export const JinSection: React.FC<{ t: any }> = ({ t }) => {
       eyebrow={t.jin.eyebrow}
       title={t.jin.title}
       subtitle={t.jin.subtitle}
+      t={t}
     >
       {/* Hermes Agent credit — shown from launch (owner ruling) */}
       <Reveal className="mt-6">

@@ -9,6 +9,7 @@ import { createServer as createViteServer } from "vite";
 import path from "path";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync } from "fs";
 import { fileURLToPath, pathToFileURL } from "url";
+import { createRequire } from "module";
 import dotenv from "dotenv";
 import nodemailer from "nodemailer";
 import type { Transporter } from "nodemailer";
@@ -35,6 +36,11 @@ import type { LeadjinLead } from "./src/services/geminiService.ts";
 import { getGenAI, resolveModel, LEADJIN_PROVIDER, type UserAiPreferences, runWithUserAiPreferences, clearUserAiPreferences } from "./src/services/genaiClient.js";
 import { waterfallEnrichment } from './src/services/waterfallEnrichment.js';
 import { assertDatabaseIntact } from './src/services/dbGuard.js';
+import {
+  createLivenessHandler,
+  createReadinessHandler,
+  EXPECTED_SCHEMA_VERSION,
+} from './src/services/readiness.js';
 import { enrichLead, enqueueEnrichment, enrichBatch, getQueueItem, getEnrichmentStats, type EnrichmentInput, setDatabase } from './src/services/enrichmentEngine.js';
 import {
   checkEnrichmentCredits,
@@ -151,6 +157,63 @@ import {
   getPipelineMetrics,
   type UpdateIntelligenceInput
 } from './src/services/intelligenceHub.js';
+
+// ── L2.1: Express 4 async rejection propagation (vendored express-async-errors v3.1.1, MIT) ──
+// Express 4 does not catch async handler rejections. This replicates the
+// upstream patch (same algorithm, same MIT licence) so every Layer/Router
+// handler is wrapped: the wrapper preserves fn.length and forwards a
+// rejected promise to next(err), where the global error middleware
+// answers with the stable { error, code } JSON shape.
+const nodeRequire = createRequire(import.meta.url);
+const LayerModule: any = nodeRequire("express/lib/router/layer");
+const RouterModule: any = nodeRequire("express/lib/router");
+
+const last = (arr: any[] = []) => arr[arr.length - 1];
+const noop = Function.prototype;
+
+function copyFnProps(oldFn: any, newFn: any): any {
+  Object.keys(oldFn).forEach((key: string) => {
+    newFn[key] = oldFn[key];
+  });
+  return newFn;
+}
+
+function wrapAsyncLayerHandle(fn: any): any {
+  const newFn = function newFn(this: any, ...args: any[]): any {
+    const ret = fn.apply(this, args);
+    const next = (args.length === 5 ? args[2] : last(args)) || noop;
+    if (ret && typeof ret.catch === "function") {
+      ret.catch((err: any) => next(err));
+    }
+    return ret;
+  };
+  Object.defineProperty(newFn, "length", {
+    value: fn.length,
+    writable: false,
+  });
+  return copyFnProps(fn, newFn);
+}
+
+function patchRouterParam(): void {
+  const originalParam = RouterModule.prototype.constructor.param;
+  RouterModule.prototype.constructor.param = function param(this: any, name: any, fn: any) {
+    fn = wrapAsyncLayerHandle(fn);
+    return originalParam.call(this, name, fn);
+  };
+}
+
+Object.defineProperty(LayerModule.prototype, "handle", {
+  enumerable: true,
+  get(this: any) {
+    return this.__handle;
+  },
+  set(fn: any) {
+    this.__handle = wrapAsyncLayerHandle(fn);
+  },
+});
+
+patchRouterParam();
+
 dotenv.config();
 
 // AI-backed routes must fail closed with 503 when the configured provider is
@@ -172,9 +235,9 @@ function providerErrorResponse(res: any, error: unknown, message: string) {
   // already sent by the handler or by any wrapper cannot raise ERR_HTTP_HEADERS_SENT.
   if (res.headersSent || res.writableEnded) return;
   if (isProviderUnavailable(error)) {
-    return res.status(503).json({ error: 'AI provider unavailable', message });
+    return res.status(503).json({ error: 'AI provider unavailable', code: 'provider_unavailable' });
   }
-  return res.status(500).json({ error: message });
+  return res.status(500).json({ error: 'Internal Server Error', code: 'internal_error' });
 }
 
 // --- FOUNDER MODE Configuration ---
@@ -703,21 +766,43 @@ app.use('/api/verify', writeLimiter);             // canonical name; no handler 
 app.use('/api/verify-lead', writeLimiter);
 app.use('/api/pdpl', writeLimiter);               // covers /basis and /withdraw
 
-app.get("/api/health", (req, res) => {
-  const liveProvider = getLiveProviderInfo();
-  res.json({
-    status: "ok",
-    timestamp: new Date().toISOString(),
-    uptime: Math.round(process.uptime()),       // seconds since process start
-    version: APP_VERSION,
-    provider: liveProvider.provider,
-    db: (() => {
-      if (!db) return "initializing";
-      try { db.prepare('SELECT 1').get(); return "connected"; }
-      catch { return "disconnected"; }
-    })(),
-  });
-});
+// Liveness: proves the process is up and nothing about dependencies. It must
+// stay 200 even when the database is unreachable, or an orchestrator would
+// restart a healthy process on every database blip.
+app.get("/api/health", createLivenessHandler({ version: APP_VERSION }));
+
+// Readiness: 200 only when the database is reachable AND the schema is the
+// version this build expects; otherwise 503 with a named reason. A fresh boot
+// before the schema is applied, or with the database unreachable, reports
+// ready=false here instead of a bare failure.
+app.get("/api/health/ready", createReadinessHandler([
+  {
+    name: "database",
+    check: () => {
+      if (!db) return "database_not_initialized";
+      try {
+        db.prepare("SELECT 1").get();
+        return null;
+      } catch (error) {
+        return `database_unreachable: ${(error as Error).message}`;
+      }
+    },
+  },
+  {
+    name: "schema",
+    check: () => {
+      if (!db) return "database_not_initialized";
+      try {
+        const version = db.pragma("user_version", { simple: true }) as number;
+        return version === EXPECTED_SCHEMA_VERSION
+          ? null
+          : `schema_version_mismatch: expected ${EXPECTED_SCHEMA_VERSION}, found ${version}`;
+      } catch (error) {
+        return `schema_unreadable: ${(error as Error).message}`;
+      }
+    },
+  },
+]));
 
 // ===========================================================================
 // wave2/w2-server — live provider health + scoped driver service token
@@ -2137,17 +2222,25 @@ app.use('/api/settings', createModelCatalogRouter());
 app.use('/api/dataset', createDatasetRouter({ getUserFromToken: getUserFromTokenCached }));
 
 // Shared admin guard helper - requires BOTH admin secret AND valid user session with is_admin flag
+const ADMIN_ERROR_CODE = "ADMIN_REQUIRED";
+const adminDenied = (res: express.Response, error: string): void => {
+  res.status(403).json({
+    error,
+    code: ADMIN_ERROR_CODE,
+    message: "This route requires the admin secret and an authenticated admin user.",
+  });
+};
 const requireAdmin = (req: express.Request, res: express.Response): boolean => {
   const adminSecret = process.env.LEADJIN_ADMIN_SECRET;
   if (!adminSecret) { res.status(503).json({ error: "admin access not configured — set LEADJIN_ADMIN_SECRET" }); return false; }
-  if (!safeSecretEqual(req.headers['x-admin-secret'], adminSecret)) { res.status(403).json({ error: "forbidden" }); return false; }
 
-  // Also require authenticated user with is_admin flag
+  // Authenticate first: an anonymous caller is 401, an authenticated
+  // non-admin is 403. The admin secret is an additional admin credential,
+  // not a substitute for a session.
   const user = getUserFromTokenCached(req);
-  if (!user || !user.is_admin) {
-    res.status(403).json({ error: "admin access requires authenticated admin user" });
-    return false;
-  }
+  if (!user) { res.status(401).json({ error: "unauthorized" }); return false; }
+  if (!user.is_admin) { adminDenied(res, "forbidden"); return false; }
+  if (!safeSecretEqual(req.headers['x-admin-secret'], adminSecret)) { adminDenied(res, "forbidden"); return false; }
 
   return true;
 };
@@ -3396,6 +3489,13 @@ app.get("/api/enrichment/status/:id", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
 
+  // LJ-042: :id is a lead id. Resolve it against the caller's own rows before
+  // touching the queue, so another tenant's status is a 404, not a leak.
+  const owner = db.prepare("SELECT user_id FROM leads WHERE lead_id = ?").get(req.params.id) as any;
+  if (!owner || owner.user_id !== user.id) {
+    return res.status(404).json({ error: "not found" });
+  }
+
   const item = getQueueItem(req.params.id);
   if (!item) return res.status(404).json({ error: "not found" });
   res.json(item);
@@ -3411,6 +3511,21 @@ app.get("/api/enrichment/stats", (req, res) => {
 // Pre-Crawl Engine — Builds lead database before users search
 // ---------------------------------------------------------------------------
 
+// LJ-042: the pre-crawl batch is the cross product of cities × industries.
+// It is capped by PRECRAWL_MAX_JOBS (default 50, the service default 5×10);
+// a larger request is refused with 400 PRECRAWL_BATCH_TOO_LARGE instead of
+// starting an uncapped crawl against the operator Gemini key.
+const PRECRAWL_MAX_JOBS = (() => {
+  const parsed = Number(process.env.PRECRAWL_MAX_JOBS);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 50;
+})();
+
+function normalizeBatchList(value: unknown): string[] | undefined {
+  if (value === undefined || value === null) return undefined;
+  const list = Array.isArray(value) ? value : [value];
+  return [...new Set(list.map((v) => String(v).trim()).filter(Boolean))];
+}
+
 app.get("/api/precrawl/stats", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
@@ -3418,12 +3533,31 @@ app.get("/api/precrawl/stats", (req, res) => {
 });
 
 app.post("/api/precrawl/start", async (req, res) => {
-  const user = requireAuth(req, res) as any;
-  if (!user) return;
+  // LJ-042: starts an operator-wide crawl; only an admin (secret header +
+  // is_admin session) may start one. A non-admin gets 403 ADMIN_REQUIRED;
+  // anonymous gets 401.
+  if (!requireAdmin(req, res)) return;
 
   const apiKey = process.env.GEMINI_API_KEY;
 
-  const { cities, industries, delay_ms } = req.body;
+  const requestedCities = normalizeBatchList(req.body?.cities);
+  const requestedIndustries = normalizeBatchList(req.body?.industries);
+  const cities = requestedCities;
+  const industries = requestedIndustries;
+  const effectiveCities = cities === undefined ? KSA_CITIES.slice(0, 5) : cities;
+  const effectiveIndustries = industries === undefined ? INDUSTRIES.slice(0, 10) : industries;
+  const jobCount = effectiveCities.length * effectiveIndustries.length;
+  if (jobCount > PRECRAWL_MAX_JOBS) {
+    return res.status(400).json({
+      error: "batch_too_large",
+      code: "PRECRAWL_BATCH_TOO_LARGE",
+      message: `Pre-crawl batch exceeds the maximum of ${PRECRAWL_MAX_JOBS} city×industry jobs`,
+      requested_jobs: jobCount,
+      max_jobs: PRECRAWL_MAX_JOBS,
+    });
+  }
+
+  const { delay_ms } = req.body;
 
   // Non-blocking — crawl runs in background
   res.json({ status: 'started', cities: cities || KSA_CITIES.slice(0, 5), industries: industries || INDUSTRIES.slice(0, 10) });
@@ -8107,6 +8241,9 @@ app.post('/api/pdpl/withdraw', (req, res) => {
     String(action ?? 'unspecified'),
     user.id,
   );
+  // `withdrawal.ok === false` alone does not narrow the WithdrawResult
+  // union under this tsconfig (no strict); the `in` check does, and keeps the
+  // lane's existing fix intact through the merge.
   if ('reason' in withdrawal && withdrawal.reason === 'not_found') {
     return res.status(404).json({ error: 'lead_not_found' });
   }
@@ -9092,13 +9229,127 @@ app.post('/api/jin/telegram/test', async (req, res) => {
 });
 
 app.post('/api/jin/telegram/send', async (req, res) => {
-  const user = requireAuth(req, res) as any;
-  if (!user) return;
+  // LJ-038: this sends as the operator's bot to any chat id, so only an admin
+  // (secret header + is_admin session) may use it. Any other authenticated
+  // user gets 403 with code ADMIN_REQUIRED; anonymous gets 401. Nothing is sent.
+  if (!requireAdmin(req, res)) return;
   const chatId = req.body?.chat_id ?? telegramStatus(db).home_channel;
   if (!chatId) return res.status(400).json({ error: 'chat_id is required' });
   const result = await sendTelegramMessage(db, chatId, String(req.body?.text || ''));
   res.status(result.ok ? 200 : 400).json(result);
 });
+
+// ── L2.1: JSON 404 for unmatched /api/* (LJ-045 part) ──
+// Registered after every route so unknown /api/* paths get a JSON 404
+// instead of falling through to the SPA HTML catch-all.
+app.use("/api", (req: express.Request, res: express.Response) => {
+  res.status(404).json({ error: "Not Found", code: "not_found" });
+});
+
+// ── L2.1: global error middleware (one error middleware) ──
+// Express 4 does not catch async handler rejections, but every handler that
+// throws synchronously, or forwards an error via next(err), funnels here.
+// Every API failure is answered with the stable { error, code } JSON shape;
+// raw error text is never returned to clients.
+const API_ERROR_CATALOG: Record<string, { status: number; error: string }> = {
+  not_found: { status: 404, error: "Not Found" },
+  bad_request: { status: 400, error: "Bad Request" },
+  unauthorized: { status: 401, error: "Unauthorized" },
+  forbidden: { status: 403, error: "Forbidden" },
+  payload_too_large: { status: 413, error: "Payload Too Large" },
+  unsupported_media_type: { status: 415, error: "Unsupported Media Type" },
+  provider_error: { status: 502, error: "Provider Error" },
+  model_not_configured: { status: 503, error: "Model Not Configured" },
+  internal_error: { status: 500, error: "Internal Server Error" },
+};
+
+/** Typed provider/model configuration failure: a rejected provider leg
+ *  must surface as a coded error, never as success content. */
+class ProviderError extends Error {
+  readonly code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = "ProviderError";
+    this.code = code;
+  }
+}
+
+function apiErrorMeta(code: string): { status: number; error: string } {
+  return API_ERROR_CATALOG[code] ?? API_ERROR_CATALOG.internal_error;
+}
+
+function classifyApiError(err: unknown): { status: number; code: string; error: string } {
+  if (err instanceof ProviderError) {
+    return { ...apiErrorMeta(err.code), code: err.code };
+  }
+  const candidate = err as { code?: unknown; name?: unknown; message?: unknown; status?: unknown; statusCode?: unknown; type?: unknown } | null;
+  if (candidate && typeof candidate === "object") {
+    // body-parser tags its http-errors with a `type`; map the entity faults
+    // to truthful codes so e.g. a 413 is not answered as a generic bad_request.
+    const parserType = typeof candidate.type === "string" ? candidate.type : "";
+    if (parserType === "entity.too.large") {
+      return { ...apiErrorMeta("payload_too_large"), code: "payload_too_large" };
+    }
+    if (parserType === "charset.unsupported" || parserType === "encoding.unsupported") {
+      return { ...apiErrorMeta("unsupported_media_type"), code: "unsupported_media_type" };
+    }
+    if (typeof candidate.code === "string" && API_ERROR_CATALOG[candidate.code]) {
+      return { ...apiErrorMeta(candidate.code), code: candidate.code };
+    }
+    if (candidate.name === "ProviderError") {
+      return { ...apiErrorMeta("provider_error"), code: "provider_error" };
+    }
+    // http-errors (body-parser etc.) attach a numeric status/statusCode;
+    // honour it so e.g. a malformed JSON body is a 400, not a 500.
+    const numeric = typeof candidate.status === "number"
+      ? candidate.status
+      : typeof candidate.statusCode === "number"
+        ? candidate.statusCode
+        : null;
+    if (numeric !== null && numeric >= 400 && numeric <= 599) {
+      for (const [code, meta] of Object.entries(API_ERROR_CATALOG)) {
+        if (meta.status === numeric) {
+          return { ...meta, code };
+        }
+      }
+      return {
+        status: numeric,
+        error: numeric >= 500 ? "Internal Server Error" : "Bad Request",
+        code: numeric >= 500 ? "internal_error" : "bad_request",
+      };
+    }
+    const message = String(candidate.message ?? err ?? "").toLowerCase();
+    if (message.includes("model_not_configured") || message.includes("model not configured")) {
+      return { ...apiErrorMeta("model_not_configured"), code: "model_not_configured" };
+    }
+    if (/(fetch failed|econnrefused|enotfound|etimedout|connection refused|provider (unavailable|not available)|gateway)/.test(message)) {
+      return { ...apiErrorMeta("provider_error"), code: "provider_error" };
+    }
+  }
+  return { ...apiErrorMeta("internal_error"), code: "internal_error" };
+}
+
+app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (res.headersSent || res.writableEnded) return next(err);
+  const { status, code, error } = classifyApiError(err);
+  res.status(status).json({ error, code });
+});
+
+// LJ-14.1: stamp the schema version after every table and migration above has
+// run, so the readiness probe never observes a schema this build did not
+// apply. A newer version is left alone: this build must not downgrade a
+// database it does not understand. A failure here must not take the process
+// down — the readiness probe reports it as a 503 with a named reason instead.
+let appliedSchemaVersion = 0;
+try {
+  appliedSchemaVersion = db.pragma("user_version", { simple: true }) as number;
+  if (appliedSchemaVersion < EXPECTED_SCHEMA_VERSION) {
+    db.pragma(`user_version = ${EXPECTED_SCHEMA_VERSION}`);
+    console.log(`[Schema] user_version set to ${EXPECTED_SCHEMA_VERSION} (was ${appliedSchemaVersion}).`);
+  }
+} catch (error) {
+  console.error('[Schema] could not read/write user_version; readiness will report the schema as not ready:', (error as Error).message);
+}
 
 // Export the app for the integration test harness, which listens on its own
 // port or (since LJ-010) calls the exported startServer() in-process. Production

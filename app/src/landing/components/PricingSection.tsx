@@ -7,7 +7,7 @@ export const PricingSection: React.FC<{ t: any; onCtaClick?: () => void }> = ({
   onCtaClick,
 }) => {
   return (
-    <SectionShell id="pricing" eyebrow={t.pricing.eyebrow} title={t.pricing.title} subtitle={t.pricing.subtitle}>
+    <SectionShell id="pricing" eyebrow={t.pricing.eyebrow} title={t.pricing.title} subtitle={t.pricing.subtitle} t={t}>
       {/* Credit definition + AI note */}
       <Reveal className="mt-6">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">

@@ -7,6 +7,7 @@ export const ModelsSection: React.FC<{ t: any }> = ({ t }) => {
       eyebrow={t.models.eyebrow}
       title={t.models.title}
       subtitle={t.models.subtitle}
+      t={t}
     >
       <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 mt-10">
         {t.models.options.map((option: any, idx: number) => (

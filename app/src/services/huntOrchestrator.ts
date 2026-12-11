@@ -19,6 +19,7 @@
 
 import { randomUUID } from 'crypto';
 import { execFile } from 'child_process';
+import { resolveTinyfishBin } from './appPaths.js';
 import type Database from 'better-sqlite3';
 import { getGenAI } from './genaiClient.js';
 import { searchPlaces, getPlaceDetails } from './placesDiscovery.js';
@@ -640,7 +641,7 @@ export type SearchPublicSources = (q: string) => Promise<PublicSearchResult[]>;
 export const tinyfishSearch: SearchPublicSources = async (q) =>
   new Promise<PublicSearchResult[]>((resolve) => {
     execFile(
-      '/home/euphoria/.local/bin/tinyfish',
+      resolveTinyfishBin(),
       ['search', 'query', q],
       { timeout: 20000 },
       (err, stdout) => {

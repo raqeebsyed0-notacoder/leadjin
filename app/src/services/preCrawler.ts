@@ -19,6 +19,7 @@
 import dns from 'dns/promises';
 import { getGenAI } from './genaiClient.js';
 import net from 'net';
+import { safeFetch, SafeFetchRefusal } from './safeFetch.js';
 
 // ---------------------------------------------------------------------------
 // Saudi Arabia Geography
@@ -761,14 +762,25 @@ async function waVerifyQuick(phone: string): Promise<boolean> {
 
 async function linkedinCheckQuick(url: string): Promise<boolean> {
   try {
-    const res = await fetch(url, {
-      redirect: 'manual',
-      signal: AbortSignal.timeout(3000),
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; LeadJin/1.0)' },
-    });
+    const res = await safeFetch(
+      url,
+      {
+        redirect: 'manual',
+        signal: AbortSignal.timeout(3000),
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; LeadJin/1.0)' },
+      },
+      { timeoutMs: 3000 },
+    );
     // LinkedIn returns 200 or 302 for valid profiles, 404/999 for invalid
     return res.status === 200 || res.status === 302 || res.status === 301;
-  } catch { return false; }
+  } catch (error) {
+    if (error instanceof SafeFetchRefusal) {
+      // A refused target is "not verified", never a silent pass.
+      console.warn(`[Verify] LinkedIn URL refused by outbound guard: ${error.code} — ${url}`);
+      return false;
+    }
+    return false;
+  }
 }
 
 export async function runDailyVerification(

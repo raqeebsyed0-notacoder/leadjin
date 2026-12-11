@@ -1,10 +1,21 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { spawn, type ChildProcess } from 'child_process';
-import { createServer as createNetServer, type Server } from 'net';
-import { existsSync, mkdtempSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join, resolve } from 'path';
+import { type ChildProcess } from 'child_process';
+import { type Server } from 'net';
+import { join } from 'path';
 import Database from 'better-sqlite3';
+
+import {
+  getFreePort,
+  createTempDir,
+  copyFixtureDb,
+  startTestServer,
+  waitForHealth,
+  killChildProcess,
+  closeNetServer,
+  cleanupTempDirs,
+  createSmtpSink,
+  type SmtpSink,
+} from './test-utils.js';
 
 /**
  * R-03c — reply-to on the nodemailer sendMail sites, offline.
@@ -21,8 +32,7 @@ import Database from 'better-sqlite3';
  * no test reaches api.agentmail.to.
  */
 
-const APP = resolve(__dirname, '..');
-const FIXTURE_DB = resolve(APP, 'data/test-gate1.db');
+const FIXTURE_DB = join(__dirname, '..', 'data', 'test-gate1.db');
 
 type Captured = { raw: string; headers: Record<string, string> };
 
@@ -34,188 +44,6 @@ function parseHeaders(raw: string): Record<string, string> {
     if (match) out[match[1].toLowerCase()] = match[2].trim();
   }
   return out;
-}
-
-/**
- * A minimal SMTP sink: enough of the protocol for nodemailer's connection
- * with AUTH, and it records the DATA payload verbatim. No TLS, no relay.
- */
-function createSmtpSink(): Promise<{ server: Server; port: number; messages: Captured[]; connections: number }> {
-  const messages: Captured[] = [];
-  let connections = 0;
-  const server = createNetServer((socket) => {
-    connections += 1;
-    socket.write('220 sink ESMTP ready\r\n');
-    let buffer = '';
-    let inData = false;
-    let authStep: 'none' | 'user' | 'pass' = 'none';
-    const send = (line: string) => socket.write(`${line}\r\n`);
-
-    const acceptCredentials = (): void => {
-      send('235 2.7.0 Authentication successful');
-    };
-
-    socket.on('data', (chunk: Buffer) => {
-      buffer += chunk.toString('utf8');
-      // eslint-disable-next-line no-constant-condition
-      while (true) {
-        if (inData) {
-          const end = buffer.indexOf('\r\n.\r\n');
-          if (end === -1) return;
-          messages.push({ raw: buffer.slice(0, end), headers: parseHeaders(buffer.slice(0, end)) });
-          buffer = buffer.slice(end + 5);
-          inData = false;
-          send('250 2.0.0 Ok: queued as sink');
-          continue;
-        }
-        const end = buffer.indexOf('\r\n');
-        if (end === -1) return;
-        const line = buffer.slice(0, end);
-        buffer = buffer.slice(end + 2);
-        const [verb, ...rest] = line.split(' ');
-        const command = (verb || '').toUpperCase();
-
-        if (authStep === 'user') {
-          authStep = 'pass';
-          send('334 ');
-          continue;
-        }
-        if (authStep === 'pass') {
-          authStep = 'none';
-          acceptCredentials();
-          continue;
-        }
-
-        switch (command) {
-          case 'EHLO':
-            send('250-sink\r\n250 AUTH PLAIN LOGIN');
-            break;
-          case 'HELO':
-            send('250 sink');
-            break;
-          case 'AUTH': {
-            const scheme = (rest[0] || '').toUpperCase();
-            const initial = rest[1];
-            if (scheme === 'PLAIN' && initial) {
-              // Initial-response form: AUTH PLAIN <base64>.
-              void Buffer.from(initial, 'base64').toString('utf8');
-              acceptCredentials();
-            } else if (scheme === 'PLAIN' || scheme === 'LOGIN') {
-              authStep = 'user';
-              send('334 ');
-            } else {
-              send('504 unsupported auth');
-            }
-            break;
-          }
-          case 'MAIL':
-          case 'RCPT':
-            send('250 2.1.0 Ok');
-            break;
-          case 'DATA':
-            inData = true;
-            send('354 End data with <CR><LF>.<CR><LF>');
-            break;
-          case 'RSET':
-          case 'NOOP':
-            send('250 2.0.0 Ok');
-            break;
-          case 'QUIT':
-            send('221 2.0.0 Bye');
-            socket.end();
-            break;
-          default:
-            send('250 2.0.0 Ok');
-        }
-      }
-    });
-    socket.on('error', () => undefined);
-  });
-
-  return new Promise((resolveServer, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      server.off('error', reject);
-      const address = server.address();
-      if (!address || typeof address === 'string') {
-        reject(new Error('could not read the SMTP sink port'));
-        return;
-      }
-      resolveServer({ server, port: address.port, messages, connections });
-    });
-  });
-}
-
-async function freePort(): Promise<number> {
-  const { createServer } = await import('net');
-  return new Promise((resolvePort) => {
-    const probe = createServer();
-    probe.once('listening', () => {
-      const address = probe.address();
-      const port = typeof address === 'object' && address ? address.port : 0;
-      probe.close(() => resolvePort(port));
-    });
-    probe.listen(0, '127.0.0.1');
-  });
-}
-
-async function copyFixtureDb(dest: string): Promise<void> {
-  if (!existsSync(FIXTURE_DB)) {
-    throw new Error(`fixture database ${FIXTURE_DB} is missing; run the suite once through global-setup first`);
-  }
-  const src = new Database(FIXTURE_DB, { readonly: true });
-  const dst = new Database(dest);
-  try {
-    await (src as unknown as { backup: (dest: string) => Promise<void> }).backup(dest);
-  } finally {
-    dst.close();
-    src.close();
-  }
-}
-
-function startServer(
-  port: number,
-  dbPath: string,
-  env: Record<string, string>,
-): ChildProcess {
-  const child = spawn('npx', ['tsx', join(APP, 'server.ts')], {
-    cwd: APP,
-    env: {
-      ...process.env,
-      PORT: String(port),
-      DATABASE_PATH: dbPath,
-      NODE_ENV: 'production',
-      DOTENV_CONFIG_PATH: '/nonexistent/leadjin-replyto-test-no-dotenv.env',
-      LEADJIN_ADMIN_SECRET: 'leadjin-replyto-test-admin-secret',
-      SMTP_HOST: '127.0.0.1',
-      SMTP_PORT: String(env.sinkPort),
-      SMTP_USER: 'leadjin-sink-user',
-      SMTP_PASS: 'leadjin-sink-pass',
-      EMAIL_WORKER_INTERVAL_MS: '200',
-      ...env,
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-    detached: true,
-  });
-  const log: string[] = [];
-  child.stdout?.on('data', (chunk: Buffer) => log.push(chunk.toString()));
-  child.stderr?.on('data', (chunk: Buffer) => log.push(chunk.toString()));
-  (child as unknown as { __log?: string[] }).__log = log;
-  child.on('exit', (code) => console.error(`[replyto-server:${port}] exited early code=${code}`));
-  return child;
-}
-
-async function waitForHealth(port: number): Promise<void> {
-  for (let i = 0; i < 150; i += 1) {
-    try {
-      const res = await fetch(`http://127.0.0.1:${port}/api/health`);
-      if (res.ok) return;
-    } catch {
-      /* not up yet */
-    }
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  throw new Error(`server on ${port} did not become healthy`);
 }
 
 async function register(port: number): Promise<string> {
@@ -234,21 +62,21 @@ type QueueRow = { status: string; last_error?: string };
 async function waitForSent(
   dbPath: string,
   email: string,
-  sink: { messages: Captured[]; connections: number },
+  sink: SmtpSink,
   child: ChildProcess,
   timeoutMs = 20_000,
 ): Promise<QueueRow> {
   const deadline = Date.now() + timeoutMs;
-  let last: Record<string, unknown> | undefined;
+  let last: QueueRow | undefined;
   while (Date.now() < deadline) {
     const db = new Database(dbPath, { readonly: true });
     try {
       const row = db
         .prepare('SELECT * FROM email_queue WHERE to_email = ? ORDER BY id DESC LIMIT 1')
-        .get(email) as Record<string, unknown> | undefined;
+        .get(email) as QueueRow | undefined;
       if (row) {
         last = row;
-        if (row.status === 'SENT' || row.status === 'FAILED') return row as QueueRow;
+        if (row.status === 'SENT' || row.status === 'FAILED') return row;
       }
     } finally {
       db.close();
@@ -262,25 +90,21 @@ async function waitForSent(
   );
 }
 
-const sinks: Array<{ server: Server; port: number; messages: Captured[] }> = [];
+const sinks: SmtpSink[] = [];
 const children: ChildProcess[] = [];
 const dirs: string[] = [];
 
 afterAll(async () => {
   for (const child of children) {
     if (child.exitCode === null) {
-      try {
-        process.kill(-child.pid!, 'SIGKILL');
-      } catch {
-        child.kill('SIGKILL');
-      }
+      killChildProcess(child);
     }
   }
   await new Promise((r) => setTimeout(r, 300));
   for (const sink of sinks) {
-    await new Promise<void>((resolveSink) => sink.server.close(() => resolveSink()));
+    await closeNetServer(sink.server);
   }
-  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+  cleanupTempDirs(dirs);
 });
 
 async function runWithTransport(
@@ -288,13 +112,21 @@ async function runWithTransport(
 ): Promise<{ replyTo: string | undefined; headers: Record<string, string>; queue: QueueRow }> {
   const sink = await createSmtpSink();
   sinks.push(sink);
-  const dir = mkdtempSync(join(tmpdir(), 'leadjin-replyto-'));
+  const dir = createTempDir('leadjin-replyto-');
   dirs.push(dir);
   const dbPath = join(dir, 'test.db');
   await copyFixtureDb(dbPath);
 
-  const port = await freePort();
-  const child = startServer(port, dbPath, { ...env, sinkPort: String(sink.port) });
+  const port = await getFreePort();
+  const child = startTestServer(port, dbPath, {
+    ...env,
+    sinkPort: String(sink.port),
+    SMTP_HOST: '127.0.0.1',
+    SMTP_PORT: String(sink.port),
+    SMTP_USER: 'leadjin-sink-user',
+    SMTP_PASS: 'leadjin-sink-pass',
+    EMAIL_WORKER_INTERVAL_MS: '200',
+  });
   children.push(child);
   await waitForHealth(port);
 
