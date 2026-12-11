@@ -33,8 +33,11 @@ export async function waitForHealth(
   let lastStatus = 'no response';
 
   while (Date.now() < deadline) {
-    // A child that died must not be polled for the rest of the budget.
-    if (child.exitCode !== null || child.killed) break;
+    // A child that died must not be polled for the rest of the budget. Use
+    // exitCode/signalCode, not `killed`: `killed` is set the moment kill() is
+    // called, before the process has actually exited, and would report a death
+    // that has not happened yet with null exit and signal.
+    if (child.exitCode !== null || child.signalCode !== null) break;
     try {
       const res = await fetch(url);
       if (res.ok) return;
