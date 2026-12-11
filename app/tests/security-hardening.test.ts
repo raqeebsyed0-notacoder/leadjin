@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as http from 'http';
 import Database from 'better-sqlite3';
+import { waitForHealth } from './harness-health';
 import { resolve } from 'path';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { copyFileSync } from 'node:fs';
+import { copyFileSync, openSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -275,6 +276,7 @@ describe('1. Session revocation', () => {
 // test ceiling so a full-suite run does not spend the auth budget.
 const RATE_PORT = Number(process.env.RATE_PORT || 3790);
 let rateServer: ChildProcess | undefined;
+let rateLog = '';
 
 describe('2. Rate limiting behind a proxy', () => {
   let rateDb = '';
@@ -282,7 +284,9 @@ describe('2. Rate limiting behind a proxy', () => {
   beforeAll(async () => {
     rateDb = join(tmpdir(), `lj-rate-${process.pid}-${Date.now()}.db`);
     copyFileSync(DB_PATH, rateDb);
-    rateServer = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
+    rateLog = join(tmpdir(), `lj-rate-boot-${process.pid}.log`);
+    const logFd = openSync(rateLog, 'w');
+    const server = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
       cwd: resolve(__dirname, '..'),
       env: {
         ...process.env,
@@ -295,19 +299,18 @@ describe('2. Rate limiting behind a proxy', () => {
         LEADJIN_ADMIN_SECRET:
           process.env.LEADJIN_ADMIN_SECRET || 'test-only-rate-limit-secret',
       },
-      stdio: 'ignore',
+      stdio: ['ignore', logFd, logFd],
     });
+    rateServer = server;
+    server.on('exit', (code, signal) =>
+      console.error(`[rate-server:${RATE_PORT}] exited early code=${code} signal=${signal}`));
     upstreamPort = RATE_PORT;
-    for (let i = 0; i < 80; i += 1) {
-      try {
-        const r = await fetch(`http://127.0.0.1:${RATE_PORT}/api/health`);
-        if (r.status === 200) return;
-      } catch {
-        /* not up yet */
-      }
-      await new Promise((r) => setTimeout(r, 250));
-    }
-    throw new Error(`rate-limit server never became healthy on ${RATE_PORT}`);
+    await waitForHealth(RATE_PORT, server, {
+      timeoutMs: 20_000,
+      intervalMs: 250,
+      label: 'rate-limit server',
+      logFile: rateLog,
+    });
   }, 60000);
 
   afterAll(() => {

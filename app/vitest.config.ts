@@ -70,6 +70,7 @@ export default defineConfig({
       'tests/security-hardening.test.ts',
       'tests/agentmail-worker.test.ts',
       'tests/agentmail-reply-to.test.ts',
+      'tests/harness-signal-selftest.test.ts',
     ],
   },
 });

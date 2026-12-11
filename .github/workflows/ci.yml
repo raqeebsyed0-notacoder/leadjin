@@ -73,6 +73,11 @@ jobs:
             sleep 2
           done
           echo "service failed to start"; tail -30 /tmp/leadjin-ci.log; exit 1
+      - name: Harness signal self-test
+        # Opt-in self-test: kills a throwaway child and asserts the health wait
+        # reports the signal and the child's log. Runs on every job so the
+        # reporting path is proven even when a real crash does not recur.
+        run: HARNESS_SIGNAL_SELFTEST=1 npx vitest run tests/harness-signal-selftest.test.ts
       - name: Tests
         env:
           API_URL: http://127.0.0.1:3001

@@ -5,6 +5,7 @@ import { existsSync, mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 import Database from 'better-sqlite3';
+import { waitForHealth } from './harness-health';
 
 /**
  * R-03c — reply-to on the nodemailer sendMail sites, offline.
@@ -199,22 +200,12 @@ function startServer(
   child.stdout?.on('data', (chunk: Buffer) => log.push(chunk.toString()));
   child.stderr?.on('data', (chunk: Buffer) => log.push(chunk.toString()));
   (child as unknown as { __log?: string[] }).__log = log;
-  child.on('exit', (code) => console.error(`[replyto-server:${port}] exited early code=${code}`));
+  child.on('exit', (code, signal) =>
+    console.error(`[replyto-server:${port}] exited early code=${code} signal=${signal}`));
   return child;
 }
 
-async function waitForHealth(port: number): Promise<void> {
-  for (let i = 0; i < 150; i += 1) {
-    try {
-      const res = await fetch(`http://127.0.0.1:${port}/api/health`);
-      if (res.ok) return;
-    } catch {
-      /* not up yet */
-    }
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  throw new Error(`server on ${port} did not become healthy`);
-}
+
 
 async function register(port: number): Promise<string> {
   const email = `replyto_${Date.now()}_${Math.random().toString(36).slice(2, 8)}@example.test`;
@@ -294,7 +285,11 @@ async function runWithTransport(
   const port = await freePort();
   const child = startServer(port, dbPath, { ...env, sinkPort: String(sink.port) });
   children.push(child);
-  await waitForHealth(port);
+  await waitForHealth(port, child, {
+      timeoutMs: 15_000,
+      label: 'server',
+      log: (child as unknown as { __log?: string[] }).__log ?? [],
+    });
 
   const email = await register(port);
   const res = await fetch(`http://127.0.0.1:${port}/api/auth/forgot`, {
