@@ -4778,7 +4778,6 @@ try {
   }, 5 * 60 * 1000);
   console.log('[InboxPoller] reply poller scheduled every 5 minutes');
 } catch (error: any) {
-console.log('MARK workers-started');
   console.error('[InboxPoller] not started:', error?.message);
 }
 
@@ -5298,7 +5297,6 @@ app.post("/api/email/queue", (req, res) => {
   }
 
   // Trial/subscription gate
-console.log('MARK 5300');
   const emailUser = db.prepare("SELECT email, subscription_plan, subscription_expires_at, trial_ends_at, is_founder FROM users WHERE id = ?").get(user.id) as any;
   const emailSubStatus = getSubscriptionStatus(emailUser);
   if (!emailSubStatus.isActive) {
@@ -5799,7 +5797,6 @@ app.post("/api/test/seed", (req, res) => {
       insertLead.run(l.id, l.name, l.company, l.title, l.email, l.industry, l.score, l.status, l.v2030, l.vProg, user.id);
 
       if (l.status !== 'NEW') {
-console.log('MARK 5800');
         db.prepare("INSERT INTO email_queue (lead_id, to_email, subject, body, status, sent_at, user_id) VALUES (?, ?, ?, ?, 'SENT', datetime('now', '-1 day'), ?)").run(
           l.id, l.email, 'Strategic Partnership', 'Test body', user.id
         );
@@ -6300,7 +6297,6 @@ app.get("/api/email/track/:id/click", (req, res) => {
     return res.status(400).send('Invalid URL');
   }
 
-console.log('MARK 6300');
   try {
     // Record the click event
     db.prepare("INSERT INTO email_events (email_queue_id, event_type, metadata) VALUES (?, 'click', ?)").run(
@@ -6801,7 +6797,6 @@ app.get("/api/credits/balance", (req, res) => {
   const balance = total - used;
 
   const transactions = db.prepare(
-console.log('MARK 6800');
     "SELECT id, amount, balance_after, type, description, reference_id, created_at FROM credit_transactions WHERE user_id = ? ORDER BY created_at DESC LIMIT 20"
   ).all(user.id);
 
@@ -7302,7 +7297,6 @@ app.post("/api/relationship/:id/track", (req, res) => {
 });
 
 // GET /api/relationship/:id/history — Get relationship history
-console.log('MARK 7300');
 app.get("/api/relationship/:id/history", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
@@ -7803,7 +7797,6 @@ app.put("/api/sequences/:id", (req, res) => {
   }
 
   if (updates.length === 1) return res.status(400).json({ error: "Nothing to update" });
-console.log('MARK 7800');
 
   params.push(req.params.id, user.id);
   db.prepare(`UPDATE email_sequences SET ${updates.join(", ")} WHERE id = ? AND user_id = ?`).run(...params);
@@ -8304,7 +8297,6 @@ app.get('/api/leads/:id/outcomes', (req, res) => {
   res.json({ outcomes: rows });
 });
 
-console.log('MARK 8300');
 app.get('/api/outcomes/stats', (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
@@ -8601,7 +8593,6 @@ async function startServer() {
     try { reapStaleHarvestJobs(db); } catch (err: any) { console.error('[Harvest] Reaper failed:', err?.message); }
   }, 10 * 60 * 1000);
   harvestReaper.unref();
-console.log('MARK before-listen');
 
   const server = app.listen(PORT, "0.0.0.0", () => {
     console.log(`LEADJIN Engine running at http://localhost:${PORT}`);
