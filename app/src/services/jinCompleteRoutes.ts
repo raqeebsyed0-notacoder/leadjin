@@ -886,25 +886,31 @@ function modelUnavailable(res: Response, error: unknown) {
     } catch (error) {
       // LJ-002: an async throw must become a JSON error response, never an
       // unhandled rejection that leaves the client hanging until a timeout.
+      // Log the raw error once server-side; the wire body carries only a
+      // fixed, non-leaking detail (no provider message on the client).
+      console.error('[jin/chat] provider error', error);
       const err = error as Error & { code?: string };
-      const detail = (err?.message || String(error)).slice(0, 500);
       if (err?.code === 'model_not_configured' || err?.code === 'gateway_key_missing') {
         return res.status(409).json({
           error: 'Model not configured',
           code: 'model_not_configured',
           provider: resolveCallerProvider(),
-          detail,
+          detail: 'Set a model in connection settings before sending this message.',
           action: 'open_ai_connection_settings'
         });
       }
       if (err?.code === 'cloud_cap_exceeded') {
-        return res.status(429).json({ error: 'Monthly cloud cap exceeded', code: 'cloud_cap_exceeded', detail });
+        return res.status(429).json({
+          error: 'Monthly cloud cap exceeded',
+          code: 'cloud_cap_exceeded',
+          detail: 'The monthly cloud allowance is exhausted. Check billing or raise the cap.'
+        });
       }
       return res.status(502).json({
         error: 'AI provider unavailable',
         code: 'model_unavailable',
         provider: resolveCallerProvider(),
-        detail
+        detail: 'The configured AI provider did not return a usable response. See the server log for details.'
       });
     }
   });
