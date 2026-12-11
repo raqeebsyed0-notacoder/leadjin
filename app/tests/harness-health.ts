@@ -27,7 +27,7 @@ export interface HealthWaitOptions {
 }
 
 /** Last `lines` lines of captured child output (chunks are joined first). */
-function lastLines(chunks: string[], lines = 30): string {
+function lastLines(chunks: string[], lines = 60): string {
   return chunks.join('').split('\n').slice(-lines).join('\n');
 }
 
@@ -68,14 +68,19 @@ export async function waitForHealth(
     await new Promise((r) => setTimeout(r, interval));
   }
 
-  const log = options.log ?? [];
+  // Prefer the buffer the caller handed us; fall back to the captured stream
+  // hung on the child itself (child.__log), so the helper still reports the
+  // child's own output when the caller did not pass one.
+  const log =
+    options.log ?? (child as unknown as { __log?: string[] }).__log ?? [];
   const fileLog = options.logFile ? readFileSync(options.logFile, 'utf8') : '';
   const tail = [lastLines(log), fileLog ? lastLines([fileLog]) : '']
     .filter(Boolean)
     .join('\n');
   throw new Error(
-    `${options.label} on ${port} did not become healthy (last: ${lastStatus}, ` +
-      `exitCode=${child.exitCode}, signal=${child.signalCode})\n` +
-      `--- server log (last 30 lines) ---\n${tail}`,
+    `${options.label} on ${port} did not become healthy (url: ${url}, ` +
+      `last: ${lastStatus}, exitCode=${child.exitCode}, ` +
+      `signal=${child.signalCode})\n` +
+      `--- server log (last 60 lines) ---\n${tail}`,
   );
 }
