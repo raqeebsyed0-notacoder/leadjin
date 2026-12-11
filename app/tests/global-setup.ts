@@ -14,44 +14,71 @@ export default async function setup() {
     const { setTimeout: sleep } = await import('timers/promises');
     const SERVER_PATH = resolve(__dirname, '../server.ts');
     const PORT = new URL(API_URL).port;
-    // Honor TEST_DB_PATH when set (tests read the same path), else the
-    // throwaway fixture database. The harness also declares 127.0.0.2 as a
-    // trusted proxy so the hardening lane can drive a test-only reverse proxy
-    // from that loopback alias; direct test clients use 127.0.0.1 and are not
-    // trusted, which is what the proxy-rating test asserts.
-    const dbPath = process.env.TEST_DB_PATH
-      ? resolve(process.env.TEST_DB_PATH)
-      : resolve(__dirname, '../data/test-gate1.db');
-    // The fixture directory may be absent on a fresh checkout; the server exits
-    // fatally when its DATABASE_PATH directory does not exist.
-    mkdirSync(dirname(dbPath), { recursive: true });
-    // `VITEST` is set by the runner and would be inherited by this child; it is
-    // stripped so no runner-scoped flag can suppress the throwaway service's own
-    // listen. `NODE_ENV=test` is the intended mode here and stays.
-    const childEnv: NodeJS.ProcessEnv = {
-      ...process.env,
-      DATABASE_PATH: dbPath,
-      PORT,
-      NODE_ENV: 'test',
-      LEADJIN_ADMIN_SECRET: ADMIN_SECRET,
-      // Test-only trusted proxy hop (see the header comment on this file).
-      LEADJIN_TRUSTED_PROXIES: process.env.LEADJIN_TRUSTED_PROXIES || '127.0.0.2',
-    };
-    delete childEnv.VITEST;
-    const proc = spawn('npx', ['tsx', SERVER_PATH], {
-      env: childEnv,
-      stdio: 'ignore',
-      detached: true,
-    });
-    // Wait for the throwaway service to accept connections.
-    for (let i = 0; i < 80; i += 1) {
+    const healthUrl = `http://localhost:${PORT}/api/health`;
+    const healthy = async (): Promise<boolean> => {
       try {
-        const res = await fetch(`http://localhost:${PORT}/api/health`);
-        if (res.ok) break;
+        const res = await fetch(healthUrl);
+        return res.ok;
       } catch {
-        /* not ready yet */
+        return false;
       }
-      await sleep(250);
+    };
+    // CI starts the service in its own step and exports API_URL at it, so this
+    // branch attaches to that service. A throwaway service is started only when
+    // nothing answers on the target port; starting one anyway would race the
+    // running service for the port and die with a swallowed EADDRINUSE.
+    if (!(await healthy())) {
+      // Honor TEST_DB_PATH when set (tests read the same path), else the
+      // throwaway fixture database. The harness also declares 127.0.0.2 as a
+      // trusted proxy so the hardening lane can drive a test-only reverse proxy
+      // from that loopback alias; direct test clients use 127.0.0.1 and are not
+      // trusted, which is what the proxy-rating test asserts.
+      const dbPath = process.env.TEST_DB_PATH
+        ? resolve(process.env.TEST_DB_PATH)
+        : resolve(__dirname, '../data/test-gate1.db');
+      // The fixture directory may be absent on a fresh checkout; the server exits
+      // fatally when its DATABASE_PATH directory does not exist.
+      mkdirSync(dirname(dbPath), { recursive: true });
+      // `VITEST` is set by the runner and would be inherited by this child; it is
+      // stripped so no runner-scoped flag can suppress the throwaway service's own
+      // listen. `NODE_ENV=test` is the intended mode here and stays.
+      const childEnv: NodeJS.ProcessEnv = {
+        ...process.env,
+        DATABASE_PATH: dbPath,
+        PORT,
+        NODE_ENV: 'test',
+        LEADJIN_ADMIN_SECRET: ADMIN_SECRET,
+        // Test-only trusted proxy hop (see the header comment on this file).
+        LEADJIN_TRUSTED_PROXIES: process.env.LEADJIN_TRUSTED_PROXIES || '127.0.0.2',
+      };
+      delete childEnv.VITEST;
+      const proc = spawn('npx', ['tsx', SERVER_PATH], {
+        env: childEnv,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        detached: true,
+      });
+      const log: string[] = [];
+      proc.stdout?.on('data', (chunk: Buffer) => log.push(chunk.toString()));
+      proc.stderr?.on('data', (chunk: Buffer) => log.push(chunk.toString()));
+      // Wait for the throwaway service to accept connections, and fail loudly with
+      // its own boot log if it never does: a silent proceed leaves the whole suite
+      // authing against whatever else happens to hold the port.
+      let up = false;
+      for (let i = 0; i < 60 && !up; i += 1) {
+        await sleep(500);
+        up = await healthy();
+      }
+      if (!up) {
+        try {
+          if (proc.pid) process.kill(-proc.pid, 'SIGKILL');
+        } catch {
+          /* already gone */
+        }
+        throw new Error(
+          `throwaway service on ${healthUrl} did not become healthy in 30s\n` +
+            `server log tail:\n${log.slice(-40).join('')}`,
+        );
+      }
     }
   }
   const email = `test_${Date.now()}_${Math.random().toString(36).slice(2)}@leadjin-test.com`;
