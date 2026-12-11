@@ -274,6 +274,8 @@ async function waitForSent(
   );
 }
 
+const sinks: Array<{ server: Server; port: number; messages: Captured[] }> = [];
+
 function markStopping(child: ChildProcess | null): void {
   if (child) (child as unknown as { __stopping?: boolean }).__stopping = true;
 }
