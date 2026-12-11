@@ -1,4 +1,4 @@
-import { runLeadDiscovery } from "/home/euphoria/euphoria-v2/work/leadjin/fix-phase2/app/src/services/leadDiscoveryPipeline.ts";
+import { runLeadDiscovery } from "../src/services/leadDiscoveryPipeline.ts";
 import Database from "better-sqlite3";
 
 async function main() {
