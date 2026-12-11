@@ -1,10 +1,19 @@
+import path from 'path';
+import { fileURLToPath } from 'url';
 import { defineConfig } from 'vitest/config';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 /**
  * Default config used by `npm test` — targets the live runtime (port 3001).
  * Unchanged by the DB-isolation work so other teams keep using it unchanged.
  */
 export default defineConfig({
+  resolve: {
+    alias: {
+      '@': path.resolve(__dirname),
+    },
+  },
   test: {
     globals: true,
     fileParallelism: false,
@@ -91,6 +100,11 @@ export default defineConfig({
  * touched by this run.
  */
 export const isolatedTestConfig = defineConfig({
+  resolve: {
+    alias: {
+      '@': path.resolve(__dirname),
+    },
+  },
   test: {
     globals: true,
     fileParallelism: false,
