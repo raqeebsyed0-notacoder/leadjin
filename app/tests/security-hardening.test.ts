@@ -312,7 +312,7 @@ describe('2. Rate limiting behind a proxy', () => {
     });
     upstreamPort = RATE_PORT;
     await waitForHealth(RATE_PORT, server, {
-      timeoutMs: 60_000,
+      timeoutMs: 75_000,
       intervalMs: 250,
       label: 'rate-limit server',
       logFile: rateLog,

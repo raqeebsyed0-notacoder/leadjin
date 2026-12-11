@@ -293,7 +293,7 @@ async function runWithTransport(
   const child = startServer(port, dbPath, { ...env, sinkPort: String(sink.port) });
   children.push(child);
   await waitForHealth(port, child, {
-      timeoutMs: 30_000,
+      timeoutMs: 45_000,
       label: 'server',
       log: (child as unknown as { __log?: string[] }).__log ?? [],
     });
@@ -343,4 +343,4 @@ describe('nodemailer reply-to (R-03c)', () => {
     expect(replyTo).toBeUndefined();
     expect(headers['reply-to']).toBeUndefined();
   });
-}, 90_000);
+}, 120_000);

@@ -143,7 +143,7 @@ async function saveKey(token: string, provider: string, apiKey?: string): Promis
 beforeAll(async () => {
   process.env.PORT = String(PORT);
   process.env.DATABASE_PATH = DB_PATH;
-  process.env.NODE_ENV = 'test';
+  process.env.NODE_ENV = 'production'; // no Vite dev server before the HTTP listen
   process.env.LEADJIN_ADMIN_SECRET = ADMIN_SECRET;
   process.env.LEADJIN_PROVIDER = 'ollama'; // process default; the caller's provider must win in BYOK
   // This file starts the real server in-process, so there is no child process
