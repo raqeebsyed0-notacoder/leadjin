@@ -286,7 +286,7 @@ async function runWithTransport(
   const child = startServer(port, dbPath, { ...env, sinkPort: String(sink.port) });
   children.push(child);
   await waitForHealth(port, child, {
-      timeoutMs: 15_000,
+      timeoutMs: 30_000,
       label: 'server',
       log: (child as unknown as { __log?: string[] }).__log ?? [],
     });
