@@ -4779,6 +4779,7 @@ try {
   console.log('[InboxPoller] reply poller scheduled every 5 minutes');
 } catch (error: any) {
   console.error('[InboxPoller] not started:', error?.message);
+console.log('MARK after-workers');
 }
 
 // --- API Routes ---
@@ -8594,6 +8595,7 @@ async function startServer() {
   }, 10 * 60 * 1000);
   harvestReaper.unref();
 
+console.log('MARK before-listen');
   const server = app.listen(PORT, "0.0.0.0", () => {
     console.log(`LEADJIN Engine running at http://localhost:${PORT}`);
 
