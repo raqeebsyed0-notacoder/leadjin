@@ -72,6 +72,7 @@ export async function apiRequest<T = any>(
   const url = isAbsolute ? input : `${API_BASE}${input}`;
 
   const headers: Record<string, string> = {
+    ...authHeaders(),
     ...(Object.prototype.hasOwnProperty.call(init, 'headers')
       ? (init.headers as Record<string, string>)
       : {}),
