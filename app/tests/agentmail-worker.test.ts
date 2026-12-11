@@ -88,7 +88,11 @@ function killServer(child: ChildProcess | null): void {
 
 function startServer(port: number, dbPath: string, extra: Record<string, string>): ChildProcess {
   const env: Record<string, string | undefined> = { ...process.env };
+  // `VITEST` is set by the runner and would be inherited by the child. It is
+  // stripped so no runner-scoped flag can suppress the throwaway server's own
+  // listen; `NODE_ENV` stays as the tested mode.
   for (const key of [
+    'VITEST',
     'AGENTMAIL_API_KEY',
     'AGENTMAIL_INBOX_ID',
     'AGENTMAIL_BASE_URL',

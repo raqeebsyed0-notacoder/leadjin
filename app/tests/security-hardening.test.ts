@@ -298,19 +298,25 @@ describe('2. Rate limiting behind a proxy', () => {
     console.error(`DATABASE_PATH=${rateDb}`);
     console.error(`PORT=${RATE_PORT}`);
     console.error(`PRE-LISTEN ${RATE_PORT}`);
+    // The throwaway server must boot for real. `VITEST` is set by the runner and
+    // inherited by every child it spawns, so it is stripped here: a guard keyed
+    // on the runner's own env would otherwise suppress the child's listen and
+    // the health wait would expire with a live-but-not-listening process.
+    const serverEnv: NodeJS.ProcessEnv = { ...process.env };
+    delete serverEnv.VITEST;
+    Object.assign(serverEnv, {
+      NODE_ENV: 'production',
+      PORT: String(RATE_PORT),
+      DATABASE_PATH: rateDb,
+      LEADJIN_TRUSTED_PROXIES: '127.0.0.2',
+      // Production mode refuses to boot without this; the throwaway server
+      // gets a test-only value so the real rate-limit ceiling can run.
+      LEADJIN_ADMIN_SECRET:
+        process.env.LEADJIN_ADMIN_SECRET || 'test-only-rate-limit-secret',
+    });
     const server = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
       cwd: resolve(__dirname, '..'),
-      env: {
-        ...process.env,
-        NODE_ENV: 'production',
-        PORT: String(RATE_PORT),
-        DATABASE_PATH: rateDb,
-        LEADJIN_TRUSTED_PROXIES: '127.0.0.2',
-        // Production mode refuses to boot without this; the throwaway server
-        // gets a test-only value so the real rate-limit ceiling can run.
-        LEADJIN_ADMIN_SECRET:
-          process.env.LEADJIN_ADMIN_SECRET || 'test-only-rate-limit-secret',
-      },
+      env: serverEnv,
       stdio: ['ignore', logFd, logFd],
     });
     rateServer = server;

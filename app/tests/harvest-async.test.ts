@@ -133,7 +133,14 @@ beforeAll(async () => {
   process.env.GOOGLE_CLIENT_ID = 'test-client-id';
   process.env.GOOGLE_CLIENT_SECRET = 'test-client-secret';
 
+  // This file imports `app` and opens the listener itself, so the module-level
+  // boot must not also bind PORT (that would be EADDRINUSE on import).
+  process.env.LEADJIN_NO_LISTEN = '1';
+
   const mod = await import('../server.js');
+  // The flag is read once, at module evaluation. Clearing it afterwards keeps a
+  // shared worker environment from inheriting the opt-out.
+  delete process.env.LEADJIN_NO_LISTEN;
   server = mod.app.listen(PORT, '127.0.0.1');
   await new Promise<void>((resolve, reject) => {
     server.once('listening', () => resolve());

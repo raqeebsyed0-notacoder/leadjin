@@ -25,16 +25,21 @@ export default async function setup() {
     // The fixture directory may be absent on a fresh checkout; the server exits
     // fatally when its DATABASE_PATH directory does not exist.
     mkdirSync(dirname(dbPath), { recursive: true });
+    // `VITEST` is set by the runner and would be inherited by this child; it is
+    // stripped so no runner-scoped flag can suppress the throwaway service's own
+    // listen. `NODE_ENV=test` is the intended mode here and stays.
+    const childEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      DATABASE_PATH: dbPath,
+      PORT,
+      NODE_ENV: 'test',
+      LEADJIN_ADMIN_SECRET: ADMIN_SECRET,
+      // Test-only trusted proxy hop (see the header comment on this file).
+      LEADJIN_TRUSTED_PROXIES: process.env.LEADJIN_TRUSTED_PROXIES || '127.0.0.2',
+    };
+    delete childEnv.VITEST;
     const proc = spawn('npx', ['tsx', SERVER_PATH], {
-      env: {
-        ...process.env,
-        DATABASE_PATH: dbPath,
-        PORT,
-        NODE_ENV: 'test',
-        LEADJIN_ADMIN_SECRET: ADMIN_SECRET,
-        // Test-only trusted proxy hop (see the header comment on this file).
-        LEADJIN_TRUSTED_PROXIES: process.env.LEADJIN_TRUSTED_PROXIES || '127.0.0.2',
-      },
+      env: childEnv,
       stdio: 'ignore',
       detached: true,
     });

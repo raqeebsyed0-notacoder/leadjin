@@ -9055,6 +9055,6 @@ app.post('/api/jin/telegram/send', async (req, res) => {
 // port). Production is started as `tsx server.ts`, so it always boots.
 export { app };
 
-if (process.env.VITEST !== 'true') {
+if (process.env.LEADJIN_NO_LISTEN !== '1') {
   startServer();
 }

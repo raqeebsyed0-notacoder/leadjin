@@ -184,22 +184,27 @@ function startServer(
   console.error(`DATABASE_PATH=${dbPath}`);
   console.error(`PORT=${port}`);
   console.error(`PRE-LISTEN ${port}`);
+  // The throwaway server must boot for real. `VITEST` is set by the runner and
+  // inherited by every child it spawns, so it is stripped here: a guard keyed on
+  // the runner's own env would otherwise suppress the child's listen.
+  const childEnv: Record<string, string | undefined> = {
+    ...process.env,
+    PORT: String(port),
+    DATABASE_PATH: dbPath,
+    NODE_ENV: 'production',
+    DOTENV_CONFIG_PATH: '/nonexistent/leadjin-replyto-test-no-dotenv.env',
+    LEADJIN_ADMIN_SECRET: 'leadjin-replyto-test-admin-secret',
+    SMTP_HOST: '127.0.0.1',
+    SMTP_PORT: String(env.sinkPort),
+    SMTP_USER: 'leadjin-sink-user',
+    SMTP_PASS: 'leadjin-sink-pass',
+    EMAIL_WORKER_INTERVAL_MS: '200',
+    ...env,
+  };
+  delete childEnv.VITEST;
   const child = spawn('npx', ['tsx', join(APP, 'server.ts')], {
     cwd: APP,
-    env: {
-      ...process.env,
-      PORT: String(port),
-      DATABASE_PATH: dbPath,
-      NODE_ENV: 'production',
-      DOTENV_CONFIG_PATH: '/nonexistent/leadjin-replyto-test-no-dotenv.env',
-      LEADJIN_ADMIN_SECRET: 'leadjin-replyto-test-admin-secret',
-      SMTP_HOST: '127.0.0.1',
-      SMTP_PORT: String(env.sinkPort),
-      SMTP_USER: 'leadjin-sink-user',
-      SMTP_PASS: 'leadjin-sink-pass',
-      EMAIL_WORKER_INTERVAL_MS: '200',
-      ...env,
-    },
+    env: childEnv,
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,
   });
