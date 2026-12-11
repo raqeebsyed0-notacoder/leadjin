@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 import Database from 'better-sqlite3';
+import { waitForHealth } from './harness-health';
 
 /**
  * R-03b — the mail worker's transport wiring, offline.
@@ -127,27 +128,7 @@ function startServer(port: number, dbPath: string, extra: Record<string, string>
   return child;
 }
 
-async function waitForHealth(port: number, child: ChildProcess): Promise<void> {
-  const url = `http://127.0.0.1:${port}/api/health`;
-  let lastStatus = 'no response';
-  for (let i = 0; i < 120; i += 1) {
-    if (child.exitCode !== null || child.killed) break;
-    try {
-      const res = await fetch(url);
-      if (res.ok) return;
-      lastStatus = `HTTP ${res.status}`;
-    } catch (e) {
-      lastStatus = `fetch failed: ${(e as Error).message}`;
-    }
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  const log = (child as unknown as { __log?: string[] }).__log ?? [];
-  throw new Error(
-    `server on ${port} did not become healthy (last: ${lastStatus}, ` +
-      `exitCode=${child.exitCode}, signal=${child.signalCode})\n` +
-      `--- server log (tail) ---\n${log.slice(-60).join('')}`,
-  );
-}
+
 
 async function register(port: number): Promise<string> {
   const email = `am_${Date.now()}_${Math.random().toString(36).slice(2, 8)}@example.test`;
@@ -233,8 +214,16 @@ beforeAll(
         EMAIL_WORKER_INTERVAL_MS: '200',
       });
 
-      await waitForHealth(NO_TRANSPORT_PORT, noTransport);
-      await waitForHealth(AGENTMAIL_PORT, agentmail);
+      await waitForHealth(NO_TRANSPORT_PORT, noTransport, {
+        timeoutMs: 12_000,
+        label: 'server',
+        log: (noTransport as unknown as { __log?: string[] }).__log ?? [],
+      });
+      await waitForHealth(AGENTMAIL_PORT, agentmail, {
+        timeoutMs: 12_000,
+        label: 'server',
+        log: (agentmail as unknown as { __log?: string[] }).__log ?? [],
+      });
     } catch (error) {
       killServer(noTransport);
         killServer(agentmail);

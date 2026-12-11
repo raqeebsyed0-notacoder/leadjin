@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as http from 'http';
 import { createHash } from 'crypto';
 import Database from 'better-sqlite3';
+import { waitForHealth } from './harness-health';
 import { resolve } from 'path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { copyFileSync, openSync, readFileSync } from 'node:fs';
@@ -312,23 +313,12 @@ describe('2. Rate limiting behind a proxy', () => {
       console.error(`[rate-server:${RATE_PORT}] exited early code=${code} signal=${signal}`);
     });
     upstreamPort = RATE_PORT;
-    let lastStatus = 'no response';
-    for (let i = 0; i < 80; i += 1) {
-      if (server.exitCode !== null || server.killed) break;
-      try {
-        const r = await fetch(`http://127.0.0.1:${RATE_PORT}/api/health`);
-        if (r.status === 200) return;
-        lastStatus = `HTTP ${r.status}`;
-      } catch (e) {
-        lastStatus = `fetch failed: ${(e as Error).message}`;
-      }
-      await new Promise((r) => setTimeout(r, 250));
-    }
-    throw new Error(
-      `rate-limit server never became healthy on ${RATE_PORT} ` +
-        `(last: ${lastStatus}, exitCode=${server.exitCode}, signal=${server.signalCode})\n` +
-        `--- boot log (tail) ---\n${readFileSync(rateLog, 'utf8').slice(-2000)}`,
-    );
+    await waitForHealth(RATE_PORT, server, {
+      timeoutMs: 20_000,
+      intervalMs: 250,
+      label: 'rate-limit server',
+      logFile: rateLog,
+    });
   }, 60000);
 
   afterAll(() => {
