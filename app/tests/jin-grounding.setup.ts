@@ -24,16 +24,25 @@ const STUB = resolve(HERE, 'jin-grounding.stub.cjs');
 const CACHE = resolve(HERE, '.auth-cache-jin.json');
 
 let server: ChildProcess | null = null;
+const serverLog: string[] = [];
 
 async function waitUntilReady(): Promise<void> {
   for (let i = 0; i < 80; i += 1) {
+    // A child that died must not be polled for the rest of the budget: report
+    // its exit status and its own output instead of a bare timeout.
+    if (server && (server.exitCode !== null || server.signalCode !== null)) break;
     try {
       const res = await fetch(`${BASE}/api/health`);
       if (res.ok) return;
     } catch { /* not up yet */ }
     await sleep(250);
   }
-  throw new Error('throwaway Jin service did not become ready on port 3722');
+  const tail = serverLog.join('').split('\n').slice(-40).join('\n');
+  throw new Error(
+    `throwaway Jin service did not become ready on port 3722 ` +
+      `(exitCode=${server?.exitCode}, signal=${server?.signalCode})\n` +
+      `--- server log (last 40 lines) ---\n${tail}`,
+  );
 }
 
 export default async function setup() {
@@ -49,18 +58,26 @@ export default async function setup() {
   rmSync(`${DB_PATH}-shm`, { force: true });
   copyFileSync(FIXTURE, DB_PATH);
 
+  // `VITEST` is set by the runner and inherited by every child it spawns; a
+  // server booted with it set would skip its own listen and leave this wait
+  // polling a port nobody binds. It is stripped here, and the child's output is
+  // kept so a boot failure names itself instead of reporting a bare timeout.
+  const childEnv: NodeJS.ProcessEnv = {
+    ...process.env,
+    DATABASE_PATH: DB_PATH,
+    PORT,
+    NODE_ENV: 'test',
+    LEADJIN_ADMIN_SECRET: ADMIN_SECRET,
+    NODE_OPTIONS: `--require ${STUB}`,
+  };
+  delete childEnv.VITEST;
   server = spawn('npx', ['tsx', 'server.ts'], {
     cwd: APP,
-    env: {
-      ...process.env,
-      DATABASE_PATH: DB_PATH,
-      PORT,
-      NODE_ENV: 'test',
-      LEADJIN_ADMIN_SECRET: ADMIN_SECRET,
-      NODE_OPTIONS: `--require ${STUB}`,
-    },
-    stdio: 'ignore',
+    env: childEnv,
+    stdio: ['ignore', 'pipe', 'pipe'],
   });
+  server.stdout?.on('data', (chunk: Buffer) => serverLog.push(chunk.toString()));
+  server.stderr?.on('data', (chunk: Buffer) => serverLog.push(chunk.toString()));
 
   await waitUntilReady();
 
