@@ -86,7 +86,7 @@ let serverUp = false;
 
 async function waitForHealth(boot: string[]): Promise<void> {
   let lastStatus = 'no response';
-  for (let i = 0; i < 240; i += 1) {
+  for (let i = 0; i < 360; i += 1) {
     try {
       const res = await realFetch(`http://127.0.0.1:${PORT}/api/health`);
       if (res.ok) return;

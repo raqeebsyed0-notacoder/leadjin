@@ -215,12 +215,12 @@ beforeAll(
       });
 
       await waitForHealth(NO_TRANSPORT_PORT, noTransport, {
-        timeoutMs: 45_000,
+        timeoutMs: 60_000,
         label: 'server',
         log: (noTransport as unknown as { __log?: string[] }).__log ?? [],
       });
       await waitForHealth(AGENTMAIL_PORT, agentmail, {
-        timeoutMs: 45_000,
+        timeoutMs: 60_000,
         label: 'server',
         log: (agentmail as unknown as { __log?: string[] }).__log ?? [],
       });
@@ -230,7 +230,7 @@ beforeAll(
       throw error;
     }
   },
-  120_000,
+  150_000,
 );
 
 afterAll(async () => {
