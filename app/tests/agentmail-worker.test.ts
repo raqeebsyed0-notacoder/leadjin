@@ -109,6 +109,13 @@ function startServer(port: number, dbPath: string, extra: Record<string, string>
     LEADJIN_ADMIN_SECRET: 'leadjin-test-admin-secret',
     ...extra,
   });
+  // Pre-listen instrumentation: print the resolved boot environment before the
+  // throwaway server is started, so a child that never listens is blamed with
+  // its resolved NODE_ENV, DB path and port visible in the CI log.
+  console.error(`NODE_ENV=${env.NODE_ENV ?? 'development'}`);
+  console.error(`DATABASE_PATH=${dbPath}`);
+  console.error(`PORT=${port}`);
+  console.error(`PRE-LISTEN ${port}`);
   const child = spawn('npx', ['tsx', join(APP, 'server.ts')], {
     cwd: APP,
     env,

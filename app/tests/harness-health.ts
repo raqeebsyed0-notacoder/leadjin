@@ -2,9 +2,20 @@
 import { readFileSync } from 'fs';
 import type { ChildProcess } from 'child_process';
 
+/**
+ * Per-server health-wait bound. A throwaway server that has not listened
+ * within this budget is blamed by name (port, exit code/signal, captured
+ * output tail) instead of consuming the workflow's suite-level guard.
+ */
+const HEALTH_WAIT_TIMEOUT_MS = 60_000;
+
 export interface HealthWaitOptions {
-  /** Total budget in milliseconds. */
-  timeoutMs: number;
+  /**
+   * Total budget in milliseconds. Optional: defaults to (and is capped at)
+   * the shared per-server bound, so no single server can consume the
+   * workflow's suite-level timeout.
+   */
+  timeoutMs?: number;
   /** Label used in the error message, e.g. 'server' or 'rate-limit server'. */
   label: string;
   /** Poll interval in milliseconds; default 100. */
@@ -13,6 +24,11 @@ export interface HealthWaitOptions {
   log?: string[];
   /** Path to a child log file, when stdout/stderr were redirected to one. */
   logFile?: string;
+}
+
+/** Last `lines` lines of captured child output (chunks are joined first). */
+function lastLines(chunks: string[], lines = 30): string {
+  return chunks.join('').split('\n').slice(-lines).join('\n');
 }
 
 /**
@@ -29,7 +45,11 @@ export async function waitForHealth(
 ): Promise<void> {
   const url = `http://127.0.0.1:${port}/api/health`;
   const interval = options.intervalMs ?? 100;
-  const deadline = Date.now() + options.timeoutMs;
+  const budgetMs = Math.min(
+    options.timeoutMs ?? HEALTH_WAIT_TIMEOUT_MS,
+    HEALTH_WAIT_TIMEOUT_MS,
+  );
+  const deadline = Date.now() + budgetMs;
   let lastStatus = 'no response';
 
   while (Date.now() < deadline) {
@@ -50,9 +70,12 @@ export async function waitForHealth(
 
   const log = options.log ?? [];
   const fileLog = options.logFile ? readFileSync(options.logFile, 'utf8') : '';
+  const tail = [lastLines(log), fileLog ? lastLines([fileLog]) : '']
+    .filter(Boolean)
+    .join('\n');
   throw new Error(
     `${options.label} on ${port} did not become healthy (last: ${lastStatus}, ` +
       `exitCode=${child.exitCode}, signal=${child.signalCode})\n` +
-      `--- server log (tail) ---\n${log.slice(-60).join('')}${fileLog.slice(-2000)}`,
+      `--- server log (last 30 lines) ---\n${tail}`,
   );
 }

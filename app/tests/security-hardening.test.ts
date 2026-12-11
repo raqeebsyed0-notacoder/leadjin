@@ -290,6 +290,14 @@ describe('2. Rate limiting behind a proxy', () => {
     copyFileSync(DB_PATH, rateDb);
     rateLog = join(tmpdir(), `lj-rate-boot-${process.pid}.log`);
     const logFd = openSync(rateLog, 'w');
+    // Pre-listen instrumentation: print the resolved boot environment before
+    // the throwaway rate-limit server is started, so a child that never
+    // listens is blamed with its resolved NODE_ENV, DB path and port visible
+    // in the CI log.
+    console.error(`NODE_ENV=production`);
+    console.error(`DATABASE_PATH=${rateDb}`);
+    console.error(`PORT=${RATE_PORT}`);
+    console.error(`PRE-LISTEN ${RATE_PORT}`);
     const server = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
       cwd: resolve(__dirname, '..'),
       env: {

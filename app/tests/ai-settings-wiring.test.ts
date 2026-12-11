@@ -86,7 +86,11 @@ let serverUp = false;
 
 async function waitForHealth(boot: string[]): Promise<void> {
   let lastStatus = 'no response';
-  for (let i = 0; i < 360; i += 1) {
+  // Bounded per-server budget: a server that has not listened within 60 s is
+  // blamed by port with its captured boot tail, instead of consuming the
+  // workflow's suite-level guard.
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
     try {
       const res = await realFetch(`http://127.0.0.1:${PORT}/api/health`);
       if (res.ok) return;
@@ -98,7 +102,7 @@ async function waitForHealth(boot: string[]): Promise<void> {
   }
   throw new Error(
     `throwaway server on :${PORT} did not become healthy (last: ${lastStatus})\n` +
-      `--- server log (tail) ---\n${boot.slice(-60).join('')}`,
+      `--- server log (last 30 lines) ---\n${boot.join('').split('\n').slice(-30).join('\n')}`,
   );
 }
 
@@ -169,11 +173,24 @@ beforeAll(async () => {
   }) as typeof process.stderr.write;
   let healthy = false;
   try {
+    // Pre-listen instrumentation: print the resolved boot environment before
+    // the in-process throwaway server is started (its import opens the DB and
+    // runs migrate/seed before listen), so a server that never listens is
+    // blamed with its resolved NODE_ENV, DB path and port in the CI log.
+    console.error(`NODE_ENV=${process.env.NODE_ENV ?? 'development'}`);
+    console.error(`DATABASE_PATH=${DB_PATH}`);
+    console.error(`PORT=${PORT}`);
+    console.error(`PRE-LISTEN ${PORT}`);
     // The real server.ts starts listening on import (startServer() is module-level).
     await import('../server.js');
     await waitForHealth(boot);
     healthy = true;
   } catch (error) {
+    // Migrate/seed (and any other pre-listen boot) errors surface here, at
+    // import time; print them to stderr so they are blamed by name in CI.
+    console.error(
+      `[pre-listen] throwaway server boot failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
     if (String((error as Error)?.message).includes('did not become healthy')) throw error;
     throw new Error(
       `throwaway server on :${PORT} failed to start: ${error instanceof Error ? error.message : String(error)}\n` +
