@@ -67,7 +67,12 @@ async function copyFixtureDb(dest: string): Promise<void> {
   }
 }
 
+function markStopping(child: ChildProcess | null): void {
+  if (child) (child as unknown as { __stopping?: boolean }).__stopping = true;
+}
+
 function killServer(child: ChildProcess | null): void {
+  markStopping(child);
   if (!child || child.exitCode !== null) return;
   try {
     process.kill(-child.pid!, 'SIGKILL');
@@ -106,27 +111,42 @@ function startServer(port: number, dbPath: string, extra: Record<string, string>
   const child = spawn('npx', ['tsx', join(APP, 'server.ts')], {
     cwd: APP,
     env,
-    stdio: 'ignore',
+    stdio: ['ignore', 'pipe', 'pipe'],
     // Detached so the process group can be killed as a unit: npx is a shim and
     // killing it alone would orphan the node server holding the test port.
     detached: true,
   });
-  child.on('exit', (code) => console.error(`[test-server:${port}] exited early code=${code}`));
+  const log: string[] = [];
+  child.stdout?.on('data', (chunk: Buffer) => log.push(chunk.toString()));
+  child.stderr?.on('data', (chunk: Buffer) => log.push(chunk.toString()));
+  (child as unknown as { __log?: string[] }).__log = log;
+  child.on('exit', (code, signal) => {
+    if ((child as unknown as { __stopping?: boolean }).__stopping) return;
+    console.error(`[test-server:${port}] exited early code=${code} signal=${signal}`);
+  });
   return child;
 }
 
-async function waitForHealth(port: number): Promise<void> {
+async function waitForHealth(port: number, child: ChildProcess): Promise<void> {
   const url = `http://127.0.0.1:${port}/api/health`;
+  let lastStatus = 'no response';
   for (let i = 0; i < 120; i += 1) {
+    if (child.exitCode !== null || child.killed) break;
     try {
       const res = await fetch(url);
       if (res.ok) return;
-    } catch {
-      /* not up yet */
+      lastStatus = `HTTP ${res.status}`;
+    } catch (e) {
+      lastStatus = `fetch failed: ${(e as Error).message}`;
     }
     await new Promise((r) => setTimeout(r, 100));
   }
-  throw new Error(`server on ${port} did not become healthy`);
+  const log = (child as unknown as { __log?: string[] }).__log ?? [];
+  throw new Error(
+    `server on ${port} did not become healthy (last: ${lastStatus}, ` +
+      `exitCode=${child.exitCode}, signal=${child.signalCode})\n` +
+      `--- server log (tail) ---\n${log.slice(-60).join('')}`,
+  );
 }
 
 async function register(port: number): Promise<string> {
@@ -213,8 +233,8 @@ beforeAll(
         EMAIL_WORKER_INTERVAL_MS: '200',
       });
 
-      await waitForHealth(NO_TRANSPORT_PORT);
-      await waitForHealth(AGENTMAIL_PORT);
+      await waitForHealth(NO_TRANSPORT_PORT, noTransport);
+      await waitForHealth(AGENTMAIL_PORT, agentmail);
     } catch (error) {
       killServer(noTransport);
         killServer(agentmail);

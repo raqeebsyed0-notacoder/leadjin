@@ -199,21 +199,35 @@ function startServer(
   child.stdout?.on('data', (chunk: Buffer) => log.push(chunk.toString()));
   child.stderr?.on('data', (chunk: Buffer) => log.push(chunk.toString()));
   (child as unknown as { __log?: string[] }).__log = log;
-  child.on('exit', (code) => console.error(`[replyto-server:${port}] exited early code=${code}`));
+  child.on('exit', (code, signal) => {
+    if ((child as unknown as { __stopping?: boolean }).__stopping) return;
+    console.error(`[replyto-server:${port}] exited early code=${code} signal=${signal}`);
+  });
   return child;
 }
 
-async function waitForHealth(port: number): Promise<void> {
+async function waitForHealth(port: number, child: ChildProcess): Promise<void> {
+  const url = `http://127.0.0.1:${port}/api/health`;
+  let lastStatus = 'no response';
   for (let i = 0; i < 150; i += 1) {
+    // A child that died must not be polled for the full timeout: report the
+    // signal now, with the output that says why it died.
+    if (child.exitCode !== null || child.killed) break;
     try {
-      const res = await fetch(`http://127.0.0.1:${port}/api/health`);
+      const res = await fetch(url);
       if (res.ok) return;
-    } catch {
-      /* not up yet */
+      lastStatus = `HTTP ${res.status}`;
+    } catch (e) {
+      lastStatus = `fetch failed: ${(e as Error).message}`;
     }
     await new Promise((r) => setTimeout(r, 100));
   }
-  throw new Error(`server on ${port} did not become healthy`);
+  const log = (child as unknown as { __log?: string[] }).__log ?? [];
+  throw new Error(
+    `server on ${port} did not become healthy (last: ${lastStatus}, ` +
+      `exitCode=${child.exitCode}, signal=${child.signalCode})\n` +
+      `--- server log (tail) ---\n${log.slice(-60).join('')}`,
+  );
 }
 
 async function register(port: number): Promise<string> {
@@ -260,13 +274,18 @@ async function waitForSent(
   );
 }
 
-const sinks: Array<{ server: Server; port: number; messages: Captured[] }> = [];
+function markStopping(child: ChildProcess | null): void {
+  if (child) (child as unknown as { __stopping?: boolean }).__stopping = true;
+}
+
+
 const children: ChildProcess[] = [];
 const dirs: string[] = [];
 
 afterAll(async () => {
   for (const child of children) {
     if (child.exitCode === null) {
+      markStopping(child);
       try {
         process.kill(-child.pid!, 'SIGKILL');
       } catch {
@@ -294,7 +313,7 @@ async function runWithTransport(
   const port = await freePort();
   const child = startServer(port, dbPath, { ...env, sinkPort: String(sink.port) });
   children.push(child);
-  await waitForHealth(port);
+  await waitForHealth(port, child);
 
   const email = await register(port);
   const res = await fetch(`http://127.0.0.1:${port}/api/auth/forgot`, {

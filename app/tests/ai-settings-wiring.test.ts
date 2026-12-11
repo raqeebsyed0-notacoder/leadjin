@@ -85,17 +85,22 @@ vi.stubGlobal('fetch', async (input: any, init?: any) => {
 let serverUp = false;
 let serverModule: typeof import('../server.js') | null = null;
 
-async function waitForHealth(): Promise<void> {
+async function waitForHealth(boot: string[]): Promise<void> {
+  let lastStatus = 'no response';
   for (let i = 0; i < 240; i += 1) {
     try {
       const res = await realFetch(`http://127.0.0.1:${PORT}/api/health`);
       if (res.ok) return;
-    } catch {
-      /* not listening yet */
+      lastStatus = `HTTP ${res.status}`;
+    } catch (e) {
+      lastStatus = `fetch failed: ${(e as Error).message}`;
     }
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
-  throw new Error(`throwaway server on :${PORT} did not become healthy`);
+  throw new Error(
+    `throwaway server on :${PORT} did not become healthy (last: ${lastStatus})\n` +
+      `--- server log (tail) ---\n${boot.slice(-60).join('')}`,
+  );
 }
 
 async function register(label: string): Promise<{ token: string; id: number }> {
@@ -144,10 +149,57 @@ beforeAll(async () => {
   process.env.LEADJIN_PROVIDER = 'ollama'; // process default; the caller's provider must win in BYOK
   // LJ-010/LJ-011: server.ts no longer starts on import (entry-module guard, and
   // no module-import timers). An in-process import starts the server explicitly.
-  serverModule = await import('../server.js');
-  await serverModule.startServer();
-  await waitForHealth();
-  serverUp = true;
+  // This file starts the real server in-process, so there is no child process
+  // to read: the server's own boot output is the only evidence of why it did
+  // not come up. Capture it for the health timeout.
+  const boot: string[] = [];
+  const nativeLog = console.log;
+  const nativeError = console.error;
+  console.log = (...args: unknown[]) => {
+    boot.push(args.map((a) => String(a)).join(' '));
+    nativeLog(...args);
+  };
+  console.error = (...args: unknown[]) => {
+    boot.push(args.map((a) => String(a)).join(' '));
+    nativeError(...args);
+  };
+  let healthy = false;
+  let captured = false;
+  try {
+    serverModule = await import('../server.js');
+    // server.ts replaces console.log/error with its structured logger at module
+    // load, so wrap the live logger: every boot line after this point is captured.
+    const nativeLog = console.log;
+    const nativeError = console.error;
+    console.log = (...args: unknown[]) => {
+      boot.push(args.map((a) => String(a)).join(' '));
+      nativeLog(...args);
+    };
+    console.error = (...args: unknown[]) => {
+      boot.push(args.map((a) => String(a)).join(' '));
+      nativeError(...args);
+    };
+    captured = true;
+    try {
+      await serverModule.startServer();
+      await waitForHealth(boot);
+      healthy = true;
+    } finally {
+      if (captured) {
+        console.log = nativeLog;
+        console.error = nativeError;
+      }
+    }
+  } catch (error) {
+    if (String((error as Error)?.message).includes('did not become healthy')) throw error;
+    throw new Error(
+      `throwaway server on :${PORT} failed to start: ${error instanceof Error ? error.message : String(error)}
+` +
+        `--- server log (tail) ---
+${boot.slice(-60).join('')}`,
+    );
+  }
+  serverUp = healthy;
 }, 120_000);
 
 afterAll(() => {
