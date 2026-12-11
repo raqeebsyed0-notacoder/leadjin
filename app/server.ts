@@ -4779,7 +4779,6 @@ try {
   console.log('[InboxPoller] reply poller scheduled every 5 minutes');
 } catch (error: any) {
   console.error('[InboxPoller] not started:', error?.message);
-console.log('MARK workers-started');
 }
 
 // --- API Routes ---
@@ -7598,7 +7597,6 @@ async function processWaSequences() {
       let messageType = '';
 
       if (step.type === 'template') {
-console.log('MARK 7600');
         // The QR bridge sends plain text only, so a legacy template step is
         // rendered from its params (each may contain {{name}} etc.).
         const params: string[] = (step.params || []).map((p: string) => interpolateWaTemplate(p, lead));
@@ -7799,7 +7797,6 @@ app.put("/api/sequences/:id", (req, res) => {
   }
 
   if (updates.length === 1) return res.status(400).json({ error: "Nothing to update" });
-console.log('MARK 7800');
 
   params.push(req.params.id, user.id);
   db.prepare(`UPDATE email_sequences SET ${updates.join(", ")} WHERE id = ? AND user_id = ?`).run(...params);
@@ -8000,7 +7997,6 @@ async function processEmailSequences() {
             "SELECT ramadan_override FROM users WHERE id = ?"
           ).get(enrollment.user_id) as any;
           if (!enrollUser?.ramadan_override) {
-console.log('MARK 8000');
             console.log(`[SequenceWorker] Skipping enrollment ${enrollment.id} — Ramadan/Eid pause`);
             continue;
           }
@@ -8201,7 +8197,6 @@ app.post('/api/autopilot/tick', (req, res) => {
 app.get('/api/autopilot/decisions', (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
-console.log('MARK 8200');
   const goalId = String(req.query.goal_id ?? '');
   res.json(pendingDecisions(db, goalId || undefined, String(user.id)));
 });
@@ -8402,7 +8397,6 @@ app.post('/api/privacy/requests/:id/correct', (req, res) => {
     return res.status(404).json({ error: 'request_not_found' });
   }
   const body = (req.body ?? {}) as { updates?: Record<string, unknown> };
-console.log('MARK 8400');
   const updates =
     body.updates !== null && typeof body.updates === 'object'
       ? body.updates
@@ -8503,7 +8497,6 @@ app.post('/api/company/interview/answer', (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
   const state = interviewStates.get(String(user.id));
-console.log('MARK 8500');
   if (!state) return res.status(404).json({ error: 'interview_not_started' });
   const { field, value, source } = req.body ?? {};
   answer(state, field, String(value ?? ''), source ?? 'stated');
@@ -8600,7 +8593,6 @@ async function startServer() {
     try { reapStaleHarvestJobs(db); } catch (err: any) { console.error('[Harvest] Reaper failed:', err?.message); }
   }, 10 * 60 * 1000);
   harvestReaper.unref();
-console.log('MARK before-listen');
 
   const server = app.listen(PORT, "0.0.0.0", () => {
     console.log(`LEADJIN Engine running at http://localhost:${PORT}`);
