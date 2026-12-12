@@ -13,6 +13,14 @@
     "clean": "rm -rf dist",
     "test": "vitest run",
     "test:isolated": "API_URL=http://localhost:3456 vitest run",
+    "test:l1-10": "vitest run --config vitest.config.l1-10.json",
+    "test:l1-11": "vitest run --config vitest.config.l1-11.json",
+    "db:migrate": "tsx scripts/migrate-cli.ts up",
+    "db:rollback": "tsx scripts/migrate-cli.ts down",
+    "db:migrate:status": "tsx scripts/migrate-cli.ts status",
+    "db:retention": "tsx scripts/retention-cli.ts",
+    "test:pwa": "vitest run --config vitest.pwa.config.ts",
+    "test:paths": "vitest run --config vitest.config.paths.test.ts",
     "test:watch": "vitest",
     "lint": "tsc --noEmit",
     "cap:init": "npx cap init LeadJin com.leadjin.app --web-dir=dist",
@@ -20,7 +28,8 @@
     "cap:copy": "npx cap copy android",
     "cap:open": "npx cap open android",
     "cap:sync": "npm run build && npx cap copy android",
-    "check:tokens": "node ../audit/checks/check-tokens.mjs"
+    "check:tokens": "node ../audit/checks/check-tokens.mjs",
+    "licenses:generate": "node scripts/generate-licenses.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",

@@ -38,14 +38,28 @@ jobs:
           cache-dependency-path: app/package-lock.json
       - name: Install
         run: npm ci
-      - name: Typecheck legacy tests and manual scripts (non-blocking)
-        # Root `tsc --noEmit` still reports ~28 pre-existing type errors in
-        # tests/manual/*.check.ts and two agentmail tests whose helper
-        # signatures moved. They are recorded debt, not a release gate: the
-        # shipped code is gated by the following Typecheck and Build steps.
-        # Remove continue-on-error once the debt is cleared.
-        continue-on-error: true
-        run: npm run lint
+      - name: Typecheck (blocking gate)
+        # Typecheck uses tsconfig.json, which still excludes tests/manual/** and
+        # tests/agentmail*.test.ts (pre-existing debt, named in
+        # docs/transformation/evidence/L0.6/change.md). app/server.ts IS covered:
+        # its 2 PDPL-withdraw narrowing errors were fixed in L0.6, so this gate
+        # must exit 0. The step prints the tsc exit code and the covered file
+        # list, and fails if app/server.ts ever drops out of the covered set.
+        continue-on-error: false
+        run: |
+          set +e
+          npx tsc --noEmit -p tsconfig.json
+          rc=$?
+          set -e
+          echo "tsc --noEmit -p tsconfig.json exit code: $rc"
+          npx tsc --noEmit -p tsconfig.json --listFilesOnly > /tmp/typecheck-files.txt
+          echo "typecheck gate covers $(wc -l < /tmp/typecheck-files.txt) files in total, $(grep -v -e node_modules -e '\.d\.ts$' /tmp/typecheck-files.txt | wc -l) project files:"
+          grep -v -e node_modules -e '\.d\.ts$' /tmp/typecheck-files.txt
+          grep -qF "${GITHUB_WORKSPACE}/app/server.ts" /tmp/typecheck-files.txt || { echo "::error::app/server.ts is no longer covered by the blocking typecheck gate (silently excluded?) — re-justify in docs/transformation/evidence/L0.6/change.md first"; exit 1; }
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::blocking typecheck gate failed: tsc exited $rc"
+            exit "$rc"
+          fi
       - name: Typecheck
         run: npm run build:server
       - name: Dependency audit
@@ -69,7 +83,18 @@ jobs:
           echo "TEST_DB_PATH=$TEST_DB_PATH" >> "$GITHUB_ENV"
           DATABASE_PATH="$TEST_DB_PATH" npm run start > /tmp/leadjin-ci.log 2>&1 &
           for i in $(seq 1 40); do
-            if curl -sf http://127.0.0.1:3001/api/health > /dev/null; then echo "service up"; exit 0; fi
+            if curl -sf http://127.0.0.1:3001/api/health > /dev/null; then
+              # Healthy is not enough: a service whose database init failed
+              # must never be served to the suite as a degraded in-memory
+              # schema (one true cause surfacing as dozens of unrelated
+              # "no such table" failures, L7.2 run 48925803743).
+              if grep -qE 'Failed to initialize database|Falling back to in-memory' /tmp/leadjin-ci.log; then
+                echo "::error::service is up but its database initialization failed; refusing to run the suite against a degraded database:"
+                tail -30 /tmp/leadjin-ci.log
+                exit 1
+              fi
+              echo "service up"; exit 0
+            fi
             sleep 2
           done
           echo "service failed to start"; tail -30 /tmp/leadjin-ci.log; exit 1

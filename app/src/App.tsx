@@ -5,7 +5,6 @@
 
 import React, { useState, useEffect, Suspense, lazy, useRef, useCallback } from 'react';
 import AdminDashboard from './AdminDashboard';
-import { landingTranslations } from './landing/landingTranslations';
 import { JinWorkingPane } from './components/JinWorkingPane';
 import JinTelegramPanel from './components/JinTelegramPanel';
 import { CampaignBoard } from './components/CampaignBoard';
@@ -14,12 +13,16 @@ import { AutopilotHome, type DecisionItem, type ReportSummary } from './componen
 import { AskJinDock, type AskJinMessage } from './components/autopilot/AskJinDock';
 // Locale singleton read by AutopilotHome / AskJinDock (task lj-ar/layout-fix2).
 import { i18n } from './services/i18n';
+import { api } from '@/src/api/client';
 import AiConnectionSettings from './components/AiConnectionSettings';
 import { EmptyState } from './components/EmptyState';
 // Layout fixes B/C/D for the docked working pane and floating launcher.
 import './components/autopilot/jin-layout.css';
 // Task 2G: Lazy load LandingPage for performance
 const LandingPage = lazy(() => import('./landing/LandingPage').then(m => ({ default: m.LandingPage })));
+// L15.5: open-source licences page — lazy chunk keeps the generated notice data
+// (src/licensing/licenses.generated.ts) out of the main bundle.
+const LicencesPage = lazy(() => import('./landing/components/LicencesPage').then(m => ({ default: m.LicencesPage })));
 
 class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean, error: Error | null }> {
   state: { hasError: boolean, error: Error | null } = { hasError: false, error: null };
@@ -443,8 +446,6 @@ const LeadSkeleton = () => (
     </div>
   </div>
 );
-
-// landingTranslations is imported from './landing/landingTranslations'
 
 const translations = {
   en: {
@@ -994,15 +995,13 @@ function AuthModal({ open, initialMode = 'login', resetToken = '', t, onClose, o
     setAuthLoading(true);
     try {
       if (authMode === 'forgot') {
-        await fetch('/api/auth/forgot', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: authEmail }) });
+        await api.post('/api/auth/forgot', { email: authEmail });
         setAuthSuccess('If that email exists, a reset link has been sent.');
         setAuthLoading(false);
         return;
       }
       if (authMode === 'reset') {
-        const res = await fetch('/api/auth/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: authEmail, password: authPassword }) });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Reset failed');
+        await api.post('/api/auth/reset', { token: authEmail, password: authPassword });
         setAuthSuccess('Password updated. Please sign in.');
         setAuthMode('login');
         setAuthEmail('');
@@ -1015,13 +1014,7 @@ function AuthModal({ open, initialMode = 'login', resetToken = '', t, onClose, o
         setAuthLoading(false);
         return;
       }
-      const res = await fetch(`/api/auth/${authMode}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: authEmail, password: authPassword })
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Authentication failed');
+      const data = await api.post(`/api/auth/${authMode}`, { email: authEmail, password: authPassword });
       onAuthenticated(data, authMode);
       onClose();
       setAuthEmail('');
@@ -1380,8 +1373,7 @@ function AppContent() {
   }, []);
 
   useEffect(() => {
-    fetch('/api/auth/google/status')
-      .then(res => res.json())
+    api.get('/api/auth/google/status')
       .then(data => {
         setGmailConnected(data.connected);
         setGmailEmail(data.email || '');
@@ -1404,9 +1396,8 @@ function AppContent() {
       setLoadingStatus('Harvesting 10 High-Value Saudi Leads...');
       await new Promise(r => setTimeout(r, 1500));
       
-      const res = await fetch('/api/test/seed', { method: 'POST' });
-      if (res.ok) {
-        setLoadingStatus('Syncing CRM Pipeline & Financial Data...');
+      await api.post('/api/test/seed');
+      setLoadingStatus('Syncing CRM Pipeline & Financial Data...');
         await new Promise(r => setTimeout(r, 1500));
         
         setLoadingStatus('Generating Intelligence Reports...');
@@ -1415,7 +1406,6 @@ function AppContent() {
         setCurrentView('analytics');
         await fetchAnalytics();
         setNotification({ message: 'Case Study Simulation Complete!', type: 'success' });
-      }
     } catch (err) {
       console.error('Simulation failed:', err);
     } finally {
@@ -1460,18 +1450,14 @@ function AppContent() {
     // Auto-save to server (debounced) so profile persists across devices
     if (!authToken) return;
     const timer = setTimeout(() => {
-      fetch('/api/user/profile', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
-        body: JSON.stringify({
-          company_name: companyProfile.name,
-          company_tagline: companyProfile.tagline,
-          company_email: companyProfile.email,
-          company_phone: companyProfile.phone,
-          company_website: companyProfile.website,
-          company_address: companyProfile.address,
-          company_logo: companyProfile.logo || undefined,
-        })
+      void api.put('/api/user/profile', {
+        company_name: companyProfile.name,
+        company_tagline: companyProfile.tagline,
+        company_email: companyProfile.email,
+        company_phone: companyProfile.phone,
+        company_website: companyProfile.website,
+        company_address: companyProfile.address,
+        company_logo: companyProfile.logo || undefined,
       }).catch(() => {}); // silent — localStorage is the fallback
     }, 1500);
     return () => clearTimeout(timer);
@@ -1491,12 +1477,11 @@ function AppContent() {
 
   useEffect(() => {
     if (!authToken) return;
-    fetch('/api/auth/me', { headers: { Authorization: `Bearer ${authToken}` } })
-      .then(r => r.json())
+    api.get('/api/auth/me')
       .then(data => { if (data.user) setCurrentUser(data.user); else setAuthToken(''); })
       .catch(() => {});
     // Always load company profile from server — localStorage is just a cache
-    fetch('/api/user/profile', { headers: { Authorization: `Bearer ${authToken}` } })
+    api.get('/api/user/profile')
       .then(r => r.json())
       .then(profile => {
         if (profile && !profile.error) {
@@ -1526,7 +1511,7 @@ function AppContent() {
 
   // D-09: read the provider/model the runtime is actually serving from, instead of hardcoding ''. 
   useEffect(() => {
-    fetch('/api/health/provider')
+    api.get('/api/health/provider')
       .then(r => r.json())
       .then(d => setJinStatusLive({
         provider: String(d.provider || ''),
@@ -1793,8 +1778,7 @@ function AppContent() {
 
     // Trial gate — refresh subscription status before allowing harvest
     try {
-      const meRes = await fetch('/api/auth/me', { headers: { Authorization: `Bearer ${authToken}` } });
-      const meData = await meRes.json();
+      const meData = await api.get('/api/auth/me');
       if (meData.user) {
         setCurrentUser(meData.user);
         if (!meData.user || meData.user.subscription_status === 'trial_expired') {
@@ -1834,10 +1818,9 @@ function AppContent() {
 
       const selectedTemplate = emailTemplates.find(t => t.id === selectedTemplateId);
 
-      const res = await fetch('/api/leads/harvest', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
-        body: JSON.stringify({
+      let harvestData: any;
+      try {
+        harvestData = await api.post('/api/leads/harvest', {
           searchParams: {
             userIndustry,
             userServices,
@@ -1853,33 +1836,30 @@ function AppContent() {
             vision2030: vision2030Enabled,
             emailTemplate: selectedTemplate ? { subject: selectedTemplate.subject, body: selectedTemplate.body } : undefined
           }
-        })
-      });
-
-      if (res.status === 401) {
-        setAuthToken('');
-        setCurrentUser(null);
-        setShowAuthModal(true);
-        throw new Error('Session expired. Please sign in again.');
-      }
-      if (res.status === 403) {
-        const errData = await res.json();
-        if (errData.upgrade) {
-          setShowUpgradeModal(true);
-          setLoading(false);
-          return;
+        });
+      } catch (err: any) {
+        if (err.status === 401) {
+          setAuthToken('');
+          setCurrentUser(null);
+          setShowAuthModal(true);
+          throw new Error('Session expired. Please sign in again.');
         }
+        if (err.status === 403) {
+          const b = (err.body as any) ?? {};
+          if (b.upgrade) {
+            setShowUpgradeModal(true);
+            setLoading(false);
+            return;
+          }
+          throw new Error(b.error || 'Harvest failed');
+        }
+        if (err.status === 429) {
+          const b = (err.body as any) ?? {};
+          throw new Error(`Monthly search quota reached (${b.used ?? '?'}/${b.limit ?? '?'}). Upgrade to continue.`);
+        }
+        throw new Error(err?.message || 'Harvest failed');
       }
-      if (res.status === 429) {
-        const data = await res.json();
-        throw new Error(`Monthly search quota reached (${data.used}/${data.limit}). Upgrade to continue.`);
-      }
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error || 'Harvest failed');
-      }
-
-      const data = await res.json();
+      const data = harvestData;
       setLeads(data.leads);
       const endTime = Date.now();
       setSearchDuration((endTime - startTime) / 1000);
@@ -1891,12 +1871,7 @@ function AppContent() {
         // Phase 1: Email enrichment (existing code, keep sequential)
         for (let idx = 0; idx < data.leads.length; idx++) {
           try {
-            const r = await fetch('/api/leads/enrich', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
-              body: JSON.stringify({ lead: data.leads[idx] })
-            });
-            const enrichResult = await r.json();
+            const enrichResult = await api.post('/api/leads/enrich', { lead: data.leads[idx] });
             if (enrichResult.email) {
               setLeads(prev => prev.map((l: any, i: number) =>
                 i === idx ? { ...l, email: enrichResult.email, email_verified: enrichResult.email_verified, email_source: enrichResult.email_source } : l
@@ -1911,12 +1886,7 @@ function AppContent() {
           const batch = leadsWithWebsites.slice(i, i + 3);
           await Promise.all(batch.map(async (lead: any) => {
             try {
-              const r = await fetch('/api/leads/verify-website', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
-                body: JSON.stringify({ lead_id: lead.lead_id, website: lead.website })
-              });
-              const result = await r.json();
+              const result = await api.post('/api/leads/verify-website', { lead_id: lead.lead_id, website: lead.website });
               setLeads(prev => prev.map((l: any) =>
                 l.lead_id === lead.lead_id ? { ...l, website_verified: result.website_verified, website_status: result.website_status } : l
               ));
@@ -1928,12 +1898,7 @@ function AppContent() {
         for (const lead of data.leads) {
           if (!lead.linkedin) {
             try {
-              const r = await fetch('/api/leads/enrich-linkedin', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
-                body: JSON.stringify({ lead_id: lead.lead_id, name: lead.name, company: lead.company })
-              });
-              const result = await r.json();
+              const result = await api.post('/api/leads/enrich-linkedin', { lead_id: lead.lead_id, name: lead.name, company: lead.company });
               if (result.linkedin) {
                 setLeads(prev => prev.map((l: any) =>
                   l.lead_id === lead.lead_id ? { ...l, linkedin: result.linkedin } : l
@@ -1955,12 +1920,7 @@ function AppContent() {
             linkedin: l.linkedin
           }));
           
-          const r = await fetch('/api/leads/recalculate-scores', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
-            body: JSON.stringify({ leads: currentLeads })
-          });
-          const result = await r.json();
+          const result = await api.post('/api/leads/recalculate-scores', { leads: currentLeads });
           
           // Update scores
           if (result.results) {
@@ -1975,8 +1935,9 @@ function AppContent() {
 
       // Refresh user quota display
       if (authToken) {
-        fetch('/api/auth/me', { headers: { Authorization: `Bearer ${authToken}` } })
-          .then(r => r.json()).then(d => { if (d.user) setCurrentUser(d.user); }).catch(() => {});
+        api.get('/api/auth/me')
+          .then(d => { if (d.user) setCurrentUser(d.user); })
+          .catch(() => {});
       }
     } catch (error: any) {
       console.error("Generation failed:", error);
@@ -1989,7 +1950,7 @@ function AppContent() {
 
 
   const handleLogout = async () => {
-    await fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${authToken}` } }).catch(() => {});
+    await api.post('/api/auth/logout').catch(() => {});
     setAuthToken('');
     setCurrentUser(null);
     // Clear ALL user-specific localStorage to prevent data leaking to next login
@@ -2018,10 +1979,6 @@ function AppContent() {
 
   // G9 — live data: one authenticated Jin chat handler plus real autopilot reads.
   // A failed or empty read degrades to an empty state; nothing here invents numbers.
-  const autopilotHeaders: Record<string, string> = authToken
-    ? { Authorization: ['Bearer', authToken].join(' ') }
-    : {};
-
   useEffect(() => {
     let cancelled = false;
     if (!authToken) {
@@ -2030,10 +1987,7 @@ function AppContent() {
       setOutcomeStats(null);
       return () => { cancelled = true; };
     }
-    const readJson = (url: string) =>
-      fetch(url, { headers: autopilotHeaders })
-        .then((res) => (res.ok ? res.json() : null))
-        .catch(() => null);
+    const readJson = (url: string) => api.get(url).catch(() => null);
 
     void readJson('/api/autopilot/decisions').then((rows) => {
       if (cancelled || !Array.isArray(rows)) return;
@@ -2084,13 +2038,7 @@ function AppContent() {
     setAskJinMessages((prev) => [...prev, { id: `${stamp}-u`, role: 'user', text, at: stamp }]);
     setAskJinBusy(true);
     try {
-      const res = await fetch('/api/jin/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...autopilotHeaders },
-        body: JSON.stringify({ message: text }),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json().catch(() => ({}));
+      const data = await api.post('/api/jin/chat', { message: text });
       const reply = typeof data?.reply === 'string' && data.reply.trim().length > 0
         ? data.reply
         : (language === 'ar' ? 'لم يُصدر جين رداً.' : 'Jin returned no reply.');
@@ -2128,16 +2076,7 @@ function AppContent() {
     try {
       const formData = new FormData();
       formData.append('file', csvFile);
-      const res = await fetch('/api/leads/upload-csv', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${authToken}` },
-        body: formData,
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || `Upload failed (${res.status})`);
-      }
-      const data = await res.json();
+      const data = await api.post('/api/leads/upload-csv', formData);
       setCsvUploadId(data.uploadId);
       setCsvParsed(data.parsed);
       setCsvColumns(data.columns);
@@ -2936,11 +2875,7 @@ const canvas = await html2canvas(element, {
                   status: jinStatusLive?.model ? (jinStatusLive.serving ? 'connected' : 'degraded') : 'unavailable'
                 }}
                 onResolveDecision={(id, choice) => {
-                  fetch('/api/autopilot/decisions/resolve', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken || ''}` },
-                    body: JSON.stringify({ id, choice }),
-                  })
+                  api.post('/api/autopilot/decisions/resolve', { id, choice })
                     .then(() => {
                       setAutopilotDecisions((prev) => prev.filter((decision) => decision.id !== id));
                       setNotification({ message: `Decision ${choice}d`, type: 'success' });
@@ -4171,9 +4106,8 @@ const canvas = await html2canvas(element, {
                               <button 
                                 onClick={async () => {
                                   try {
-                                    const res = await fetch('/api/auth/google');
-                                    const data = await res.json();
-                                    if (!res.ok || !data.url) {
+                                    const data = await api.get('/api/auth/google');
+                                    if (!data.url) {
                                       setNotification({ message: data.error || 'Google OAuth is not configured on the server. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to your .env file.', type: 'error' });
                                       return;
                                     }
@@ -5622,8 +5556,7 @@ const canvas = await html2canvas(element, {
         t={t}
         onClose={() => setShowAuthModal(false)}
         onGoogle={() => {
-          fetch('/api/auth/google')
-            .then(r => r.json())
+          api.get('/api/auth/google')
             .then(data => {
               if (data.url) window.open(data.url, 'google_auth', 'width=500,height=620,left=400,top=100');
             })
@@ -5632,7 +5565,7 @@ const canvas = await html2canvas(element, {
         onAuthenticated={(data, mode) => {
           setAuthToken(data.token);
           setCurrentUser(data.user);
-          fetch('/api/user/profile', { headers: { Authorization: `Bearer ${data.token}` } })
+          api.get('/api/user/profile')
             .then(r => r.json())
             .then(profile => {
               if (profile && !profile.error) {
@@ -5685,9 +5618,6 @@ const canvas = await html2canvas(element, {
 );
 }
 
-// Export landingTranslations for use in LandingPage
-export { landingTranslations };
-
 export default function App() {
   if (window.location.pathname === '/admin') {
     return <ErrorBoundary><AdminDashboard /></ErrorBoundary>;
@@ -5710,14 +5640,25 @@ function AppWithLanding() {
   const [companySaving, setCompanySaving] = useState(false);
   const [companyError, setCompanyError] = useState('');
 
+  // L15.5: public open-source licences page at #/licences, linked from the site
+  // footer. A hash route (no router in this SPA) so it deep-links and works for
+  // signed-out and signed-in visitors alike.
+  const [licencesRoute, setLicencesRoute] = useState(() => window.location.hash === '#/licences');
+
+  useEffect(() => {
+    const onHashChange = () => setLicencesRoute(window.location.hash === '#/licences');
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
   useEffect(() => {
     // Check for auth token
     const token = localStorage.getItem('leadjin_token');
     if (token) {
       // Verify token is valid and check company profile
       Promise.all([
-        fetch('/api/auth/me', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()),
-        fetch('/api/user/profile', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()).catch(() => null)
+        api.get('/api/auth/me'),
+        api.get('/api/user/profile').catch(() => null)
       ]).then(([authData, profileData]) => {
         if (authData.user) {
           setHasAuth(true);
@@ -5749,12 +5690,7 @@ function AppWithLanding() {
     setCompanyError('');
     try {
       const token = localStorage.getItem('leadjin_token');
-      const res = await fetch('/api/user/profile', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify(companyForm)
-      });
-      if (!res.ok) throw new Error('Failed to save');
+      await api.put('/api/user/profile', companyForm);
       setNeedsCompanyProfile(false);
       setShowDashboard(true);
     } catch {
@@ -5779,8 +5715,7 @@ function AppWithLanding() {
 
   const handleEnterApp = () => {
     // Start Google OAuth flow
-    fetch('/api/auth/google')
-      .then(r => r.json())
+    api.get('/api/auth/google')
       .then(data => {
         if (data.url) {
           window.open(data.url, 'google_auth', 'width=500,height=620,left=400,top=100');
@@ -5788,6 +5723,19 @@ function AppWithLanding() {
       })
       .catch(() => setShowDashboard(true));
   };
+
+  // L15.5: the licences page renders before any auth gate — it is public.
+  if (licencesRoute) {
+    return (
+      <Suspense fallback={
+        <div className="min-h-screen flex items-center justify-center bg-app-bg text-app-text">
+          <div className="animate-pulse text-sm opacity-50">Loading...</div>
+        </div>
+      }>
+        <LicencesPage onBack={() => { window.location.hash = '#/'; }} />
+      </Suspense>
+    );
+  }
 
   // Show loading while checking auth
   if (!authChecked) {

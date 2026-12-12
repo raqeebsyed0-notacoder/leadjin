@@ -41,6 +41,15 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { fileURLToPath } from 'node:url';
 import { resolve, join } from 'node:path';
+import {
+  estimateCostMicroUsd,
+  estimatePromptTokens,
+  getModelUsageTracker,
+  UnattributedCallError,
+  type CallerIdentity,
+  type Reservation,
+  type SettledUsage,
+} from './modelUsage.js';
 
 // ---------------------------------------------------------------------------
 // Provider configuration
@@ -781,6 +790,45 @@ export function clearUserAiPreferences(): void {
   aiPreferencesStore.enterWith(undefined);
 }
 
+// ---------------------------------------------------------------------------
+// Request-scoped caller identity (L4.2)
+//
+// Usage attribution needs the authenticated user (and tenant, where the
+// deployment models one) in the same async context as the BYOK preferences.
+// This is a second ALS slot rather than new fields on UserAiPreferences: the
+// prefs object feeds BYOK resolution and is not the place for billing identity.
+// server.ts publishes both around the same request, so a call can never be
+// attributed to a different user's request.
+// ---------------------------------------------------------------------------
+
+export interface CallerContext {
+  /** Authenticated user id; null/undefined means anonymous. */
+  userId: number | null;
+  /** Tenant id when modelled; NULL otherwise. */
+  tenantId: string | null;
+}
+
+const callerContextStore = new AsyncLocalStorage<CallerContext | undefined>();
+
+export function runWithCallerContext<T>(context: CallerContext | undefined, fn: () => T): T {
+  return callerContextStore.run(context, fn);
+}
+
+export function getCallerContext(): CallerContext | undefined {
+  return callerContextStore.getStore();
+}
+
+/** The identity a usage row must be attributed to, or a typed error. Anonymous
+ *  and unknown ids are refused before any spend — never silently attributed. */
+export function requireCallerIdentity(): CallerIdentity {
+  const context = getCallerContext();
+  const userId = context?.userId ?? null;
+  if (userId === null || !Number.isInteger(userId) || userId <= 0) {
+    throw new UnattributedCallError();
+  }
+  return { userId, tenantId: context?.tenantId ?? null };
+}
+
 /** Run `fn` with the caller's preferences published for its async chain.
  *  `run` (not a module variable) is what guarantees the value cannot leak into
  *  a concurrent request, even if the middleware is invoked from a shared
@@ -814,13 +862,204 @@ class EmptyCompletionError extends Error {
   constructor(message: string) { super(message); this.name = 'EmptyCompletionError'; }
 }
 
-export function getGenAI(userApiKey?: string): GenAIClient {
+/** Resolve the provider for the CURRENT request: a BYOK caller's chosen
+ *  provider wins over the process default (LJ-001 — model use is decided from
+ *  the caller's resolved provider, never from the process env alone). */
+export function resolveCallerProvider(): string {
+  const prefs = getUserAiPreferences();
+  if (prefs?.mode === 'byok' && prefs.provider) return prefs.provider;
+  return LEADJIN_PROVIDER;
+}
+
+/** Local models are opt-in (Founder ruling, 2026-12-09). Re-read at call time
+ *  so an env change after module load behaves the same as before it. */
+function localModelEnabled(): boolean {
+  return (
+    LOCAL_MODEL_ENABLED ||
+    (process.env.LEADJIN_LOCAL_MODEL || '').trim().toLowerCase() === 'on'
+  );
+}
+
+/** True when the caller's resolved provider can actually serve a request.
+ *  Routes use this to answer 409 model_not_configured BEFORE dispatching
+ *  instead of silently degrading (LJ-001 / LJ-003). */
+export function isCallerModelConfigured(): boolean {
+  const provider = resolveCallerProvider();
+  const prefs = getUserAiPreferences();
+  if (provider === PROVIDER_OLLAMA) {
+    return localModelEnabled() && OLLAMA_MODEL !== '';
+  }
+  if (provider === PROVIDER_GATEWAY) {
+    if (prefs?.mode === 'byok') return Boolean(prefs.apiKey);
+    try { getGatewayApiKey(); return true; } catch { return false; }
+  }
+  const providerKeys: Record<string, () => string> = {
+    [PROVIDER_OPENROUTER]: getOpenRouterKey,
+    [PROVIDER_TOGETHER]: getTogetherKey,
+    [PROVIDER_NVIDIA]: getNvidiaKey,
+    [PROVIDER_NOUS]: getNousKey,
+  };
+  const keyFn = providerKeys[provider];
+  if (!keyFn) return false; // unknown provider id is not usable
+  if (prefs?.mode === 'byok') return Boolean(prefs.apiKey);
+  return keyFn() !== '';
+}
+
+// ---------------------------------------------------------------------------
+// L4.2 — usage accounting for the genaiClient path
+//
+// One model call in == one model_usage row out:
+//   requireCallerIdentity()  → UnattributedCallError when there is no request
+//                             context (never attributed to a default user)
+//   tracker.reserve()        → BudgetExceededError when the plan cap would be
+//                             crossed (no row is written, nothing is dispatched)
+//   tracker.settle()         → the measured tokens (or the estimate when the
+//                             provider reports none) with the provider leg
+//                             that actually served the call
+//   tracker.release()        → a 'failed' row with zero tokens and the budget
+//                             refunded when the provider errored
+// ---------------------------------------------------------------------------
+
+function readMaxOutputTokens(config: Record<string, unknown> | undefined): number {
+  const value = config?.maxTokens ?? config?.max_tokens ?? config?.max_completion_tokens;
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+}
+
+/** Wrap one client so every model call is budgeted and recorded exactly once. */
+function withUsageAccounting(inner: GenAIClient, provider: string): GenAIClient {
+  const tracker = getModelUsageTracker();
+  if (!tracker) return inner; // no tracker installed → passthrough (no ledger)
+
+  /** Wrap a stream so the reservation settles on completion and is released
+   *  (budget refunded) if the consumer throws. */
+  const wrapStreamWithUsage = (
+    source: AsyncIterable<{ text: string; model?: string }>,
+    reservation: Reservation,
+    meta: {
+      provider: string;
+      model: string;
+      promptTokens: number;
+      completionTokens: number;
+      latencyMs: number;
+      tenantId: string | null;
+    },
+  ): AsyncIterable<{ text: string; model?: string }> => {
+    const iterator = source[Symbol.asyncIterator]();
+    let settled = false;
+    const finish = (usage: SettledUsage): void => {
+      if (settled) return;
+      settled = true;
+      try {
+        tracker.settle(reservation, usage);
+      } catch {
+        // Never mask the stream's own outcome; the row is best-effort after
+        // the provider leg already served the call.
+      }
+    };
+    return {
+      async *[Symbol.asyncIterator]() {
+        try {
+          for (;;) {
+            const next = await iterator.next();
+            if (next.done) break;
+            yield next.value;
+          }
+          finish({
+            provider: meta.provider,
+            model: meta.model,
+            promptTokens: meta.promptTokens,
+            completionTokens: meta.completionTokens,
+            latencyMs: meta.latencyMs,
+            status: 'recorded',
+            estimated: true,
+          });
+        } catch (err) {
+          tracker.release(reservation, err instanceof Error ? err.message : String(err));
+          throw err;
+        }
+      },
+    };
+  };
+
+  return {
+    models: {
+      async generateContent(params: { model?: string; contents: unknown; config?: Record<string, unknown> }): Promise<GenAIResult> {
+        const identity = requireCallerIdentity(); // throws UnattributedCallError without a request context
+        const maxOutputTokens = readMaxOutputTokens(params.config);
+        const estimateMicroUsd = estimateCostMicroUsd(estimatePromptTokens(params.contents), maxOutputTokens);
+        const reservation = tracker.reserve(identity, estimateMicroUsd); // BudgetExceededError: no row, no dispatch
+        const startedAt = Date.now();
+        try {
+          const result = await inner.models.generateContent(params);
+          const rowProvider = result.fallbackFrom ? PROVIDER_OLLAMA : provider; // a local fallback is not charged as a cloud call
+          const rowModel = result.model ?? params.model ?? provider;
+          if (result.usage) {
+            tracker.settle(reservation, {
+              provider: rowProvider,
+              model: rowModel,
+              promptTokens: result.usage.promptTokens,
+              completionTokens: result.usage.completionTokens,
+              latencyMs: Date.now() - startedAt,
+              status: 'recorded',
+              tenantId: identity.tenantId,
+            });
+          } else {
+            tracker.settle(reservation, {
+              provider: rowProvider,
+              model: rowModel,
+              promptTokens: estimatePromptTokens(params.contents),
+              completionTokens: maxOutputTokens,
+              latencyMs: Date.now() - startedAt,
+              status: 'recorded',
+              estimated: true,
+              tenantId: identity.tenantId,
+            });
+          }
+          return result;
+        } catch (err) {
+          tracker.release(reservation, err instanceof Error ? err.message : String(err));
+          throw err;
+        }
+      },
+      async generateContentStream(params: { model?: string; contents: unknown; config?: Record<string, unknown> }): Promise<AsyncIterable<{ text: string; model?: string }>> {
+        const identity = requireCallerIdentity();
+        const maxOutputTokens = readMaxOutputTokens(params.config);
+        const estimateMicroUsd = estimateCostMicroUsd(estimatePromptTokens(params.contents), maxOutputTokens);
+        const reservation = tracker.reserve(identity, estimateMicroUsd);
+        const startedAt = Date.now();
+        try {
+          const stream = await inner.models.generateContentStream(params);
+          return wrapStreamWithUsage(stream, reservation, {
+            provider,
+            model: params.model ?? provider,
+            promptTokens: estimatePromptTokens(params.contents),
+            completionTokens: maxOutputTokens,
+            latencyMs: Date.now() - startedAt,
+            tenantId: identity.tenantId,
+          });
+        } catch (err) {
+          tracker.release(reservation, err instanceof Error ? err.message : String(err));
+          throw err;
+        }
+      },
+    },
+  };
+}
+
+/**
+ * Build the client for one request, with L4.2 usage accounting installed when
+ * a tracker is configured: every model call requires the request's caller
+ * identity, reserves budget before dispatch, and settles exactly one
+ * model_usage row afterwards. With no tracker installed the client is returned
+ * untouched (the ledger is off, not silently attributed).
+ */
+export function createGenAIClient(userApiKey?: string): GenAIClient {
   const prefs = getUserAiPreferences();
   /** Per-user 'byok' preference: use the user's key and provider. */
   const prefsByOk = Boolean(prefs && prefs.mode === 'byok');
   // The caller's provider wins over the process default when a byok request
   // context is active; otherwise the process-wide LEADJIN_PROVIDER applies.
-  const provider = prefsByOk && prefs!.provider ? prefs!.provider : LEADJIN_PROVIDER;
+  const provider = resolveCallerProvider();
   /** Credential for this call: the caller's decrypted key, else the explicit argument. */
   const callApiKey = prefsByOk ? (prefs!.apiKey || '') : (userApiKey || '');
   /** Key for the configured provider: the caller's when BYOK is active, else the env key. */
@@ -829,7 +1068,7 @@ export function getGenAI(userApiKey?: string): GenAIClient {
   // Founder ruling 2026-12-09: no local model in production. With nothing
   // connected and no cloud key configured, abort with a named error instead of
   // silently calling the local Ollama server (which may be absent or broken).
-  if (!LOCAL_MODEL_ENABLED && provider === PROVIDER_OLLAMA) {
+  if (!localModelEnabled() && provider === PROVIDER_OLLAMA) {
     const err = new Error(
       'model_not_configured: connect your own model in Settings → AI connection',
     ) as Error & { code?: string };
@@ -847,10 +1086,19 @@ export function getGenAI(userApiKey?: string): GenAIClient {
     [PROVIDER_NOUS]:       { keyFn: getNousKey,       base: NOUS_BASE,       model: NOUS_MODEL },
   };
 
-  // Free provider with missing key → non-silent fall back to ollama.
+  // Free provider with missing key: surface a coded configuration error when
+  // local models are disabled (Founder ruling 2026-12-09) instead of silently
+  // degrading to a local server the caller never asked for (LJ-003).
   if (freeProviderConfig[provider] && !configuredKey(freeProviderConfig[provider]!.keyFn)) {
+    if (!localModelEnabled()) {
+      const err = new Error(
+        `model_not_configured: ${provider} requires an API key — connect your own model in Settings → AI connection`,
+      ) as Error & { code?: string };
+      err.code = 'model_not_configured';
+      throw err;
+    }
     console.error(`[genaiClient] LEADJIN_PROVIDER=${provider} (byok) requires an API key, falling back to local ollama`);
-    return {
+    return withUsageAccounting({
       models: {
         async generateContent(params: { model?: string; contents: unknown; config?: Record<string, unknown> }): Promise<GenAIResult> {
           const result = await callOllama({ model: resolveModel(PROVIDER_OLLAMA, params.model), contents: params.contents, config: params.config });
@@ -861,7 +1109,7 @@ export function getGenAI(userApiKey?: string): GenAIClient {
           return generateContentStream({ base: OLLAMA_BASE, chatPath: '/api/chat', model: resolveModel(PROVIDER_OLLAMA, params.model), apiKey: null, messages: buildMessages(params.contents), config: params.config });
         },
       },
-    };
+    }, provider);
   }
 
   // Gateway is a paid cloud leg: a missing app key is a named configuration
@@ -871,7 +1119,7 @@ export function getGenAI(userApiKey?: string): GenAIClient {
     getGatewayApiKey(); // throws GatewayKeyMissingError when unset
   }
 
-  return {
+  return withUsageAccounting({
     models: {
       async generateContent(params: { model?: string; contents: unknown; config?: Record<string, unknown>; context?: Record<string, unknown> }): Promise<GenAIResult> {
         const resolvedModel = resolveModel(provider, params.model);
@@ -913,7 +1161,11 @@ export function getGenAI(userApiKey?: string): GenAIClient {
             }
             return result;
           } catch (err) {
-            console.warn(`[genaiClient] free provider ${provider} failed, falling back to local: ${(err as Error).message}`);
+            console.warn(`[genaiClient] free provider ${provider} failed: ${(err as Error).message}`);
+            // Surface the provider's own error when local models are disabled;
+            // a silent ollama answer is not the configured provider's answer.
+            if (!localModelEnabled()) throw err;
+            console.warn('[genaiClient] local models enabled — falling back to local ollama');
             return callOllama({ model: resolveModel(PROVIDER_OLLAMA, params.model), contents: params.contents, config: params.config });
           }
         }
@@ -923,7 +1175,12 @@ export function getGenAI(userApiKey?: string): GenAIClient {
         const rotated = rotateIfNeeded(ledger);
         const estimated = estimateCost({ model: resolvedModel, contents: params.contents, config: params.config });
         if (!canAffordCloud(rotated, estimated)) {
-          console.warn(`[genaiClient] monthly cloud cap (${MONTHLY_CAP_USD} USD) exceeded → refusing cloud, falling back to local Gemma`);
+          console.warn(`[genaiClient] monthly cloud cap (${MONTHLY_CAP_USD} USD) exceeded → refusing cloud call`);
+          if (!localModelEnabled()) {
+            const err = new Error(`cloud_cap_exceeded: monthly cloud cap (${MONTHLY_CAP_USD} USD) exceeded`) as Error & { code?: string };
+            err.code = 'cloud_cap_exceeded';
+            throw err;
+          }
           return localFallbackResponse({ model: resolvedModel, contents: params.contents, config: params.config });
         }
 
@@ -931,7 +1188,10 @@ export function getGenAI(userApiKey?: string): GenAIClient {
         try {
           response = await callGateway({ model: resolvedModel, contents: serialized, config: params.config });
         } catch (err) {
-          console.warn(`[genaiClient] cloud call failed, falling back to local: ${(err as Error).message}`);
+          console.warn(`[genaiClient] cloud call failed: ${(err as Error).message}`);
+          // Surface the gateway's error when local models are disabled
+          // (LJ-003/LJ-006): an error string must never become chat content.
+          if (!localModelEnabled()) throw err;
           return localFallbackResponse({ model: resolvedModel, contents: params.contents, config: params.config }, err);
         }
 
@@ -944,7 +1204,12 @@ export function getGenAI(userApiKey?: string): GenAIClient {
             saveLedger(updated);
           } else {
             saveLedger(rotated);
-            console.warn(`[genaiClient] cloud spend exceeded monthly cap (${MONTHLY_CAP_USD} USD) → refusing, falling back to local Gemma`);
+            console.warn(`[genaiClient] cloud spend exceeded monthly cap (${MONTHLY_CAP_USD} USD) → refusing cloud call`);
+            if (!localModelEnabled()) {
+              const err = new Error(`cloud_cap_exceeded: monthly cloud cap (${MONTHLY_CAP_USD} USD) exceeded`) as Error & { code?: string };
+              err.code = 'cloud_cap_exceeded';
+              throw err;
+            }
             return localFallbackResponse({ model: resolvedModel, contents: params.contents, config: params.config });
           }
         }
@@ -956,5 +1221,20 @@ export function getGenAI(userApiKey?: string): GenAIClient {
         return generateContentStream({ base: GATEWAY_BASE, chatPath: '/chat/completions', model: resolveModel(provider, params.model), apiKey, messages: buildMessages(serializeContents(params.contents, params.config)), config: params.config });
       },
     },
-  };
+  }, provider);
+}
+
+/**
+ * Backwards-compatible entry point: a thin alias for createGenAIClient, so the
+ * ~13 call sites that still import getGenAI compile and keep their contract
+ * (getGenAI(userApiKey?)) without any call-site edits. Usage accounting lives
+ * in createGenAIClient (withUsageAccounting), not here.
+ */
+export function getGenAI(userApiKey?: string): GenAIClient {
+  return createGenAIClient(userApiKey);
+}
+
+/** Clear the request-scoped caller context (response finish). */
+export function clearCallerContext(): void {
+  callerContextStore.enterWith(undefined);
 }

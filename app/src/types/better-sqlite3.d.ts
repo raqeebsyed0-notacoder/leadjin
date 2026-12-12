@@ -13,6 +13,7 @@ declare module 'better-sqlite3' {
     close(): void;
     serialize<T>(fn: () => T): T;
     parallelize<T>(fn: () => T): T;
+    backup(target: string): any;
   }
 
   class Database implements DatabaseShape {
@@ -24,6 +25,7 @@ declare module 'better-sqlite3' {
     close(): void;
     serialize<T>(fn: () => T): T;
     parallelize<T>(fn: () => T): T;
+    backup(target: string): any;
   }
 
   namespace Database {

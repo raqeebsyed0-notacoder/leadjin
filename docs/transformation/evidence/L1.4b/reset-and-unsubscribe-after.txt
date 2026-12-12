@@ -1,0 +1,29 @@
+
+ RUN  v4.1.2 /home/euphoria/euphoria-v2/work/leadjin/lane-L1.4b/app
+
+ ❯ tests/reset-and-unsubscribe.test.ts (5 tests | 1 failed) 305ms
+     × e) a queued mail carries a per-address unsubscribe link that works for its own address and not for another (D1/D2) 52ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/reset-and-unsubscribe.test.ts > R-03 reset link and unsubscribe > e) a queued mail carries a per-address unsubscribe link that works for its own address and not for another (D1/D2)
+AssertionError: the queued mail must carry an unsubscribe footer link: expected 0 to be greater than 0
+ ❯ tests/reset-and-unsubscribe.test.ts:246:82
+    244|
+    245|     const rows = queueRows(email).filter((r) => String(r.body || '').i…
+    246|     expect(rows.length, 'the queued mail must carry an unsubscribe foo…
+       |                                                                                  ^
+    247|     const body = String(rows[0].body);
+    248|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 4 passed (5)
+   Start at  07:15:06
+   Duration  1.99s (transform 30ms, setup 0ms, import 50ms, tests 305ms, environment 0ms)
+
+close timed out after 10000ms
+Tests closed successfully but something prevents Vite server from exiting
+You can try to identify the cause by enabling "hanging-process" reporter. See https://vitest.dev/guide/reporters.html#hanging-process-reporter

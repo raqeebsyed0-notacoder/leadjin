@@ -1,58 +1,32 @@
 import { useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { ChevronDown } from 'lucide-react';
+import { Reveal, SectionShell, isPlaceholder } from '../contentBits';
 
-interface FAQSectionProps {
-  t: any;
-}
-
-export const FAQSection: React.FC<FAQSectionProps> = ({ t }) => {
+export const FAQSection: React.FC<{ t: any }> = ({ t }) => {
   const [openIndex, setOpenIndex] = useState<number | null>(0);
 
-  return (
-    <section className="py-24 px-4 md:px-10">
-      <div className="max-w-[800px] mx-auto">
-        {/* Header */}
-        <motion.div
-          initial={{ opacity: 0, y: 40 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, margin: '-100px' }}
-          transition={{ duration: 0.6 }}
-          className="text-center mb-12"
-        >
-          <div className="type-caption font-bold tracking-[0.15em] uppercase opacity-40 mb-3 text-app-text">
-            {t.faq.eyebrow}
-          </div>
-          <h2 className="text-[clamp(22px,2.8vw,38px)] font-light leading-[1.2] tracking-[-0.02em] text-app-text">
-            <strong className="font-bold">{t.faq.title}</strong>
-          </h2>
-        </motion.div>
+  // Owner-ruled: an FAQ answer that is still an owner input ({{...}}) stays hidden
+  // until the owner fills it in (e.g. the VAT invoice answer).
+  const items = (t.faq.items as { q: string; a: string }[]).filter((item) => !isPlaceholder(item.a));
 
-        {/* FAQ Items */}
-        <div className="space-y-3">
-          {t.faq.items.map((item: any, idx: number) => (
-            <motion.div
-              key={idx}
-              initial={{ opacity: 0, y: 40 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, margin: '-100px' }}
-              transition={{ duration: 0.6, delay: idx * 0.08 }}
-              className="rounded-2xl border border-app-border bg-app-surface backdrop-blur-xl overflow-hidden"
-            >
+  return (
+    <SectionShell id="faq" eyebrow={t.faq.eyebrow} title={t.faq.title} t={t}>
+      <div className="space-y-3 mt-10 max-w-[820px] mx-auto">
+        {items.map((item, idx) => (
+          <Reveal key={idx} delay={idx * 0.05}>
+            <div className="rounded-2xl border border-app-border bg-app-surface backdrop-blur-xl overflow-hidden">
               <button
                 onClick={() => setOpenIndex(openIndex === idx ? null : idx)}
-                className="w-full flex items-center justify-between p-5 text-left"
+                className="w-full flex items-center justify-between gap-4 p-5 text-start rtl:text-right"
               >
-                <span className="text-sm font-medium text-app-text pr-4">{item.q}</span>
-                <motion.div
-                  animate={{ rotate: openIndex === idx ? 180 : 0 }}
-                  transition={{ duration: 0.2 }}
-                >
+                <span className="text-sm font-medium text-app-text">{item.q}</span>
+                <motion.div animate={{ rotate: openIndex === idx ? 180 : 0 }} transition={{ duration: 0.2 }}>
                   <ChevronDown size={18} className="opacity-50 shrink-0" />
                 </motion.div>
               </button>
-              
-              <AnimatePresence>
+
+              <AnimatePresence initial={false}>
                 {openIndex === idx && (
                   <motion.div
                     initial={{ height: 0, opacity: 0 }}
@@ -60,16 +34,14 @@ export const FAQSection: React.FC<FAQSectionProps> = ({ t }) => {
                     exit={{ height: 0, opacity: 0 }}
                     transition={{ duration: 0.2 }}
                   >
-                    <div className="px-5 pb-5 text-sm opacity-60 leading-relaxed">
-                      {item.a}
-                    </div>
+                    <div className="px-5 pb-5 text-sm opacity-70 leading-relaxed">{item.a}</div>
                   </motion.div>
                 )}
               </AnimatePresence>
-            </motion.div>
-          ))}
-        </div>
+            </div>
+          </Reveal>
+        ))}
       </div>
-    </section>
+    </SectionShell>
   );
 };

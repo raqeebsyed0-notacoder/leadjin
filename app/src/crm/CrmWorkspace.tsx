@@ -15,6 +15,7 @@ import { CommandPalette, type Command } from './CommandPalette';
 import { STAGES, money, text, type Lead } from './types';
 import { useCrm } from './useCrm';
 import { EmptyState } from '../components/EmptyState';
+import { mintStreamTicket } from '../utils/streamTicket';
 import './crm.css';
 
 interface Props { authToken: string; onClose: () => void; }
@@ -24,11 +25,21 @@ const HuntDock: React.FC<{ authToken: string; onClose: () => void }> = ({ authTo
   const [state, setState] = useState<'connecting' | 'open' | 'error' | 'closed'>('connecting');
 
   useEffect(() => {
-    const es = new EventSource(`/api/jin/hunt/stream?token=${encodeURIComponent(authToken)}`);
-    es.onopen = () => setState('open');
-    es.onmessage = (e) => setLines((prev) => [...prev.slice(-199), String(e.data).slice(0, 300)]);
-    es.onerror = () => setState((prev) => (prev === 'open' ? 'error' : 'error'));
-    return () => es.close();
+    let cancelled = false;
+    let es: EventSource | undefined;
+    // L1.5: short-lived stream ticket (?ticket=), never the session token in a URL.
+    void (async () => {
+      const ticket = await mintStreamTicket(authToken);
+      if (cancelled || !ticket) {
+        if (!cancelled) setState('error');
+        return;
+      }
+      es = new EventSource(`/api/jin/hunt/stream?ticket=${encodeURIComponent(ticket)}`);
+      es.onopen = () => setState('open');
+      es.onmessage = (e) => setLines((prev) => [...prev.slice(-199), String(e.data).slice(0, 300)]);
+      es.onerror = () => setState((prev) => (prev === 'open' ? 'error' : 'error'));
+    })();
+    return () => { cancelled = true; es?.close(); };
   }, [authToken]);
 
   return (

@@ -1,7 +1,7 @@
 import { motion } from 'motion/react';
 import { MagneticButton } from '../animations/MagneticButton';
-import { MorphingText } from '../animations/MorphingText';
 import { IntelligenceOrb } from '../animations/IntelligenceOrb';
+import { openDemoBooking } from '../contentBits';
 
 interface HeroSectionProps {
   t: any;
@@ -10,11 +10,12 @@ interface HeroSectionProps {
   onCtaClick?: () => void;
 }
 
-export const HeroSection: React.FC<HeroSectionProps> = ({ t, language, darkMode, onCtaClick }) => {
-  const morphingPhrases = language === 'en'
-    ? ['Intelligence.', 'Relationships.', 'Growth.', 'Success.']
-    : ['الذكاء.', 'العلاقات.', 'النمو.', 'النجاح.'];
-
+export const HeroSection: React.FC<HeroSectionProps> = ({
+  t,
+  language,
+  darkMode,
+  onCtaClick,
+}) => {
   const scrollToSection = (href: string) => {
     const element = document.querySelector(href);
     if (element) {
@@ -23,8 +24,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ t, language, darkMode,
   };
 
   return (
-    <section className="min-h-screen flex items-center pt-[80px] pb-[40px] px-6 md:px-12 lg:px-20 relative overflow-hidden">
-      {/* Grid background */}
+    <section className="relative overflow-hidden pt-[120px] pb-16 md:pb-24 px-6 md:px-12 lg:px-20">
       <div
         className="absolute inset-0 pointer-events-none"
         style={{
@@ -36,58 +36,41 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ t, language, darkMode,
         }}
       />
 
-      {/* Split Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-[55%_45%] gap-8 lg:gap-4 max-w-[1300px] mx-auto w-full relative z-10 items-center">
-
-        {/* Left: Content -- RTL-aware alignment */}
+      <div className="max-w-[1200px] mx-auto grid grid-cols-1 lg:grid-cols-[52%_48%] gap-10 items-center relative z-10">
         <div className="text-left rtl:text-right">
-          {/* Pills */}
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5 }}
             className="flex flex-wrap gap-2 mb-8"
           >
-            <div className="pill">
-              <span className="w-1.5 h-1.5 rounded-full u-bg-success mr-1.5 rtl:mr-0 rtl:ml-1.5" />
-              <span className="type-caption font-bold tracking-[0.12em] uppercase">{t.hero.nowLive}</span>
-            </div>
-            <div className="pill">
-              <span className="w-1.5 h-1.5 rounded-full u-bg-info mr-1.5 rtl:mr-0 rtl:ml-1.5" />
-              <span className="type-caption font-bold tracking-[0.12em] uppercase">{t.hero.majlisMode}</span>
-            </div>
-            <div className="pill">
-              <span className="w-1.5 h-1.5 rounded-full u-bg-info mr-1.5 rtl:mr-0 rtl:ml-1.5" />
-              <span className="type-caption font-bold tracking-[0.12em] uppercase">{t.hero.v2030Engine}</span>
-            </div>
+            {t.hero.badges.map((badge: string, idx: number) => (
+              <div key={idx} className="pill">
+                <span className="w-1.5 h-1.5 rounded-full u-bg-info" />
+                <span className="type-caption font-bold tracking-[0.12em] uppercase">{badge}</span>
+              </div>
+            ))}
           </motion.div>
 
-          {/* Title */}
           <motion.h1
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5, delay: 0.1 }}
-            className="text-[clamp(28px,4vw,52px)] font-extralight tracking-[-0.02em] leading-[1.12] text-app-text mb-2"
+            className="text-[clamp(28px,4vw,52px)] font-extralight tracking-[-0.02em] leading-[1.12] text-app-text mb-3"
           >
-            <span className="block">{t.hero.line1}</span>
-            <span className="block">{t.hero.line2}</span>
-            <span className="block font-bold text-[var(--accent-default)]">
-              {t.hero.line3.split(' ').slice(0, -1).join(' ')}{' '}
-              <MorphingText phrases={morphingPhrases} interval={3000} />
-            </span>
+            <span className="block">{t.hero.title}</span>
+            <span className="block font-bold text-[var(--accent-default)]">{t.hero.titleAccent}</span>
           </motion.h1>
 
-          {/* Subtitle */}
           <motion.p
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5, delay: 0.2 }}
-            className="mt-5 text-sm font-normal leading-[1.8] opacity-50 max-w-[460px]"
+            className="mt-5 text-sm font-normal leading-[1.8] opacity-70 max-w-[520px]"
           >
             {t.hero.subtitle}
           </motion.p>
 
-          {/* CTAs */}
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -96,20 +79,28 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ t, language, darkMode,
           >
             <MagneticButton
               onClick={onCtaClick}
-              className="px-8 py-3.5 rounded-lg bg-[var(--accent-default)] text-[var(--text-on-accent)] text-sm font-medium uppercase tracking-wide hover:bg-[var(--accent-hover)] transition-all"
+              className="px-8 py-3.5 rounded-lg bg-[var(--accent-default)] text-[var(--text-on-accent)] text-sm font-medium hover:opacity-90 transition-all"
             >
-              {t.hero.ctaPrimary}
+              {t.hero.primaryCta}
             </MagneticButton>
             <MagneticButton
-              onClick={() => scrollToSection('#pricing')}
-              className="px-8 py-3.5 rounded-lg border border-app-border text-app-text text-sm font-medium uppercase tracking-wide hover:bg-app-surface transition-all"
+              onClick={() => openDemoBooking(t)}
+              className="px-8 py-3.5 rounded-lg border border-app-border text-app-text text-sm font-medium hover:bg-app-surface transition-all"
             >
-              {t.hero.ctaSecondary}
+              {t.hero.secondaryCta}
             </MagneticButton>
           </motion.div>
+
+          <motion.p
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.5, delay: 0.4 }}
+            className="mt-4 type-caption opacity-60 text-app-text"
+          >
+            {t.hero.reassurance}
+          </motion.p>
         </div>
 
-        {/* Right: 3D Intelligence Orb */}
         <motion.div
           initial={{ opacity: 0, scale: 0.8 }}
           animate={{ opacity: 1, scale: 1 }}

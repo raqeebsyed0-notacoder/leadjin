@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as http from 'http';
+import { createHash } from 'crypto';
 import Database from 'better-sqlite3';
 import { waitForHealth } from './harness-health';
 import { resolve } from 'path';
@@ -236,8 +237,9 @@ describe('1. Session revocation', () => {
     try {
       resetToken = `rs_${unique()}`;
       db.prepare(
-        "INSERT INTO password_reset_tokens (user_id, token, expires_at) VALUES (?, ?, datetime('now','+1 hour'))",
-      ).run(user.id, resetToken);
+        // L1.5 (transform): the merged server stores only the SHA-256 hash (token NULL).
+        "INSERT INTO password_reset_tokens (user_id, token, token_hash, expires_at) VALUES (?, NULL, ?, datetime('now','+1 hour'))",
+      ).run(user.id, createHash('sha256').update(resetToken, 'utf8').digest('hex'));
     } finally {
       db.close();
     }

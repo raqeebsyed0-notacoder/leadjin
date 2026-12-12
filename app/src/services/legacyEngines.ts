@@ -2,13 +2,13 @@
  * legacyEngines.ts — optional, degrading adapters that re-wire the ORIG
  * discovery engines (jobspy / kimi / crawl4ai) to the shared pipeline.
  *
- * ORIG (read-only, never written):
- *   /home/euphoria/LEADJIN COMPLETE FOLDER/LEADJIN SEPERATE BUSINESS MODULE/leadjin/leadjin/src/services/
- *     jobspyDiscovery.ts, kimiDiscovery.ts, crawl4aiDiscovery.ts,
- *     leadRouter.ts, campaignOrchestrator.ts, gmailPoller.ts
- *   /home/euphoria/LEADJIN COMPLETE FOLDER/LEADJIN SEPERATE BUSINESS MODULE/leadjin/leadjin/src/components/ApprovalQueue.tsx
- *   /home/euphoria/LEADJIN COMPLETE FOLDER/LEADJIN SEPERATE BUSINESS MODULE/leadjin/leadjin/scripts/
- *     seed_approvals_test.cjs, shot_approvals.py, crawl-phases.sh, stress-test.sh
+ * ORIG (read-only, never written): the preserved separate-module tree, kept
+ * verbatim under `preserved-orig-only/` (sha256 recorded in its README.md):
+ *   src/services/jobspyDiscovery.ts, kimiDiscovery.ts, crawl4aiDiscovery.ts,
+ *   leadRouter.ts, campaignOrchestrator.ts, gmailPoller.ts
+ *   src/components/ApprovalQueue.tsx
+ *   scripts/seed_approvals_test.cjs, shot_approvals.py, crawl-phases.sh,
+ *   stress-test.sh
  *
  * Mapping (this module inlines the plain-fetch adapter logic of the three
  * ORIG discovery files; they are 60-120 line, single-purpose HTTP adapters):

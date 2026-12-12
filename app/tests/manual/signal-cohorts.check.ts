@@ -56,7 +56,10 @@ try {
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
   ).run('lead-b', 'Company B', 'news', 'low confidence', 'https://example.sa/n', 10, 0);
 
-  const all = buildCohort(db, {});
+  db.prepare('UPDATE leads SET user_id = 1').run();
+  db.prepare('UPDATE intent_signals SET user_id = 1').run();
+
+  const all = buildCohort(db, {}, 1);
   // live + attached: lead-a funding, lead-b hiring, lead-b news (low confidence is
   // only dropped when the caller asks for a minimum). Dismissed and orphan excluded.
   check('buildCohort returns only live, attached signals', all.count === 3, `count=${all.count}`);
@@ -65,21 +68,21 @@ try {
     all.members.every((m) => m.confirming_url && m.reason.includes(String(m.confirming_url))),
   );
 
-  const funding = buildCohort(db, { signalType: 'funding' });
+  const funding = buildCohort(db, { signalType: 'funding' }, 1);
   check('cohort filters by intent type', funding.count === 1 && funding.members[0].lead_id === 'lead-a');
   check('the live count matches the rows returned', funding.count === funding.members.length);
 
-  const strong = buildCohort(db, { minConfidence: 70 });
+  const strong = buildCohort(db, { minConfidence: 70 }, 1);
   check(
     'a dismissed and an orphan signal are both excluded',
     strong.count === 1 && strong.members.every((m) => m.lead_id !== 'lead-ghost'),
   );
 
-  const none = buildCohort(db, { signalType: 'does-not-exist' });
+  const none = buildCohort(db, { signalType: 'does-not-exist' }, 1);
   check('an empty cohort returns zero, not invented rows', none.count === 0 && none.members.length === 0);
 
-  const saved = saveCohort(db, 'Funding KSA', { signalType: 'funding' });
-  const listed = listCohorts(db);
+  const saved = saveCohort(db, 'Funding KSA', { signalType: 'funding' }, 1);
+  const listed = listCohorts(db, 1);
   check(
     'saveCohort and listCohorts round-trip',
     saved.name === 'Funding KSA' && listed.length === 1 && listed[0].filters.signalType === 'funding',

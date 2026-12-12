@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
+import { resolveProposalDir, resolveRuntimeDbPath } from "../src/services/appPaths.js";
 
-const dbPath = process.env.DATABASE_PATH || "/home/euphoria/euphoria-v2/work/leadjin/app/leadjin.db";
+const dbPath = resolveRuntimeDbPath();
 const db = new Database(dbPath, { readonly: true });
 const lead = db
   .prepare(
@@ -33,7 +34,7 @@ const out: any = { lead: { company: lead.company, website: lead.website, industr
 const en = buildProposalContent({ lead: leadShape, operator: { name: "Euphoria Experiences" }, locale: "en" });
 const ar = buildProposalContent({ lead: leadShape, operator: { name: "Euphoria Experiences" }, locale: "ar" });
 
-const dir = "/home/euphoria/euphoria-v2/work/leadjin/proposals";
+const dir = resolveProposalDir();
 out.en = await writeProposalFiles(en, leadShape, { dir, stem: "sample-en" });
 out.ar = await writeProposalFiles(ar, leadShape, { dir, stem: "sample-ar" });
 

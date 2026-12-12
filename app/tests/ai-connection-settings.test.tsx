@@ -19,7 +19,13 @@ import AiConnectionSettings from '../src/components/AiConnectionSettings';
 const TOKEN = 'build-c-token';
 
 const jsonResponse = (body: unknown, ok = true, status = 200) =>
-  ({ ok, status, json: () => Promise.resolve(body) }) as unknown as Response;
+  ({
+    ok,
+    status,
+    statusText: ok ? 'OK' : 'Not Found',
+    json: () => Promise.resolve(body),
+    text: () => Promise.resolve(JSON.stringify(body)),
+  } as unknown as Response);
 
 function installFetch(handler: (url: string, init: RequestInit) => Promise<Response>) {
   const mock = vi.fn(handler);
@@ -129,6 +135,9 @@ describe('AiConnectionSettings', () => {
   });
 
   it('shows a real success with the model and latency, and never sends a key on test', async () => {
+    // The api client authenticates from localStorage (the app stores the token
+    // there at login); the authToken prop is not what the client reads.
+    localStorage.setItem('leadjin_token', TOKEN);
     const fetchMock = installFetch(async (url, init) => {
       const method = init.method ?? 'GET';
       if (String(url) === '/api/settings/model' && method === 'GET') return jsonResponse(savedKeyStatus);

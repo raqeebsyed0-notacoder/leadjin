@@ -1,0 +1,10 @@
+
+ RUN  v4.1.2 /home/euphoria/euphoria-v2/work/leadjin/lane-L1.4b/app
+
+
+ Test Files  1 passed (1)
+      Tests  13 passed (13)
+   Start at  07:32:58
+   Duration  272ms (transform 53ms, setup 0ms, import 72ms, tests 133ms, environment 0ms)
+
+NEW EXIT:0

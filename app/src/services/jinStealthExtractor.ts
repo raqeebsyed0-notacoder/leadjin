@@ -118,7 +118,6 @@ export interface JinWorkLogEntry {
 
 export interface JinExtractionConfig {
   geminiApiKey: string;
-  linkedinSessionCookie?: string;
   headless?: boolean;
   maxStakeholders?: number;
   verifyEmails?: boolean;
@@ -378,92 +377,6 @@ async function extractFromWebsite(page: Page, domain: string): Promise<{ emails:
   };
 }
 
-/**
- * Search LinkedIn for stakeholders (requires authentication)
- */
-async function searchLinkedIn(
-  page: Page,
-  domain: string,
-  companyName: string | undefined,
-  stakeholders: Array<{ name: string; title: string; relevance: number }>,
-  sessionCookie?: string
-): Promise<Array<Partial<JinStakeholder>>> {
-  const results: Array<Partial<JinStakeholder>> = [];
-  
-  if (!sessionCookie) {
-    console.log('[Jin] No LinkedIn session cookie provided, skipping LinkedIn extraction');
-    return results;
-  }
-  
-  try {
-    // Set LinkedIn session cookie
-    await page.setCookie({
-      name: 'li_at',
-      value: sessionCookie,
-      domain: '.linkedin.com',
-      path: '/',
-      httpOnly: true,
-      secure: true
-    });
-    
-    for (const stakeholder of stakeholders.slice(0, 3)) {
-      try {
-        const searchQuery = `${stakeholder.name} ${companyName || domain}`;
-        const searchUrl = `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(searchQuery)}`;
-        
-        await page.goto(searchUrl, { waitUntil: 'networkidle2', timeout: 15000 });
-        await new Promise(r => setTimeout(r, 2000)); // Human-like delay
-        
-        // Extract LinkedIn profile data
-        const profileData = await page.evaluate(() => {
-          const cards = document.querySelectorAll('.reusable-search__result-container');
-          const data: Array<{ name: string; title: string; linkedinUrl: string; connectionDegree?: string }> = [];
-          
-          cards.forEach(card => {
-            const nameEl = card.querySelector('.app-aware-link span[aria-hidden="true"]');
-            const titleEl = card.querySelector('.entity-result__primary-subtitle');
-            const linkEl = card.querySelector('.app-aware-link');
-            const connectionBadge = card.querySelector('.entity-result__badge-text');
-            
-            if (nameEl && linkEl) {
-              data.push({
-                name: nameEl.textContent?.trim() || '',
-                title: titleEl?.textContent?.trim() || '',
-                linkedinUrl: linkEl.getAttribute('href')?.split('?')[0] || '',
-                connectionDegree: connectionBadge?.textContent?.includes('1st') ? '1' : 
-                                  connectionBadge?.textContent?.includes('2nd') ? '2' : '3'
-              });
-            }
-          });
-          
-          return data;
-        });
-        
-        if (profileData.length > 0) {
-          const match = profileData[0];
-          results.push({
-            name: stakeholder.name,
-            title: stakeholder.title,
-            linkedinUrl: match.linkedinUrl,
-            linkedinConnectionDegree: parseInt(match.connectionDegree || '3') as 1 | 2 | 3,
-            vision2030Relevance: stakeholder.relevance,
-            extractionMethod: 'linkedin_authenticated_search'
-          });
-        }
-        
-        // Respectful delay between searches
-        await new Promise(r => setTimeout(r, 3000 + Math.random() * 2000));
-        
-      } catch (error: any) {
-        console.warn(`[Jin] LinkedIn search failed for ${stakeholder.name}:`, error.message);
-      }
-    }
-  } catch (error: any) {
-    console.warn('[Jin] LinkedIn extraction failed:', error.message);
-  }
-  
-  return results;
-}
 
 /**
  * Verify email using SMTP handshake
@@ -596,40 +509,6 @@ export async function runStealthExtraction(
       websiteData.emails.length > 0 ? 'success' : 'info'
     );
     
-    // Step 3: LinkedIn search (if authenticated)
-    job.progress = 50;
-    if (config.linkedinSessionCookie) {
-      logAction(job, 'LinkedIn Intelligence', 'Accessing LinkedIn with authenticated session...', 'info');
-      
-      const linkedInData = await searchLinkedIn(
-        page,
-        job.domain,
-        job.companyName,
-        geminiResults,
-        config.linkedinSessionCookie
-      );
-      
-      logAction(
-        job,
-        'LinkedIn Data Extracted',
-        `Found ${linkedInData.length} LinkedIn profiles`,
-        linkedInData.length > 0 ? 'success' : 'warning'
-      );
-      
-      // Merge LinkedIn data with model-extracted results
-      linkedInData.forEach(liStakeholder => {
-        const existing = geminiResults.find(g => 
-          g.name.toLowerCase().includes(liStakeholder.name?.toLowerCase() || '') ||
-          liStakeholder.name?.toLowerCase().includes(g.name.toLowerCase())
-        );
-        
-        if (existing && liStakeholder.linkedinUrl) {
-          // Update with LinkedIn data
-        }
-      });
-    } else {
-      logAction(job, 'LinkedIn Skipped', 'No authenticated session available', 'warning');
-    }
     
     // Step 4: Build stakeholder profiles
     job.progress = 70;

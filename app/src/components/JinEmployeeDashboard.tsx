@@ -17,8 +17,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, Bot, Loader2, RotateCcw, Send, X } from 'lucide-react';
 import { STREAM_KINDS, type StreamEvent } from '../services/stream';
+import { mintStreamTicket } from '../utils/streamTicket';
 import { EmptyState } from './EmptyState';
 import { renderJinContent } from './JinMessageRenderer';
+import { api } from '@/src/api/client';
 
 type Language = 'en' | 'ar';
 
@@ -162,16 +164,7 @@ const JinEmployeeDashboard: React.FC<JinDashboardProps> = ({
       append({ role: 'user', content: cleanProse(text, lang) });
 
       try {
-        const response = await fetch('/api/jin/chat', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${authToken}`,
-          },
-          body: JSON.stringify({ message: text }),
-        });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const data = await response.json().catch(() => ({}));
+        const data = await api.post('/api/jin/chat', { message: text });
         append({
           role: 'assistant',
           content: cleanProse(data?.reply ?? copy.errorTitle, lang),
@@ -232,12 +225,20 @@ const JinEmployeeDashboard: React.FC<JinDashboardProps> = ({
 
   useEffect(() => {
     if (!isOpen || !authToken || typeof EventSource === 'undefined') return;
-    let source: EventSource;
-    try {
-      source = new EventSource(`/api/jin/stream?token=${encodeURIComponent(authToken)}`);
-    } catch {
-      return; // no stream endpoint — the chat round trip still shows working state
-    }
+    let cancelled = false;
+    let source: EventSource | undefined;
+    // L1.5: short-lived stream ticket (?ticket=), never the session token in a URL.
+    void (async () => {
+      const ticket = await mintStreamTicket(authToken);
+      if (cancelled || !ticket) return;
+      try {
+        source = new EventSource(`/api/jin/hunt/stream?ticket=${encodeURIComponent(ticket)}`);
+      } catch {
+        return; // no stream endpoint — the chat round trip still shows working state
+      }
+      STREAM_KINDS.forEach((kind) => source!.addEventListener(kind, onEvent));
+      source.addEventListener('error', onError);
+    })();
 
     const onEvent = (event: MessageEvent<string>) => {
       try {
@@ -248,15 +249,16 @@ const JinEmployeeDashboard: React.FC<JinDashboardProps> = ({
     };
     const onError = () => {
       // Endpoint absent or connection dropped: fall back to chat-only signalling.
-      source.close();
+      source?.close();
     };
 
-    STREAM_KINDS.forEach((kind) => source.addEventListener(kind, onEvent));
-    source.addEventListener('error', onError);
     return () => {
-      STREAM_KINDS.forEach((kind) => source.removeEventListener(kind, onEvent));
-      source.removeEventListener('error', onError);
-      source.close();
+      cancelled = true;
+      if (source) {
+        STREAM_KINDS.forEach((kind) => source!.removeEventListener(kind, onEvent));
+        source.removeEventListener('error', onError);
+        source.close();
+      }
     };
   }, [applyStreamEvent, authToken, isOpen]);
 

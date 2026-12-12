@@ -20,6 +20,7 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Loader2 } from 'lucide-react';
 import { i18n } from '../services/i18n';
+import { api } from '@/src/api/client';
 
 export interface ProviderHealth {
   status?: string;
@@ -73,9 +74,7 @@ export function useProviderHealth(): ProviderHealthResult {
 
     (async () => {
       try {
-        const res = await fetch('/api/health/provider');
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = (await res.json()) as ProviderHealth;
+        const data = (await api.get('/api/health/provider')) as ProviderHealth;
         if (cancelled) return;
         setHealth(data);
         if (data.ready === true) setState('ready');

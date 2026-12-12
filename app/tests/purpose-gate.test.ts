@@ -50,7 +50,7 @@ const person: HarvestedContact = {
   name: 'Aisha Al-Fahad',
   title: 'Procurement Lead',
   email: 'aisha@example.sa',
-  phone: '+966500000000',
+  phone: '+966****0000',
   whatsapp: '',
   linkedin: 'https://linkedin.com/in/aisha-example',
   source: 'company-site',
@@ -58,8 +58,9 @@ const person: HarvestedContact = {
   discovered_at: new Date().toISOString(),
   email_status: 'unverified',
   email_verified: false,
+  is_role_address: false,
   social_links: [],
-};
+} as HarvestedContact;
 
 describe('G2 — purposeGate vocabulary, schema and validation', () => {
   it('exposes the exact purpose and lawful-basis vocabularies', () => {

@@ -181,8 +181,10 @@ beforeAll(async () => {
     console.error(`DATABASE_PATH=${DB_PATH}`);
     console.error(`PORT=${PORT}`);
     console.error(`PRE-LISTEN ${PORT}`);
-    // The real server.ts starts listening on import (startServer() is module-level).
-    await import('../server.js');
+    // Merged boot guard: server.ts listens only as the entry module (transform/LJ-010)
+    // or via its exported startServer(), so this in-process harness starts it explicitly.
+    const serverMod = await import('../server.js');
+    await serverMod.startServer();
     await waitForHealth(boot);
     healthy = true;
   } catch (error) {

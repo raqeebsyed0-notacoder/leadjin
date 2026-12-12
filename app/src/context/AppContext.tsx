@@ -8,6 +8,7 @@
  */
 
 import React, { createContext, useContext, useState, useCallback } from 'react';
+import { api } from '@/src/api/client';
 import type { LeadjinLead } from '../services/geminiService';
 
 // Types
@@ -139,13 +140,8 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
   const refreshLeads = useCallback(async () => {
     if (!authToken) return;
     try {
-      const res = await fetch('/api/leads', {
-        headers: { 'Authorization': `Bearer ${authToken}` }
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setCrmLeads(data);
-      }
+      const data = await api.get('/api/leads');
+      setCrmLeads(data);
     } catch (err) {
       console.error('Failed to refresh leads:', err);
     }

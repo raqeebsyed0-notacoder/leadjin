@@ -8,7 +8,8 @@ import express from "express";
 import { createServer as createViteServer } from "vite";
 import path from "path";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync } from "fs";
-import { fileURLToPath } from "url";
+import { fileURLToPath, pathToFileURL } from "url";
+import { createRequire } from "module";
 import dotenv from "dotenv";
 import nodemailer from "nodemailer";
 import type { Transporter } from "nodemailer";
@@ -16,6 +17,13 @@ import { google } from "googleapis";
 import Database from "better-sqlite3";
 import { sendViaAgentMail, AgentMailError, agentMailConfigured } from "./src/services/agentmailTransport.js";
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "crypto";
+import { addUnsubscribeFooter } from "./src/services/unsubscribeFooter.js";
+import {
+  unsubscribeUrl,
+  verifyUnsubscribeToken,
+  calendarFeedToken,
+  verifyCalendarFeedToken,
+} from "./src/services/tokenLinks.js";
 import bcrypt from "bcryptjs";
 import rateLimit from "express-rate-limit";
 import helmet from "helmet";
@@ -32,9 +40,24 @@ import {
   runHarvestJob,
 } from "./src/services/harvestJobs.js";
 import type { LeadjinLead } from "./src/services/geminiService.ts";
-import { getGenAI, resolveModel, LEADJIN_PROVIDER, type UserAiPreferences, runWithUserAiPreferences, clearUserAiPreferences } from "./src/services/genaiClient.js";
+import { getGenAI, resolveModel, LEADJIN_PROVIDER, type UserAiPreferences, runWithUserAiPreferences, clearUserAiPreferences, runWithCallerContext, clearCallerContext } from "./src/services/genaiClient.js";
+import { installModelUsage } from "./src/services/modelUsage.js";
 import { waterfallEnrichment } from './src/services/waterfallEnrichment.js';
 import { assertDatabaseIntact } from './src/services/dbGuard.js';
+import {
+  createLivenessHandler,
+  createReadinessHandler,
+  evaluateReadiness,
+  EXPECTED_SCHEMA_VERSION,
+  type ReadinessCheck,
+} from './src/services/readiness.js';
+import { metrics } from './src/services/metrics.js';
+import {
+  REQUEST_STARTED_AT,
+  correlationIdFromHeaders,
+  durationSince,
+  logHttpError,
+} from './src/services/structuredLog.js';
 import { enrichLead, enqueueEnrichment, enrichBatch, getQueueItem, getEnrichmentStats, type EnrichmentInput, setDatabase } from './src/services/enrichmentEngine.js';
 import {
   checkEnrichmentCredits,
@@ -47,10 +70,12 @@ import {
 } from './src/enrichmentCredits.js';
 import { initPreCrawlTables, runPreCrawlBatch, getPreCrawlStats, lookupCompany, lookupPerson, searchPeople, startPerpetualCrawl, runDailyVerification, KSA_CITIES, INDUSTRIES, CRAWL_PHASES } from './src/services/preCrawler.js';
 import { initEnrichmentTables } from './src/services/enrichmentCache.js';
-import { whatsappService } from './src/services/whatsappService.js';
+import { formatPhone } from "./src/services/whatsappService.js";
 import { intentSignalService } from './src/services/intentSignals.js';
 import { createCompleteJinRouter } from './src/services/jinCompleteRoutes.js';
 import { createJinHuntStreamRouter } from './src/services/jinHuntStream.js';
+import { hashToken, newRawToken, findByRawToken, ensureHashedTokenSchema, issueStreamTicket, resolveStreamTicket, isExpired } from './src/services/tokenHash.js';
+import { ensureRotatingAuthSchema, mountRotatingAuth, issueSessionBundle } from './src/services/rotatingAuth.js';
 import { createArtisanRouter } from './src/services/artisanRoutes.js';
 import { assertSendable, ensureSuppressionSchema, suppress } from './src/services/suppressionGate.js';
 // Autopilot v1 producers (wiring lane). All routes below use the existing requireAuth helper.
@@ -129,6 +154,7 @@ import { tripleVerify } from './src/services/sovereignVerifier.js';
 import { createModelSettingsRouter, decryptApiKey as decryptStoredApiKey } from './src/services/modelSettingsRoutes.js';
 import { createModelCatalogRouter } from './src/services/modelCatalogRoutes.js';
 import { createDatasetRouter } from './src/services/datasetRoutes.js';
+import { createMcpRouter } from './src/mcp/router.js'; // L3.2: MCP tool surface (LJ-044)
 import { craftOutreach, type LeadProfile, type OutreachContext } from './src/services/visionStrategist.js';
 import { ProtocolManager, type ClassifyOptions } from './src/services/protocolManager.js';
 import { verifyEmailSMTP, verifyPhoneHLR, verifyRegionalHQ } from './src/services/jinHandsVerifier.js';
@@ -151,6 +177,63 @@ import {
   getPipelineMetrics,
   type UpdateIntelligenceInput
 } from './src/services/intelligenceHub.js';
+
+// ── L2.1: Express 4 async rejection propagation (vendored express-async-errors v3.1.1, MIT) ──
+// Express 4 does not catch async handler rejections. This replicates the
+// upstream patch (same algorithm, same MIT licence) so every Layer/Router
+// handler is wrapped: the wrapper preserves fn.length and forwards a
+// rejected promise to next(err), where the global error middleware
+// answers with the stable { error, code } JSON shape.
+const nodeRequire = createRequire(import.meta.url);
+const LayerModule: any = nodeRequire("express/lib/router/layer");
+const RouterModule: any = nodeRequire("express/lib/router");
+
+const last = (arr: any[] = []) => arr[arr.length - 1];
+const noop = Function.prototype;
+
+function copyFnProps(oldFn: any, newFn: any): any {
+  Object.keys(oldFn).forEach((key: string) => {
+    newFn[key] = oldFn[key];
+  });
+  return newFn;
+}
+
+function wrapAsyncLayerHandle(fn: any): any {
+  const newFn = function newFn(this: any, ...args: any[]): any {
+    const ret = fn.apply(this, args);
+    const next = (args.length === 5 ? args[2] : last(args)) || noop;
+    if (ret && typeof ret.catch === "function") {
+      ret.catch((err: any) => next(err));
+    }
+    return ret;
+  };
+  Object.defineProperty(newFn, "length", {
+    value: fn.length,
+    writable: false,
+  });
+  return copyFnProps(fn, newFn);
+}
+
+function patchRouterParam(): void {
+  const originalParam = RouterModule.prototype.constructor.param;
+  RouterModule.prototype.constructor.param = function param(this: any, name: any, fn: any) {
+    fn = wrapAsyncLayerHandle(fn);
+    return originalParam.call(this, name, fn);
+  };
+}
+
+Object.defineProperty(LayerModule.prototype, "handle", {
+  enumerable: true,
+  get(this: any) {
+    return this.__handle;
+  },
+  set(fn: any) {
+    this.__handle = wrapAsyncLayerHandle(fn);
+  },
+});
+
+patchRouterParam();
+
 dotenv.config();
 
 // AI-backed routes must fail closed with 503 when the configured provider is
@@ -172,9 +255,9 @@ function providerErrorResponse(res: any, error: unknown, message: string) {
   // already sent by the handler or by any wrapper cannot raise ERR_HTTP_HEADERS_SENT.
   if (res.headersSent || res.writableEnded) return;
   if (isProviderUnavailable(error)) {
-    return res.status(503).json({ error: 'AI provider unavailable', message });
+    return res.status(503).json({ error: 'AI provider unavailable', code: 'provider_unavailable' });
   }
-  return res.status(500).json({ error: message });
+  return res.status(500).json({ error: 'Internal Server Error', code: 'internal_error' });
 }
 
 // --- FOUNDER MODE Configuration ---
@@ -192,8 +275,10 @@ class RateLimitSkipError extends Error {
 }
 
 // ── Observability: redacted structured JSON logs with size-based rotation ────
-// Every console call is mirrored as one JSON line. Founder email addresses and
-// raw Error objects are redacted before anything reaches stdout or the file.
+// Every console call is mirrored as one JSON line. Founder email addresses,
+// token-shaped values and credential-shaped keys are redacted before anything
+// reaches stdout or the file. Error objects are reduced to name, message and
+// code (see redactLogValue) so failures stay diagnosable.
 const LOG_FILE = process.env.LEADJIN_LOG_FILE
   ? path.resolve(process.env.LEADJIN_LOG_FILE)
   : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../logs/leadjin/server.jsonl');
@@ -203,12 +288,33 @@ const FOUNDER_EMAIL_RE = FOUNDER_EMAIL
   ? new RegExp(FOUNDER_EMAIL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi')
   : null;
 const SENSITIVE_KEY_RE = /^(password|passwd|secret|token|authorization|api[_-]?key|cookie|set-cookie)$/i;
+// L1.5: a string log arg may still embed a URL carrying ?token=/reset= values.
+// Redact those query values so no raw bearer secret (session, reset, stream
+// ticket) ever reaches the access log surface, whatever call site logs it.
+function redactTokenQueryValues(value: string): string {
+  return value
+    .replace(/([?&](?:token|reset|ticket)=)[^&\s"'<]+/gi, '$1[redacted]')
+    .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, '$1[redacted]');
+}
 
 function redactLogValue(value: unknown, depth = 0, seen = new WeakSet<object>()): unknown {
-  if (value instanceof Error) return '[Error redacted]';
+  if (value instanceof Error) {
+    // A raw Error object carries no enumerable fields (message/name/code are
+    // non-enumerable), so logging it verbatim hid every failure behind
+    // "[Error redacted]" — including the test-mode database-init failure that
+    // silently degraded the gate run to an empty in-memory schema. Reduce it
+    // to a safe, diagnosable form instead: name, code and the message passed
+    // through the same string redaction, truncated. No stack (paths only, no
+    // diagnostic value beyond the message).
+    const code = (value as { code?: unknown }).code;
+    const noFounder = FOUNDER_EMAIL_RE ? value.message.replace(FOUNDER_EMAIL_RE, '[redacted-founder-email]') : value.message;
+    const message = redactTokenQueryValues(noFounder).slice(0, 500);
+    return `${value.name}: ${message}${typeof code === 'string' && code ? ` (code=${code})` : ''}`;
+  }
   if (typeof value === 'bigint') return value.toString();
   if (typeof value === 'string') {
-    return FOUNDER_EMAIL_RE ? value.replace(FOUNDER_EMAIL_RE, '[redacted-founder-email]') : value;
+    const noFounder = FOUNDER_EMAIL_RE ? value.replace(FOUNDER_EMAIL_RE, '[redacted-founder-email]') : value;
+    return redactTokenQueryValues(noFounder);
   }
   if (value === null || typeof value !== 'object') return value;
   if (Buffer.isBuffer(value)) return '[Buffer redacted]';
@@ -493,6 +599,20 @@ const __dirname = path.dirname(__filename);
 const PROJECT_ROOT = process.env.LEADJIN_PROJECT_ROOT || __dirname;
 
 const app = express();
+
+// LJ-14.2: start-time stamp so the error-boundary structured log can report a
+// real duration_ms, plus request counting on response finish (the one place
+// every outcome — success or error — is seen exactly once, so error_rate is
+// truthful). Errors by code are recorded at the error handler below.
+app.use((req: express.Request, res: express.Response, next: express.NextFunction) => {
+  (req as any)[REQUEST_STARTED_AT] = Date.now();
+  res.on('finish', () => {
+    const routePattern = (req as any).route?.path as string | undefined;
+    const metricRoute = `${req.method} ${((req.baseUrl ?? '') + (routePattern ?? '')) || 'unmatched'}`;
+    metrics.recordRequest(metricRoute, res.statusCode);
+  });
+  next();
+});
 const PORT = parseInt(process.env.PORT || '3001', 10);
 
 // Reverse-proxy trust: only the hops the operator names are trusted, and only
@@ -703,20 +823,50 @@ app.use('/api/verify', writeLimiter);             // canonical name; no handler 
 app.use('/api/verify-lead', writeLimiter);
 app.use('/api/pdpl', writeLimiter);               // covers /basis and /withdraw
 
-app.get("/api/health", (req, res) => {
-  const liveProvider = getLiveProviderInfo();
-  res.json({
-    status: "ok",
-    timestamp: new Date().toISOString(),
-    uptime: Math.round(process.uptime()),       // seconds since process start
-    version: APP_VERSION,
-    provider: liveProvider.provider,
-    db: (() => {
-      if (!db) return "initializing";
-      try { db.prepare('SELECT 1').get(); return "connected"; }
-      catch { return "disconnected"; }
-    })(),
-  });
+// Liveness: proves the process is up and nothing about dependencies. It must
+// stay 200 even when the database is unreachable, or an orchestrator would
+// restart a healthy process on every database blip.
+app.get("/api/health", createLivenessHandler({ version: APP_VERSION }));
+
+// Readiness: 200 only when the database is reachable AND the schema is the
+// version this build expects; otherwise 503 with a named reason. A fresh boot
+// before the schema is applied, or with the database unreachable, reports
+// ready=false here instead of a bare failure.
+const readinessChecks: ReadinessCheck[] = [
+  {
+    name: "database",
+    check: () => {
+      if (!db) return "database_not_initialized";
+      try {
+        db.prepare("SELECT 1").get();
+        return null;
+      } catch (error) {
+        return `database_unreachable: ${(error as Error).message}`;
+      }
+    },
+  },
+  {
+    name: "schema",
+    check: () => {
+      if (!db) return "database_not_initialized";
+      try {
+        const version = db.pragma("user_version", { simple: true }) as number;
+        return version === EXPECTED_SCHEMA_VERSION
+          ? null
+          : `schema_version_mismatch: expected ${EXPECTED_SCHEMA_VERSION}, found ${version}`;
+      } catch (error) {
+        return `schema_unreadable: ${(error as Error).message}`;
+      }
+    },
+  },
+];
+
+// LJ-14.2: keep the readiness gauge in step with the probe that just ran, so
+// the not_ready alert evaluates live state, not a stale setter.
+const readinessHandler = createReadinessHandler(readinessChecks);
+app.get("/api/health/ready", (req, res, next) => {
+  metrics.setReadiness(evaluateReadiness(readinessChecks).ready);
+  readinessHandler(req, res, next);
 });
 
 // ===========================================================================
@@ -802,7 +952,7 @@ app.get("/api/health/provider", (req, res) => {
 // VERIFIES it when that agent drives the app's own API. Tokens are scoped
 // (e.g. 'jin:drive') and expiring. This is an authorization channel, NOT a
 // provider key-gate: it does not gate normal user or AI traffic.
-const serviceTokenSecret = () => process.env.LEADJIN_ADMIN_SECRET || ''; // required at startup
+const serviceTokenSecret = (): string => ADMIN_SECRET; // ADMIN_SECRET is validated at startup (requireAdminSecret); no fallback to empty secret
 
 interface ServiceTokenPayload {
   sub: string;
@@ -1034,8 +1184,20 @@ try {
 } catch (error) {
   console.error("Failed to initialize database:", error);
   // In production, crash on DB failure. Only use in-memory for test environment
+  const explicitDbPath = process.env.DATABASE_PATH || process.env.DB_PATH;
   if (process.env.NODE_ENV === 'production') {
     console.error('[FATAL] Database connection failed in production. Exiting.');
+    process.exit(1);
+  } else if (process.env.NODE_ENV === 'test' && explicitDbPath && explicitDbPath !== ':memory:') {
+    // An explicitly configured database file that cannot be opened must fail
+    // here, named, at the point of failure. Falling back to an empty
+    // in-memory schema turned one real cause into dozens of unrelated
+    // "no such table" test failures across the whole gate suite (L7.2 run
+    // 48925803743). In-memory stays only for imports with no path configured.
+    console.error(
+      `[FATAL] Database failed to open at explicitly configured path ${explicitDbPath} in test mode. ` +
+      'Refusing the in-memory fallback: it would serve an empty schema. Fix the path/file, then rerun.',
+    );
     process.exit(1);
   } else if (process.env.NODE_ENV === 'test') {
     db = new Database(":memory:");
@@ -1046,7 +1208,16 @@ try {
   }
 }
 
+// L4.2 — install the per-user usage tracker on the app database. Every
+// genaiClient model call in this process now reserves budget and writes exactly
+// one model_usage row attributed to the request's caller (see withUsageAccounting).
+installModelUsage(db);
+
 // Initialize tables first (all columns consolidated — fresh DB has complete schema).
+// L7.2: rotating refresh tokens + PKCE/device-code schema and routes, mounted once.
+ensureRotatingAuthSchema(db);
+mountRotatingAuth(app, db);
+
 // The Intelligence Hub schema/migrations run after CREATE TABLE leads; see below.
 
 db.exec(`
@@ -1219,7 +1390,12 @@ db.exec(`
 
   CREATE TABLE IF NOT EXISTS sessions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    token TEXT UNIQUE NOT NULL,
+    -- L1.5: the credential itself is never kept here. token holds only a
+    -- cleared placeholder (NULL on new rows) and token_hash holds the SHA-256
+    -- of the presented bearer value; token is deliberately not UNIQUE because
+    -- every row now shares the empty/NULL sentinel.
+    token TEXT,
+    token_hash TEXT UNIQUE,
     user_id INTEGER NOT NULL,
     expires_at DATETIME NOT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -1236,7 +1412,10 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS password_reset_tokens (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
-    token TEXT UNIQUE NOT NULL,
+    -- L1.5: same as sessions — the raw token is never stored, only its SHA-256
+    -- in token_hash. token is nullable and not UNIQUE for the same reason.
+    token TEXT,
+    token_hash TEXT UNIQUE,
     expires_at DATETIME NOT NULL,
     used INTEGER DEFAULT 0,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -1307,6 +1486,12 @@ db.exec(`
 
 // Email safety: hard email-keyed suppression table (blocks addresses with no lead row).
 ensureSuppressionSchema(db);
+// L1.5: add token_hash columns to sessions / password_reset_tokens and back-fill
+// them from any plaintext rows (rehash migration). A live session presented
+// after this boot keeps working: its hash column is filled here, and any row
+// without one is rehashed on first use (see findByRawToken). Plaintext is
+// cleared by the writers below; legacy reads clear it on rehash.
+ensureHashedTokenSchema(db);
 // Autopilot v1 schema boot — idempotent CREATE TABLE IF NOT EXISTS, same DB handle.
 ensureConsentSchema(db);
 ensureAutopilotRunsSchema(db);
@@ -1573,8 +1758,8 @@ const verifyPassword = async (pw: string, hash: string) => bcrypt.compare(pw, ha
 const getUserFromToken = (req: express.Request): any | null => {
   const token = req.headers.authorization?.replace('Bearer ', '');
   if (!token) return null;
-  const session = db.prepare("SELECT * FROM sessions WHERE token = ? AND expires_at > datetime('now')").get(token) as any;
-  if (!session) return null;
+  const session = findByRawToken(db, 'sessions', token) as any;
+  if (!session || isExpired(session.expires_at)) return null;
   return db.prepare("SELECT * FROM users WHERE id = ?").get(session.user_id);
 };
 
@@ -1624,7 +1809,8 @@ const resetMonthlyIfNeeded = (userId: number) => {
 
 
 // --- Session Cleanup Job ---
-setInterval(() => {
+// LJ-011: the timer starts in startServer(); only the job body lives here.
+function runSessionCleanup() {
   try {
     const result = db.prepare("DELETE FROM sessions WHERE expires_at < datetime('now')").run();
     if (result.changes > 0) {
@@ -1633,7 +1819,7 @@ setInterval(() => {
   } catch (e: any) {
     console.error('[SessionCleanup] Error:', (e as Error).message);
   }
-}, 60 * 60 * 1000); // Run every hour
+}
 
 // --- API Key Encryption ---
 import { createCipheriv, createDecipheriv, scryptSync } from 'crypto';
@@ -1654,8 +1840,12 @@ function encryptApiKey(key: string): string {
 }
 
 function decryptApiKey(encryptedKey: string): string {
-  // Rows written before this fix may be plaintext; migrate them on read.
-  if (!encryptedKey.includes(':')) return encryptedKey;
+  // Rows written before this fix may be plaintext; migration must explicit.
+  if (!encryptedKey.includes(':')) {
+    throw new Error(
+      'ApiKey is not encrypted (missing "version:key" prefix); run migration to encrypt stored keys.'
+    );
+  }
   const [ivHex, authTagHex, encrypted] = encryptedKey.split(':');
   const iv = Buffer.from(ivHex, 'hex');
   const authTag = Buffer.from(authTagHex, 'hex');
@@ -1754,9 +1944,9 @@ app.post("/api/auth/register", async (req, res) => {
     grantEnrichmentCredits(user.id, 50, 'trial_grant', '50 free enrichment credits on trial signup');
   }
 
-  const token = randomBytes(32).toString('hex');
+  const token = newRawToken();
   const expires = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().replace('T', ' ').split('.')[0];
-  db.prepare("INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)").run(token, user.id, expires);
+  db.prepare("INSERT INTO sessions (token, token_hash, user_id, expires_at) VALUES (NULL, ?, ?, ?)").run(hashToken(token), user.id, expires);
   const subStatus = getSubscriptionStatus(user);
   res.json({ status: "registered", token, user: { ...user, founder: !!user.is_founder, subscription_status: subStatus.status, subscription_days_left: subStatus.daysLeft, subscription_active: subStatus.isActive } });
 });
@@ -1772,18 +1962,38 @@ app.post("/api/auth/login", async (req, res) => {
   if (!valid) return res.status(401).json({ error: "invalid credentials" });
   resetMonthlyIfNeeded(user.id);
   const fresh = db.prepare("SELECT id, email, subscription_plan, monthly_searches_used, monthly_searches_limit, subscription_expires_at, trial_ends_at, plan, is_founder, is_admin, ramadan_override FROM users WHERE id = ?").get(user.id) as any;
-  const token = randomBytes(32).toString('hex');
+  const token = newRawToken();
   const expires = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().replace('T', ' ').split('.')[0];
-  db.prepare("INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)").run(token, user.id, expires);
+  db.prepare("INSERT INTO sessions (token, token_hash, user_id, expires_at) VALUES (NULL, ?, ?, ?)").run(hashToken(token), user.id, expires);
   const subStatus = getSubscriptionStatus(fresh);
-  res.json({ status: "ok", token, user: { ...fresh, founder: !!fresh.is_founder, subscription_status: subStatus.status, subscription_days_left: subStatus.daysLeft, subscription_active: subStatus.isActive } });
+  // L7.2: also mint a 15-minute access token and a rotating 30-day refresh
+  // token. The legacy 30-day `token` stays in the response for the SPA and
+  // extension clients built by L7.1 (they read `token`); new native clients
+  // should use access_token + refresh_token and /api/auth/refresh.
+  const bundle = issueSessionBundle(db, user.id);
+  res.json({ status: "ok", token, access_token: bundle.accessToken, refresh_token: bundle.refreshToken, expires_in: bundle.expiresIn, refresh_expires_in: bundle.refreshExpiresIn, user: { ...fresh, founder: !!fresh.is_founder, subscription_status: subStatus.status, subscription_days_left: subStatus.daysLeft, subscription_active: subStatus.isActive } });
+});
+
+// --- SSE stream tickets (L1.5) ---------------------------------------------
+// EventSource cannot send Authorization headers, and the full session token
+// must never travel in a URL (access logs, history, referrers). The client
+// mints a short-lived (120 s), single-purpose ticket with its session header
+// first; only the ticket's hash is stored (stream_tickets.ticket_hash). The
+// ticket grants nothing but GET /api/jin/hunt/stream — it is not a session.
+// Prune expired tickets opportunistically on each mint.
+app.post("/api/auth/stream-ticket", (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  db.prepare("DELETE FROM stream_tickets WHERE expires_at <= ?").run(Date.now());
+  const ticket = issueStreamTicket(db, user.id);
+  res.json({ ticket, expires_in: 120 });
 });
 
 // Logout — delete session and clear cache
 app.post("/api/auth/logout", (req, res) => {
   const token = req.headers.authorization?.replace('Bearer ', '');
   if (token) {
-    db.prepare("DELETE FROM sessions WHERE token = ?").run(token);
+    db.prepare("DELETE FROM sessions WHERE token_hash = ? OR token = ?").run(hashToken(token), token);
     clearSessionCache(token);
   }
   res.json({ status: "ok" });
@@ -1797,9 +2007,9 @@ app.post("/api/auth/forgot", async (req, res) => {
   // Always return 200 to avoid email enumeration
   if (!user) return res.json({ status: "ok" });
 
-  const token = randomBytes(32).toString('hex');
+  const token = newRawToken();
   const expires = new Date(Date.now() + 60 * 60 * 1000).toISOString().replace('T', ' ').split('.')[0]; // 1 hour
-  db.prepare("INSERT INTO password_reset_tokens (user_id, token, expires_at) VALUES (?, ?, ?)").run(user.id, token, expires);
+  db.prepare("INSERT INTO password_reset_tokens (user_id, token, token_hash, expires_at) VALUES (?, NULL, ?, ?)").run(user.id, hashToken(token), expires);
 
   // The link must hit the reset handler. A link to the app root is a shell
   // that can never accept the token, so the path is the API route.
@@ -1844,13 +2054,13 @@ app.post("/api/auth/reset", async (req, res) => {
   if (!token || !password) return res.status(400).json({ error: "token and password required" });
   if (password.length < 8) return res.status(400).json({ error: "password must be at least 8 characters" });
 
-  const row = db.prepare("SELECT * FROM password_reset_tokens WHERE token = ? AND used = 0 AND expires_at > datetime('now')").get(token) as any;
-  if (!row) return res.status(400).json({ error: "invalid or expired token" });
+  const row = findByRawToken(db, 'password_reset_tokens', token) as any;
+  if (!row || Number(row.used) !== 0 || isExpired(row.expires_at)) return res.status(400).json({ error: "invalid or expired token" });
 
   const password_hash = await hashPassword(password);
   db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(password_hash, row.user_id);
   // Delete used token instead of just marking as used
-  db.prepare("DELETE FROM password_reset_tokens WHERE token = ?").run(token);
+  db.prepare("DELETE FROM password_reset_tokens WHERE id = ?").run(row.id);
   // Invalidate all existing sessions for security
   db.prepare("DELETE FROM sessions WHERE user_id = ?").run(row.user_id);
   // The 60 s session cache would otherwise keep those tokens usable: drop the
@@ -1945,6 +2155,61 @@ app.put("/api/user/profile", (req, res) => {
   res.json({ saved: true });
 });
 
+// --- Click-token signing (open-redirect protection) ---
+// Click-through targets in outgoing emails are signed so
+// GET /api/email/track/:id/click cannot be abused as an open redirect.
+// Only a signed token is honored; unsigned or tampered targets are rejected 400.
+const CLICK_SECRET = process.env.LEADJIN_CLICK_SECRET || process.env.LEADJIN_ADMIN_SECRET || 'leadjin-click-fallback';
+
+export function signTarget(target: string): string {
+  const payload = { v: 1, t: target, iat: Date.now() };
+  const sig = createHmac('sha256', CLICK_SECRET).update(JSON.stringify(payload)).digest('hex');
+  return Buffer.from(JSON.stringify({ ...payload, s: sig })).toString('base64url');
+}
+
+function verifyTarget(token: string): { ok: boolean; target?: string; code?: string } {
+  let data: { v?: unknown; t?: unknown; iat?: unknown; s?: unknown };
+  try {
+    data = JSON.parse(Buffer.from(token, 'base64url').toString('utf8'));
+  } catch {
+    return { ok: false, code: 'CLICK_TOKEN_INVALID' };
+  }
+  if (!data || typeof data.t !== 'string' || typeof data.s !== 'string') {
+    return { ok: false, code: 'CLICK_TOKEN_INVALID' };
+  }
+  const expected = createHmac('sha256', CLICK_SECRET)
+    .update(JSON.stringify({ v: data.v, t: data.t, iat: data.iat }))
+    .digest('hex');
+  if (data.s.length !== expected.length || !timingSafeEqual(Buffer.from(data.s), Buffer.from(expected))) {
+    return { ok: false, code: 'CLICK_TOKEN_TAMPERED' };
+  }
+  try {
+    const parsed = new URL(data.t);
+    if (!['http:', 'https:'].includes(parsed.protocol)) {
+      return { ok: false, code: 'CLICK_TARGET_UNSAFE' };
+    }
+  } catch {
+    return { ok: false, code: 'CLICK_TARGET_INVALID' };
+  }
+  return { ok: true, target: data.t };
+}
+
+// Explicit allowlist of preference keys callers may store.
+// Any key not on this list is rejected with a named 400.
+const PREFERENCE_ALLOWLIST = new Set([
+  // company_name is a user-owned profile field that clients may also persist
+  // through this route; the same bearer token can already write it on
+  // PUT /api/user/profile, so allowing it grants no new authority.
+  'company_name',
+  'language',
+  'theme',
+  'notifications_email',
+  'notifications_push',
+  'digest_frequency',
+  'marketing_emails',
+  'whatsapp_opt_in',
+]);
+
 // --- User Preferences Management ---
 app.get("/api/user/preferences", (req, res) => {
   const user = requireAuth(req, res) as any;
@@ -1960,10 +2225,18 @@ app.get("/api/user/preferences", (req, res) => {
 app.put("/api/user/preferences", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
+  const body = req.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return res.status(400).json({ error: "preferences body must be an object", code: "PREFERENCE_INVALID_BODY" });
+  }
+  const unknown = Object.keys(body).filter((key) => !PREFERENCE_ALLOWLIST.has(key));
+  if (unknown.length > 0) {
+    return res.status(400).json({ error: "unknown preference keys", code: "PREFERENCE_UNKNOWN_KEY", keys: unknown });
+  }
   const existing = db.prepare("SELECT preferences FROM users WHERE id = ?").get(user.id) as any;
   let prefs = {};
   try { prefs = JSON.parse(existing?.preferences || '{}'); } catch (e: unknown) { console.error('[Preferences] Failed to parse stored preferences:', (e as Error).message); }
-  const merged = { ...prefs, ...req.body };
+  const merged = { ...prefs, ...body };
   db.prepare("UPDATE users SET preferences = ? WHERE id = ?").run(JSON.stringify(merged), user.id);
   replyOnce(res)(200, { saved: true });
 });
@@ -1973,15 +2246,15 @@ const sessionCache = new Map<string, { user: any; expires: number; userId: numbe
 const sessionCacheByUser = new Map<number, Set<string>>();
 const SESSION_CACHE_TTL = 60_000; // 1 minute
 
-// Prune expired cache entries every 5 minutes
-setInterval(() => {
+// Prune expired cache entries every 5 minutes (timer starts in startServer; LJ-011)
+function pruneSessionCache() {
   const now = Date.now();
   for (const [token, entry] of sessionCache.entries()) {
     if (entry.expires < now) {
       sessionCache.delete(token);
     }
   }
-}, 5 * 60 * 1000);
+}
 
 // Enhanced getUserFromToken with caching
 const getUserFromTokenCached = (req: express.Request): any | null => {
@@ -1994,9 +2267,9 @@ const getUserFromTokenCached = (req: express.Request): any | null => {
     return cached.user;
   }
 
-  // Cache miss - query DB
-  const session = db.prepare("SELECT * FROM sessions WHERE token = ? AND expires_at > datetime('now')").get(token) as any;
-  if (!session) return null;
+  // Cache miss - query DB (by hash; legacy plaintext rows rehash on first use)
+  const session = findByRawToken(db, 'sessions', token) as any;
+  if (!session || isExpired(session.expires_at)) return null;
 
   const user = db.prepare("SELECT * FROM users WHERE id = ?").get(session.user_id);
   if (user) {
@@ -2071,6 +2344,41 @@ app.use((req, res, next) => {
   });
 });
 
+// --- Per-request caller identity for usage accounting (L4.2) -----------------
+// Establish the billing identity once per request and run the whole request in
+// that AsyncLocalStorage context, so every genaiClient model call resolves the
+// SAME caller (user id + workspace tenant) and the tracker cannot attribute a
+// row to another request. The tenant is the user's workspace (client_workspaces.id),
+// read with a plain SELECT — this middleware never creates a workspace as a
+// side effect. Anonymous requests publish an explicit "no caller" context so a
+// model call inside them is rejected by requireCallerIdentity() rather than
+// being attributed to a default user.
+app.use((req, res, next) => {
+  const user = getUserFromTokenCached(req);
+  // Plain SELECT of the caller's workspace — never created as a side effect.
+  // If the table is missing on a pre-migration-2 database the tenant is null
+  // and model calls still attribute by user id; the boot migrator owns the
+  // schema, so this is only a safety net for a stale handle.
+  let tenantId: string | null = null;
+  if (user?.id) {
+    try {
+      const tenantRow = db
+        .prepare('SELECT id FROM client_workspaces WHERE user_id = ? ORDER BY id LIMIT 1')
+        .get(user.id) as { id: number } | undefined;
+      tenantId = tenantRow ? String(tenantRow.id) : null;
+    } catch {
+      tenantId = null;
+    }
+  }
+  runWithCallerContext(
+    user?.id ? { userId: user.id, tenantId } : { userId: null, tenantId: null },
+    () => {
+      res.on('finish', () => clearCallerContext());
+      next();
+    },
+  );
+});
+
 // --- LeadJin campaign board data (real lead rows only) ---
 // Auth matches the sibling /api/jin routers: resolve the session via
 // getUserFromTokenCached and 401 anonymous callers. Registered before the
@@ -2121,7 +2429,7 @@ app.get('/api/jin/board', (req, res) => {
 // --- Jin AI Employee Routes (All Modules) ---
 app.use('/api/jin', createCompleteJinRouter(db, getUserFromTokenCached));
 // LeadJin live hunt stream (SSE) — mounted on the /api/jin router
-app.use('/api/jin', createJinHuntStreamRouter(db, getUserFromTokenCached));
+app.use('/api/jin', createJinHuntStreamRouter(db, getUserFromTokenCached, (rawTicket) => resolveStreamTicket(db, rawTicket)));
 
 // --- LeadJin Artisan Routes (Modules 3-5) ---
 app.use('/api/artisan', createArtisanRouter(db, getUserFromTokenCached));
@@ -2135,18 +2443,32 @@ app.use('/api/settings', createModelCatalogRouter());
 // --- LeadJin company-dataset retrieval router (CC0-only, auth-gated) ---
 app.use('/api/dataset', createDatasetRouter({ getUserFromToken: getUserFromTokenCached }));
 
+// --- LeadJin MCP tool surface (L3.2 / LJ-044) ---
+// Declarative tools (list_leads, get_lead, search_leads) served over
+// authenticated Streamable HTTP. Credentials are bound to one user + one
+// client workspace, stored hashed, and revoked with no cache in the path.
+app.use('/api/mcp', createMcpRouter({ db, adminSecret: process.env.LEADJIN_ADMIN_SECRET }));
+
 // Shared admin guard helper - requires BOTH admin secret AND valid user session with is_admin flag
+const ADMIN_ERROR_CODE = "ADMIN_REQUIRED";
+const adminDenied = (res: express.Response, error: string): void => {
+  res.status(403).json({
+    error,
+    code: ADMIN_ERROR_CODE,
+    message: "This route requires the admin secret and an authenticated admin user.",
+  });
+};
 const requireAdmin = (req: express.Request, res: express.Response): boolean => {
   const adminSecret = process.env.LEADJIN_ADMIN_SECRET;
   if (!adminSecret) { res.status(503).json({ error: "admin access not configured — set LEADJIN_ADMIN_SECRET" }); return false; }
-  if (!safeSecretEqual(req.headers['x-admin-secret'], adminSecret)) { res.status(403).json({ error: "forbidden" }); return false; }
 
-  // Also require authenticated user with is_admin flag
+  // Authenticate first: an anonymous caller is 401, an authenticated
+  // non-admin is 403. The admin secret is an additional admin credential,
+  // not a substitute for a session.
   const user = getUserFromTokenCached(req);
-  if (!user || !user.is_admin) {
-    res.status(403).json({ error: "admin access requires authenticated admin user" });
-    return false;
-  }
+  if (!user) { res.status(401).json({ error: "unauthorized" }); return false; }
+  if (!user.is_admin) { adminDenied(res, "forbidden"); return false; }
+  if (!safeSecretEqual(req.headers['x-admin-secret'], adminSecret)) { adminDenied(res, "forbidden"); return false; }
 
   return true;
 };
@@ -3395,6 +3717,13 @@ app.get("/api/enrichment/status/:id", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
 
+  // LJ-042: :id is a lead id. Resolve it against the caller's own rows before
+  // touching the queue, so another tenant's status is a 404, not a leak.
+  const owner = db.prepare("SELECT user_id FROM leads WHERE lead_id = ?").get(req.params.id) as any;
+  if (!owner || owner.user_id !== user.id) {
+    return res.status(404).json({ error: "not found" });
+  }
+
   const item = getQueueItem(req.params.id);
   if (!item) return res.status(404).json({ error: "not found" });
   res.json(item);
@@ -3410,6 +3739,21 @@ app.get("/api/enrichment/stats", (req, res) => {
 // Pre-Crawl Engine — Builds lead database before users search
 // ---------------------------------------------------------------------------
 
+// LJ-042: the pre-crawl batch is the cross product of cities × industries.
+// It is capped by PRECRAWL_MAX_JOBS (default 50, the service default 5×10);
+// a larger request is refused with 400 PRECRAWL_BATCH_TOO_LARGE instead of
+// starting an uncapped crawl against the operator Gemini key.
+const PRECRAWL_MAX_JOBS = (() => {
+  const parsed = Number(process.env.PRECRAWL_MAX_JOBS);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 50;
+})();
+
+function normalizeBatchList(value: unknown): string[] | undefined {
+  if (value === undefined || value === null) return undefined;
+  const list = Array.isArray(value) ? value : [value];
+  return [...new Set(list.map((v) => String(v).trim()).filter(Boolean))];
+}
+
 app.get("/api/precrawl/stats", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
@@ -3417,12 +3761,31 @@ app.get("/api/precrawl/stats", (req, res) => {
 });
 
 app.post("/api/precrawl/start", async (req, res) => {
-  const user = requireAuth(req, res) as any;
-  if (!user) return;
+  // LJ-042: starts an operator-wide crawl; only an admin (secret header +
+  // is_admin session) may start one. A non-admin gets 403 ADMIN_REQUIRED;
+  // anonymous gets 401.
+  if (!requireAdmin(req, res)) return;
 
   const apiKey = process.env.GEMINI_API_KEY;
 
-  const { cities, industries, delay_ms } = req.body;
+  const requestedCities = normalizeBatchList(req.body?.cities);
+  const requestedIndustries = normalizeBatchList(req.body?.industries);
+  const cities = requestedCities;
+  const industries = requestedIndustries;
+  const effectiveCities = cities === undefined ? KSA_CITIES.slice(0, 5) : cities;
+  const effectiveIndustries = industries === undefined ? INDUSTRIES.slice(0, 10) : industries;
+  const jobCount = effectiveCities.length * effectiveIndustries.length;
+  if (jobCount > PRECRAWL_MAX_JOBS) {
+    return res.status(400).json({
+      error: "batch_too_large",
+      code: "PRECRAWL_BATCH_TOO_LARGE",
+      message: `Pre-crawl batch exceeds the maximum of ${PRECRAWL_MAX_JOBS} city×industry jobs`,
+      requested_jobs: jobCount,
+      max_jobs: PRECRAWL_MAX_JOBS,
+    });
+  }
+
+  const { delay_ms } = req.body;
 
   // Non-blocking — crawl runs in background
   res.json({ status: 'started', cities: cities || KSA_CITIES.slice(0, 5), industries: industries || INDUSTRIES.slice(0, 10) });
@@ -3570,13 +3933,13 @@ app.get("/api/precrawl/harvest", (req, res) => {
 // Temp storage: uploadId → { rows, expiresAt }
 const csvUploadStore = new Map<string, { rows: Record<string, string>[]; headers: string[]; expiresAt: number }>();
 
-// Auto-expire old entries every 5 minutes
-setInterval(() => {
+// Auto-expire old entries every 5 minutes (timer starts in startServer; LJ-011)
+function pruneCsvUploadStore() {
   const now = Date.now();
   for (const [id, entry] of csvUploadStore.entries()) {
     if (entry.expiresAt < now) csvUploadStore.delete(id);
   }
-}, 5 * 60 * 1000);
+}
 
 /** Minimal multipart/form-data parser — extracts the first file field as a Buffer */
 function parseMultipartFile(body: Buffer, contentType: string): { filename: string; buffer: Buffer } | null {
@@ -4066,11 +4429,23 @@ app.post("/api/leads/recalculate-scores", (req, res) => {
 });
 
 // --- LeadJin Hunter Module — Strategic Entity Discovery ---
-// POST /api/hunt - Discover executives via LinkedIn intelligence
+// POST /api/hunt - Discover executives via indexed public search (no session cookies)
 app.post("/api/hunt", async (req, res) => {
   const user = getUserFromTokenCached(req);
   if (!user) return res.status(401).json({ error: 'Authentication required' });
-  const { domain, linkedinCookie, maxExecutives } = req.body;
+  const { domain, maxExecutives } = req.body;
+
+  // D6: a logged-in LinkedIn session cookie is never accepted. Any cookie-like
+  // credential in the body is refused with a named error; discovery runs on
+  // indexed public search only.
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const credentialKeys = Object.keys(body).filter((key) => /cookie|session/i.test(key));
+  if (credentialKeys.length > 0) {
+    return res.status(400).json({
+      error: 'SESSION_COOKIE_REJECTED',
+      message: 'Logged-in LinkedIn session cookies are not accepted. Discovery uses indexed public search only.',
+    });
+  }
 
   if (!domain || typeof domain !== "string") {
     return res.status(400).json({ error: "domain is required (e.g., retal.com.sa)" });
@@ -4085,7 +4460,7 @@ app.post("/api/hunt", async (req, res) => {
   console.log(`[API/Hunt] Strategic entity hunt requested for: ${domain}`);
 
   try {
-    const result = await huntExecutives(domain, linkedinCookie, maxExecutives || 3);
+    const result = await huntExecutives(domain, maxExecutives || 3);
     replyOnce(res)(200, result);
   } catch (error: any) {
     console.error(`[API/Hunt] Hunt failed for ${domain}:`, error.message);
@@ -4405,30 +4780,6 @@ function injectEmailTracking(body: string, emailQueueId: number): string {
   return trackedBody;
 }
 
-// Email unsubscribe footer helper
-function addUnsubscribeFooter(body: string, toEmail: string): string {
-  const appUrl = process.env.APP_URL || 'http://localhost:3000';
-  // HMAC-based unsubscribe token — prevents length-extension attacks vs plain hash(email+secret)
-  const unsubscribeToken = createHmac('sha256', ADMIN_SECRET).update(toEmail).digest('hex').slice(0, 16);
-  const unsubscribeUrl = `${appUrl}/unsubscribe?email=${encodeURIComponent(toEmail)}&token=${unsubscribeToken}`;
-
-  const footer = `
-    <div style="margin-top: 40px; padding-top: 20px; border-top: 1px solid #e5e7eb; font-size: 11px; color: #9ca3af;">
-      <p>This email was sent via LEADJIN outreach platform.</p>
-      <p><a href="${unsubscribeUrl}" style="color: #6b7280;">Unsubscribe</a> |
-      <a href="${appUrl}/privacy" style="color: #6b7280;">Privacy Policy</a></p>
-    </div>
-  `;
-
-  // If body already has HTML structure, insert before closing body/html, otherwise wrap
-  if (body.includes('</body>')) {
-    return body.replace('</body>', `${footer}</body>`);
-  } else if (body.includes('</html>')) {
-    return body.replace('</html>', `${footer}</html>`);
-  } else {
-    return `<div>${body}${footer}</div>`;
-}
-}
 // Mail account routes
 app.get("/api/mail/accounts", (req, res) => {
   const user = getUserFromTokenCached(req);
@@ -4563,7 +4914,7 @@ async function processEmailQueue() {
         // The stored system body is HTML; AgentMail requires a text part, so
         // send a tag-stripped fallback plus the full HTML body.
         const plainText = email.body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-        const sent = await sendViaAgentMail({
+        const sent = await sendViaAgentMail(db, Number(email.user_id), {
           to: email.to_email,
           subject: email.subject,
           text: plainText,
@@ -4743,43 +5094,8 @@ async function processEmailQueue() {
   }
 }
 
-// Run queue processor every 60 seconds (was 10s - reduced frequency)
-// Test/ops knob: default keeps the 60s production cadence.
-const emailWorkerIntervalMs = Number(process.env.EMAIL_WORKER_INTERVAL_MS);
-setInterval(processEmailQueue, Number.isFinite(emailWorkerIntervalMs) && emailWorkerIntervalMs > 0 ? emailWorkerIntervalMs : 60000);
-
-// Initial call on server startup
-processEmailQueue();
-console.log('[EmailWorker] Email queue processor started');
-
-// Inbox reply poller (F5 reply read, F6 company-wide stop). Starts only when a
-// mailbox credential exists; otherwise it reports imap_unconfigured once and
-// stays quiet. It never blocks the email worker.
-try {
-  ensurePollerTables(db);
-  const replyPoller = createInboxPoller({
-    db,
-    account: { address: process.env.MAIL_REPLY_TO || process.env.SMTP_FROM || process.env.SMTP_USER || 'outreach@leadjin.ai' },
-    imapFactory: imapReplySourceFactory,
-  });
-  const initialPoll = replyPoller.pollOnce();
-  initialPoll
-    .then((result) => console.log('[InboxPoller] first poll', JSON.stringify(result)))
-    .catch((error: any) => console.error('[InboxPoller] first poll failed:', error?.message));
-  setInterval(() => {
-    replyPoller
-      .pollOnce()
-      .then((result) => {
-        if (result.recorded > 0 || result.sequencesStopped > 0) {
-          console.log('[InboxPoller] poll', JSON.stringify(result));
-        }
-      })
-      .catch((error: any) => console.error('[InboxPoller] poll failed:', error?.message));
-  }, 5 * 60 * 1000);
-  console.log('[InboxPoller] reply poller scheduled every 5 minutes');
-} catch (error: any) {
-  console.error('[InboxPoller] not started:', error?.message);
-}
+// LJ-011: the email queue processor and the inbox reply poller used to start
+// here at module import; both now start inside startServer() on tracked timers.
 
 // --- API Routes ---
 
@@ -4855,12 +5171,12 @@ app.get("/api/auth/google/callback", async (req, res) => {
       `).run(userId, userEmail, userName, tokens.access_token, tokens.refresh_token, tokens.expiry_date);
     }
 
-    // Create a session token so the user is logged in
+    // Create a session token so the user is logged in (stored hashed, L1.5)
     let sessionToken = null;
     if (userId) {
-      sessionToken = randomBytes(32).toString('hex');
+      sessionToken = newRawToken();
       const expires = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
-      db.prepare("INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)").run(sessionToken, userId, expires);
+      db.prepare("INSERT INTO sessions (token, token_hash, user_id, expires_at) VALUES (NULL, ?, ?, ?)").run(hashToken(sessionToken), userId, expires);
     }
 
     // XSS-safe JSON stringification
@@ -5379,8 +5695,13 @@ const escapeHtml = (value: string): string =>
 function unsubscribeTarget(email: unknown, token: unknown): UnsubscribeTarget {
   if (!email || !token) return { ok: false, status: 400, error: 'Email and token are required' };
   const address = String(email).trim();
-  const expectedToken = createHmac('sha256', ADMIN_SECRET).update(address).digest('hex').slice(0, 16);
-  if (String(token) !== expectedToken) {
+  // One acceptance rule for every unsubscribe link: a full MAC over the
+  // normalized address. There is deliberately no second verifier — the old
+  // fallback compared a different derivation (a truncated HMAC of the address
+  // under the raw admin secret) that nothing in the app ever mints, so it
+  // could only accept links that were never valid. Links minted before this
+  // fix are invalid and must be re-sent.
+  if (!verifyUnsubscribeToken(address, token)) {
     return { ok: false, status: 400, error: 'Invalid unsubscribe link' };
   }
   return { ok: true, email: address };
@@ -5891,6 +6212,25 @@ app.post("/api/calendar/book", async (req: express.Request, res: express.Respons
     );
 
     // Calendar event stored in bookings table (open-source calendar replacement)
+    // Create Google Calendar event if tokens exist
+    try {
+      const tokens = db.prepare('SELECT * FROM google_tokens WHERE user_id = ?').get(user.id) as any;
+      if (tokens) {
+        const oauth2 = new google.auth.OAuth2(process.env.GOOGLE_CLIENT_ID, process.env.GOOGLE_CLIENT_SECRET, process.env.GOOGLE_REDIRECT_URI);
+        oauth2.setCredentials({ access_token: tokens.access_token, refresh_token: tokens.refresh_token });
+        const calendar = google.calendar({ version: 'v3', auth: oauth2 });
+        await calendar.events.insert({
+          calendarId: 'primary',
+          requestBody: {
+            summary: `Meeting: ${summary || 'Client Meeting'}`,
+            description: req.body.notes || '',
+            start: { dateTime: start_time, timeZone: 'Asia/Riyadh' },
+            end: { dateTime: end_time, timeZone: 'Asia/Riyadh' },
+          }
+        });
+      }
+    } catch (calErr: any) { console.error('Calendar sync failed:', calErr.message); }
+
     // Get lead and user info for emails
     const lead = db.prepare("SELECT name FROM leads WHERE lead_id = ? AND user_id = ?").get(lead_id, user.id) as any;
     const leadName = lead?.name || 'Contact';
@@ -5938,18 +6278,9 @@ app.get("/api/calendar/events", (req, res) => {
 // and the user id, and only the feed route verifies it. It is stable (a
 // subscription lives as long as the link) and is revoked by rotating
 // LEADJIN_ADMIN_SECRET, which is what the app secret already protects.
-const CALENDAR_FEED_PURPOSE = 'calendar-feed';
-
-function calendarFeedToken(userId: number): string {
-  return createHmac('sha256', ADMIN_SECRET).update(`${CALENDAR_FEED_PURPOSE}:${userId}`).digest('hex');
-}
-
-function isCalendarFeedToken(userId: number, token: unknown): boolean {
-  if (typeof token !== 'string' || token.length === 0) return false;
-  const expected = Buffer.from(calendarFeedToken(userId), 'utf8');
-  const supplied = Buffer.from(token, 'utf8');
-  return supplied.length === expected.length && timingSafeEqual(supplied, expected);
-}
+// (calendarFeedToken/verifyCalendarFeedToken live in tokenLinks.ts so the mint
+// and the verify path cannot drift — the old key ignored the user id entirely,
+// which let any user's link feed any other user's calendar.)
 
 // Mint the caller's own feed link — the URL a calendar client subscribes to.
 // Auth-gated and scoped to the caller, so it cannot mint another user's feed.
@@ -5970,7 +6301,7 @@ app.get("/api/calendar/feed-url", (req, res) => {
 app.get("/api/calendar/feed.ics", (req, res) => {
   const rawUserId = req.query.user_id;
   const userId = Number(Array.isArray(rawUserId) ? rawUserId[0] : rawUserId);
-  if (!Number.isInteger(userId) || userId <= 0 || !isCalendarFeedToken(userId, req.query.token)) {
+  if (!Number.isInteger(userId) || userId <= 0 || !verifyCalendarFeedToken(userId, req.query.token)) {
     return res.status(401).json({ error: "authentication required" });
   }
   const user = db.prepare("SELECT * FROM users WHERE id = ?").get(userId) as any;
@@ -6228,9 +6559,10 @@ app.post("/api/unsubscribe", (req, res) => {
   const { email, token } = req.body;
   if (!email || !token) return replyOnce(res)(400, { error: "email and token required" });
 
-  // Verify HMAC-based unsubscribe token
-  const expectedToken = createHmac('sha256', ADMIN_SECRET).update(email).digest('hex').slice(0, 16);
-  if (token !== expectedToken) {
+  // One acceptance rule, shared with GET /unsubscribe: a full MAC over the
+  // normalized address. No legacy fallback.
+  const verified = verifyUnsubscribeToken(email, token);
+  if (!verified) {
     return replyOnce(res)(400, { error: "Invalid unsubscribe token" });
   }
 
@@ -6281,34 +6613,29 @@ app.get("/api/email/track/:id/open", (req, res) => {
 // Track email click and redirect
 app.get("/api/email/track/:id/click", (req, res) => {
   const { id } = req.params;
-  const url = req.query.url as string;
+  const token = req.query.t as string | undefined;
 
-  if (!url) {
-    return res.status(400).send('Missing url');
+  if (!token) {
+    return res.status(400).json({ error: "missing click token", code: "CLICK_TOKEN_MISSING" });
   }
 
-  // Block non-HTTP protocols and validate URL format
-  try {
-    const parsed = new URL(url);
-    if (!['http:', 'https:'].includes(parsed.protocol)) {
-      return res.status(400).send('Invalid URL protocol');
-    }
-  } catch {
-    return res.status(400).send('Invalid URL');
+  const verified = verifyTarget(token);
+  if (!verified.ok || !verified.target) {
+    return res.status(400).json({ error: "invalid click token", code: verified.code ?? 'CLICK_TOKEN_INVALID' });
   }
 
   try {
     // Record the click event
     db.prepare("INSERT INTO email_events (email_queue_id, event_type, metadata) VALUES (?, 'click', ?)").run(
-      id, JSON.stringify({ url, userAgent: req.headers['user-agent'], ip: req.ip })
+      id, JSON.stringify({ url: verified.target, userAgent: req.headers['user-agent'], ip: req.ip })
     );
-    console.log(`[EmailTrack] Click recorded for email ${id} to ${url}`);
+    console.log(`[EmailTrack] Click recorded for email ${id} to ${verified.target}`);
   } catch (e: any) {
     console.error(`[EmailTrack] Error recording click:`, (e as Error).message);
   }
 
-  // Redirect to the original URL
-  res.redirect(url);
+  // Redirect only to the signed target
+  res.redirect(verified.target);
 });
 
 // Get email engagement analytics
@@ -6427,7 +6754,7 @@ app.post("/api/whatsapp/send", async (req, res) => {
   // The QR bridge is the WhatsApp transport — no Business-API credentials and
   // no template path here. Plain text is sent to the linked personal number.
   const bridgeUrl = process.env.WHATSAPP_BRIDGE_URL || `http://localhost:${process.env.WHATSAPP_BRIDGE_PORT || '3000'}`;
-  const chatId = whatsappService.formatPhone(lead.phone) + '@s.whatsapp.net';
+  const chatId = formatPhone(lead.phone) + '@s.whatsapp.net';
   const payload = { chatId, message };
 
   try {
@@ -7408,7 +7735,8 @@ app.post("/api/classify-reply", async (req, res) => {
 });
 
 // --- Intent Signals Background Monitor (every 6 hours) ---
-setInterval(async () => {
+// LJ-011: the timer starts in startServer(); only the scan body lives here.
+async function runIntentSignalsScan() {
   console.log('[SignalsMonitor] Running scheduled intent signals scan...');
   try {
     const TARGET_NICHES = ['Oil & Gas', 'Real Estate & Property Development', 'Fintech & Banking', 'Fashion & Retail'];
@@ -7463,7 +7791,7 @@ setInterval(async () => {
   } catch (e: any) {
     console.error('[SignalsMonitor] Fatal error:', (e as Error).message);
   }
-}, 6 * 60 * 60 * 1000); // 6 hours
+}
 
 // --- WhatsApp Sequence Processor ---
 // Replaces template variables in a string: {{name}}, {{company}}, {{title}}
@@ -7590,7 +7918,7 @@ async function processWaSequences() {
         continue;
       }
 
-      const formattedPhone = whatsappService.formatPhone(lead.phone);
+      const formattedPhone = formatPhone(lead.phone);
       const bridgeChatId = `${formattedPhone}@s.whatsapp.net`;
       let sendResult: { success: boolean; messageId?: string; error?: string };
       let messageContent = '';
@@ -7658,10 +7986,7 @@ async function processWaSequences() {
   }
 }
 
-// Run WA sequence processor every 60 seconds
-setInterval(processWaSequences, 60 * 1000);
-// Initial run at startup
-processWaSequences();
+// LJ-011: the WA sequence processor timer starts in startServer().
 
 // ---------------------------------------------------------------------------
 // Email Sequence / Cadence Engine
@@ -8106,10 +8431,7 @@ async function processEmailSequences() {
   }
 }
 
-// Run email sequence processor every 60 seconds (alongside email queue processor)
-setInterval(processEmailSequences, 60000);
-processEmailSequences();
-console.log('[SequenceWorker] Email sequence processor started');
+// LJ-011: the email sequence processor timer starts in startServer().
 
 // --- Vite Integration ---
 // --- Background Workers ---
@@ -8146,7 +8468,10 @@ app.post('/api/pdpl/withdraw', (req, res) => {
     String(action ?? 'unspecified'),
     user.id,
   );
-  if (!withdrawal.ok && withdrawal.reason === 'not_found') {
+  // `withdrawal.ok === false` alone does not narrow the WithdrawResult
+  // union under this tsconfig (no strict); the `in` check does, and keeps the
+  // lane's existing fix intact through the merge.
+  if ('reason' in withdrawal && withdrawal.reason === 'not_found') {
     return res.status(404).json({ error: 'lead_not_found' });
   }
   res.json(withdrawal);
@@ -8513,6 +8838,31 @@ app.post('/api/company/interview/card', (req, res) => {
 });
 
 
+// LJ-011: registry of every long-lived background timer this module starts.
+// startServer() is the single boot point for all of them and stopServer()
+// clears them, so importing this file starts nothing and can be torn down.
+const backgroundTimers: ReturnType<typeof setInterval>[] = [];
+let perpetualCrawlDelay: ReturnType<typeof setTimeout> | null = null;
+let verificationTimer: ReturnType<typeof setTimeout> | null = null;
+
+function startBackgroundTimer(fn: () => void, ms: number): ReturnType<typeof setInterval> {
+  const timer = setInterval(fn, ms);
+  timer.unref();
+  backgroundTimers.push(timer);
+  return timer;
+}
+
+// Stop every background timer started by startServer(). Safe to call more than
+// once; the registry empties as it clears.
+function stopServer(): void {
+  while (backgroundTimers.length > 0) {
+    const timer = backgroundTimers.pop();
+    if (timer) clearInterval(timer);
+  }
+  if (perpetualCrawlDelay) { clearTimeout(perpetualCrawlDelay); perpetualCrawlDelay = null; }
+  if (verificationTimer) { clearTimeout(verificationTimer); verificationTimer = null; }
+}
+
 async function startServer() {
   const isDev = process.env.NODE_ENV !== 'production';
   console.log(`Starting server in ${isDev ? 'development' : 'production'} mode.`);
@@ -8521,7 +8871,11 @@ async function startServer() {
   if (isDev) {
     const vite = await createViteServer({
       root: PROJECT_ROOT,
-      server: { middlewareMode: true, hmr: { port: 24700 } },
+      // HMR off in test mode: tests never need hot reload, and a pinned HMR
+      // port (24700) collides whenever more than one server under test runs
+      // in the same suite ("WebSocket server error: Port 24700 is already in
+      // use"). Real dev keeps the pinned port.
+      server: { middlewareMode: true, hmr: process.env.NODE_ENV === 'test' ? false : { port: 24700 } },
       appType: "custom",
     });
     app.use(vite.middlewares);
@@ -8577,6 +8931,8 @@ async function startServer() {
     // Serve public folder explicitly for PWA assets (manifest, icons, sw.js)
     app.use(express.static(path.join(PROJECT_ROOT, "public")));
     app.get("*", (req, res) => {
+      const accept = req.headers.accept || "";
+      console.log(`[SPA] Serving index.html for: ${req.url} (Accept: ${accept || 'none'})`);
       res.sendFile(path.join(PROJECT_ROOT, "dist", "index.html"));
     });
   }
@@ -8589,10 +8945,71 @@ async function startServer() {
   } catch (err: any) {
     console.error('[Harvest] Boot reap failed:', err?.message);
   }
-  const harvestReaper = setInterval(() => {
+  startBackgroundTimer(() => {
     try { reapStaleHarvestJobs(db); } catch (err: any) { console.error('[Harvest] Reaper failed:', err?.message); }
   }, 10 * 60 * 1000);
-  harvestReaper.unref();
+
+  // ── Background workers (LJ-011) ────────────────────────────────────────────
+  // Every worker/housekeeping timer starts here instead of at module import:
+  // importing this file starts nothing, and stopServer() clears everything.
+  startBackgroundTimer(runSessionCleanup, 60 * 60 * 1000); // session cleanup, hourly
+
+  startBackgroundTimer(pruneSessionCache, 5 * 60 * 1000); // in-memory session cache prune
+
+  startBackgroundTimer(pruneCsvUploadStore, 5 * 60 * 1000); // CSV upload store expiry
+
+  // Email queue processor (cadence knob: EMAIL_WORKER_INTERVAL_MS)
+  {
+    const emailWorkerIntervalMs = Number(process.env.EMAIL_WORKER_INTERVAL_MS);
+    startBackgroundTimer(
+      processEmailQueue,
+      Number.isFinite(emailWorkerIntervalMs) && emailWorkerIntervalMs > 0 ? emailWorkerIntervalMs : 60000,
+    );
+    // Initial call on server startup
+    processEmailQueue();
+    console.log('[EmailWorker] Email queue processor started');
+  }
+
+  // Inbox reply poller (F5 reply read, F6 company-wide stop). Starts only when a
+  // mailbox credential exists; otherwise it reports imap_unconfigured once and
+  // stays quiet. It never blocks the email worker.
+  try {
+    ensurePollerTables(db);
+    const replyPoller = createInboxPoller({
+      db,
+      account: { address: process.env.MAIL_REPLY_TO || process.env.SMTP_FROM || process.env.SMTP_USER || 'outreach@leadjin.ai' },
+      imapFactory: imapReplySourceFactory,
+    });
+    const initialPoll = replyPoller.pollOnce();
+    initialPoll
+      .then((result) => console.log('[InboxPoller] first poll', JSON.stringify(result)))
+      .catch((error: any) => console.error('[InboxPoller] first poll failed:', error?.message));
+    startBackgroundTimer(() => {
+      replyPoller
+        .pollOnce()
+        .then((result) => {
+          if (result.recorded > 0 || result.sequencesStopped > 0) {
+            console.log('[InboxPoller] poll', JSON.stringify(result));
+          }
+        })
+        .catch((error: any) => console.error('[InboxPoller] poll failed:', error?.message));
+    }, 5 * 60 * 1000);
+    console.log('[InboxPoller] reply poller scheduled every 5 minutes');
+  } catch (error: any) {
+    console.error('[InboxPoller] not started:', error?.message);
+  }
+
+  // Intent signals background monitor, 6h cadence
+  startBackgroundTimer(runIntentSignalsScan, 6 * 60 * 60 * 1000);
+
+  // WhatsApp sequence processor: every 60s, with an initial run at startup
+  startBackgroundTimer(processWaSequences, 60 * 1000);
+  processWaSequences();
+
+  // Email sequence processor: every 60s, with an initial run at startup
+  startBackgroundTimer(processEmailSequences, 60000);
+  processEmailSequences();
+  console.log('[SequenceWorker] Email sequence processor started');
 
   const server = app.listen(PORT, "0.0.0.0", () => {
     console.log(`LEADJIN Engine running at http://localhost:${PORT}`);
@@ -8661,11 +9078,12 @@ async function startServer() {
       const totalCities = CRAWL_PHASES.reduce((s, p) => s + p.cities.length, 0);
       console.log(`[PreCrawler] PERPETUAL CRAWL starting in 10s — ${CRAWL_PHASES.length} phases, ${totalCities} cities, ${INDUSTRIES.length} industries`);
 
-      setTimeout(() => {
+      perpetualCrawlDelay = setTimeout(() => {
         startPerpetualCrawl(db, '', 3000).catch(err => {
           console.error('[PreCrawler] Perpetual crawl crashed:', err.message ?? '');
         });
       }, 10000);
+      perpetualCrawlDelay.unref();
 
       // ── JIN AI EMPLOYEE INITIALIZATION ──
       console.log('[Jin] AI Employee initialized and ready');
@@ -8675,7 +9093,7 @@ async function startServer() {
     const verificationIntervalMs = parseInt(process.env.VERIFICATION_INTERVAL_MS || '', 10) || (6 * 60 * 60 * 1000); // Default: 6 hours
 
     const scheduleVerification = () => {
-      setTimeout(async () => {
+      verificationTimer = setTimeout(async () => {
         try {
           console.log('[Verify] === VERIFICATION CYCLE STARTED ===');
           await runDailyVerification(db, 50); // 50 per cycle keeps it fast
@@ -8685,6 +9103,7 @@ async function startServer() {
         }
         scheduleVerification();
       }, verificationIntervalMs);
+      verificationTimer.unref();
     };
 
     // Run first verification after one interval (not immediately)
@@ -8896,7 +9315,7 @@ app.post('/api/mentions/scan', async (req, res) => {
 app.get('/api/crm/status', (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
-  res.json({ adapters: crmStatus(process.env) });
+  res.json({ adapters: crmStatus(db, Number(user.id)) });
 });
 
 app.post('/api/crm/push', async (req, res) => {
@@ -8928,7 +9347,7 @@ app.get('/api/social/posts', (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
   res.json({
-    publisher: publisherStatus(process.env),
+    publisher: publisherStatus(db, Number(user.id)),
     posts: listPosts(db, Number(user.id), req.query.status as any),
   });
 });
@@ -9043,18 +9462,163 @@ app.post('/api/jin/telegram/test', async (req, res) => {
 });
 
 app.post('/api/jin/telegram/send', async (req, res) => {
-  const user = requireAuth(req, res) as any;
-  if (!user) return;
+  // LJ-038: this sends as the operator's bot to any chat id, so only an admin
+  // (secret header + is_admin session) may use it. Any other authenticated
+  // user gets 403 with code ADMIN_REQUIRED; anonymous gets 401. Nothing is sent.
+  if (!requireAdmin(req, res)) return;
   const chatId = req.body?.chat_id ?? telegramStatus(db).home_channel;
   if (!chatId) return res.status(400).json({ error: 'chat_id is required' });
   const result = await sendTelegramMessage(db, chatId, String(req.body?.text || ''));
   res.status(result.ok ? 200 : 400).json(result);
 });
 
-// Export the app for the integration test harness (which listens on its own
-// port). Production is started as `tsx server.ts`, so it always boots.
-export { app };
+// ── L2.1: JSON 404 for unmatched /api/* (LJ-045 part) ──
+// Registered after every route so unknown /api/* paths get a JSON 404
+// instead of falling through to the SPA HTML catch-all.
+app.use("/api", (req: express.Request, res: express.Response) => {
+  res.status(404).json({ error: "Not Found", code: "not_found" });
+});
 
-if (process.env.LEADJIN_NO_LISTEN !== '1') {
+// ── L2.1: global error middleware (one error middleware) ──
+// Express 4 does not catch async handler rejections, but every handler that
+// throws synchronously, or forwards an error via next(err), funnels here.
+// Every API failure is answered with the stable { error, code } JSON shape;
+// raw error text is never returned to clients.
+const API_ERROR_CATALOG: Record<string, { status: number; error: string }> = {
+  not_found: { status: 404, error: "Not Found" },
+  bad_request: { status: 400, error: "Bad Request" },
+  unauthorized: { status: 401, error: "Unauthorized" },
+  forbidden: { status: 403, error: "Forbidden" },
+  payload_too_large: { status: 413, error: "Payload Too Large" },
+  unsupported_media_type: { status: 415, error: "Unsupported Media Type" },
+  provider_error: { status: 502, error: "Provider Error" },
+  model_not_configured: { status: 503, error: "Model Not Configured" },
+  internal_error: { status: 500, error: "Internal Server Error" },
+};
+
+/** Typed provider/model configuration failure: a rejected provider leg
+ *  must surface as a coded error, never as success content. */
+class ProviderError extends Error {
+  readonly code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = "ProviderError";
+    this.code = code;
+  }
+}
+
+function apiErrorMeta(code: string): { status: number; error: string } {
+  return API_ERROR_CATALOG[code] ?? API_ERROR_CATALOG.internal_error;
+}
+
+function classifyApiError(err: unknown): { status: number; code: string; error: string } {
+  if (err instanceof ProviderError) {
+    return { ...apiErrorMeta(err.code), code: err.code };
+  }
+  const candidate = err as { code?: unknown; name?: unknown; message?: unknown; status?: unknown; statusCode?: unknown; type?: unknown } | null;
+  if (candidate && typeof candidate === "object") {
+    // body-parser tags its http-errors with a `type`; map the entity faults
+    // to truthful codes so e.g. a 413 is not answered as a generic bad_request.
+    const parserType = typeof candidate.type === "string" ? candidate.type : "";
+    if (parserType === "entity.too.large") {
+      return { ...apiErrorMeta("payload_too_large"), code: "payload_too_large" };
+    }
+    if (parserType === "charset.unsupported" || parserType === "encoding.unsupported") {
+      return { ...apiErrorMeta("unsupported_media_type"), code: "unsupported_media_type" };
+    }
+    if (typeof candidate.code === "string" && API_ERROR_CATALOG[candidate.code]) {
+      return { ...apiErrorMeta(candidate.code), code: candidate.code };
+    }
+    if (candidate.name === "ProviderError") {
+      return { ...apiErrorMeta("provider_error"), code: "provider_error" };
+    }
+    // http-errors (body-parser etc.) attach a numeric status/statusCode;
+    // honour it so e.g. a malformed JSON body is a 400, not a 500.
+    const numeric = typeof candidate.status === "number"
+      ? candidate.status
+      : typeof candidate.statusCode === "number"
+        ? candidate.statusCode
+        : null;
+    if (numeric !== null && numeric >= 400 && numeric <= 599) {
+      for (const [code, meta] of Object.entries(API_ERROR_CATALOG)) {
+        if (meta.status === numeric) {
+          return { ...meta, code };
+        }
+      }
+      return {
+        status: numeric,
+        error: numeric >= 500 ? "Internal Server Error" : "Bad Request",
+        code: numeric >= 500 ? "internal_error" : "bad_request",
+      };
+    }
+    const message = String(candidate.message ?? err ?? "").toLowerCase();
+    if (message.includes("model_not_configured") || message.includes("model not configured")) {
+      return { ...apiErrorMeta("model_not_configured"), code: "model_not_configured" };
+    }
+    if (/(fetch failed|econnrefused|enotfound|etimedout|connection refused|provider (unavailable|not available)|gateway)/.test(message)) {
+      return { ...apiErrorMeta("provider_error"), code: "provider_error" };
+    }
+  }
+  return { ...apiErrorMeta("internal_error"), code: "internal_error" };
+}
+
+app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (res.headersSent || res.writableEnded) return next(err);
+  const { status, code, error } = classifyApiError(err);
+  // LJ-14.2: the single structured-log + metrics boundary (error path only).
+  // Logs/records status + classified code + route pattern only — never the
+  // raw error, headers, cookies, tokens or bodies. Request counting happens
+  // on response finish (see stamp middleware) so error_rate stays truthful.
+  metrics.recordError(code);
+  logHttpError({
+    route: `${req.method} ${typeof req.path === 'string' ? req.path : 'unmatched'}`,
+    status,
+    code,
+    correlationId: correlationIdFromHeaders(req.headers),
+    durationMs: durationSince((req as any)[REQUEST_STARTED_AT]),
+  });
+  res.status(status).json({ error, code });
+});
+
+// LJ-14.1: stamp the schema version after every table and migration above has
+// run, so the readiness probe never observes a schema this build did not
+// apply. A newer version is left alone: this build must not downgrade a
+// database it does not understand. A failure here must not take the process
+// down — the readiness probe reports it as a 503 with a named reason instead.
+let appliedSchemaVersion = 0;
+try {
+  appliedSchemaVersion = db.pragma("user_version", { simple: true }) as number;
+  if (appliedSchemaVersion < EXPECTED_SCHEMA_VERSION) {
+    db.pragma(`user_version = ${EXPECTED_SCHEMA_VERSION}`);
+    console.log(`[Schema] user_version set to ${EXPECTED_SCHEMA_VERSION} (was ${appliedSchemaVersion}).`);
+  }
+} catch (error) {
+  console.error('[Schema] could not read/write user_version; readiness will report the schema as not ready:', (error as Error).message);
+}
+
+// Export the app for the integration test harness, which listens on its own
+// port or (since LJ-010) calls the exported startServer() in-process. Production
+// starts as `tsx server.ts` via the entry-module guard below.
+export { app, startServer, stopServer };
+
+// LJ-010: start only when this module is the process entry point. The old
+// `process.env.VITEST !== 'true'` guard was inherited by every throwaway server
+// the tests spawn with `...process.env`, so those children never listened and
+// the harness health wait timed out. Comparing `process.argv[1]` to this
+// module's URL starts the real entry (`tsx server.ts`) and leaves an importing
+// test harness with no listener.
+const isEntryModule = (() => {
+  try {
+    const entry = process.argv[1];
+    if (!entry) return false;
+    return import.meta.url === pathToFileURL(entry).href;
+  } catch {
+    return false;
+  }
+})();
+
+// Union of both merge sides: listen only as the entry module (transform/LJ-010)
+// and only when LEADJIN_NO_LISTEN is not set (production main harness guard).
+if (isEntryModule && process.env.LEADJIN_NO_LISTEN !== '1') {
   startServer();
 }

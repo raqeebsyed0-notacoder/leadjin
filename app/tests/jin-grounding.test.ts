@@ -2,37 +2,40 @@
  * Grounding tests for the Jin insight routes.
  *
  * Every insight route must load its subject from the leads table by id and
- * refuse when there is no row. These tests run against a throwaway service on
- * port 3722 with a stubbed Ollama, so they never touch a real model or the
- * live database.
+ * refuse when there is no row. These tests run against a throwaway service with
+ * a stubbed Ollama, so they never touch a real model or the live database.
  *
  * Run (from app/):
  *   npx vitest run --config vitest.jin-grounding.config.ts
  *
- * The config starts a throwaway service on port 3722 with its own database
+ * The config starts a throwaway service on an ephemeral port with its own database
  * and a stubbed Ollama, so the test never touches a real model or the live
  * database. The stub captures the exact prompt sent to the model, so
  * "the model was never called" and "the prompt contained the real company"
  * are observable, not inferred.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 
-const API = process.env.API_URL || 'http://localhost:3722';
-const DB_PATH = process.env.TEST_DB_PATH || '/tmp/jin-gd/test.db';
-const CAPTURE = '/tmp/jin-gd/capture.ndjson';
-const MODE = '/tmp/jin-gd/mode.json';
-const COMPANY = 'GateCheck Industrial Holdings';
-const INDUSTRY = 'Industrial automation';
+const HERE = path.resolve(__dirname);
+const CONFIG_PATH = path.join(HERE, '..', '..', 'tmp', 'jin-gd-*', 'test-config.json');
 
-const cache = JSON.parse(fs.readFileSync(path.resolve(__dirname, '.auth-cache.json'), 'utf8'));
-const auth = { Authorization: `Bearer ${cache.token}` };
+let config: { apiUrl: string; dbPath: string; capturePath: string; modePath: string };
+let auth: { Authorization: string };
+
+function findConfig(): string {
+  const tmpDir = path.join(__dirname, '..', '..', 'tmp');
+  const dirs = fs.readdirSync(tmpDir).filter(d => d.startsWith('jin-gd-'));
+  if (dirs.length === 0) throw new Error('No jin-gd-* temp directory found');
+  // Use the most recent one
+  dirs.sort((a, b) => fs.statSync(path.join(tmpDir, b)).mtimeMs - fs.statSync(path.join(tmpDir, a)).mtimeMs);
+  return path.join(tmpDir, dirs[0], 'test-config.json');
+}
 
 function post(route: string, body: unknown) {
-  return fetch(`${API}/api/jin${route}`, {
+  return fetch(`${config.apiUrl}/api/jin${route}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...auth },
     body: JSON.stringify(body),
@@ -40,9 +43,9 @@ function post(route: string, body: unknown) {
 }
 
 function prompts(): string[] {
-  if (!fs.existsSync(CAPTURE)) return [];
+  if (!fs.existsSync(config.capturePath)) return [];
   return fs
-    .readFileSync(CAPTURE, 'utf8')
+    .readFileSync(config.capturePath, 'utf8')
     .split('\n')
     .filter(Boolean)
     .map((line) => {
@@ -55,15 +58,22 @@ function prompts(): string[] {
 }
 
 function setModel(status: number, content: string): void {
-  fs.writeFileSync(MODE, JSON.stringify({ status, content }));
+  fs.writeFileSync(config.modePath, JSON.stringify({ status, content }));
 }
 
 let leadId: string;
+const COMPANY = 'GateCheck Industrial Holdings';
+const INDUSTRY = 'Industrial automation';
 
 beforeAll(() => {
-  const db = new Database(DB_PATH);
+  const configFile = findConfig();
+  config = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+  const cache = JSON.parse(fs.readFileSync(path.join(path.dirname(configFile), '.auth-cache-jin.json'), 'utf8'));
+  auth = { Authorization: `Bearer ${cache.token}` };
+
+  const db = new Database(config.dbPath);
   const user = db.prepare('SELECT id FROM users WHERE email = ?').get(cache.email) as { id: number };
-  if (!user) throw new Error(`test user ${cache.email} not found in ${DB_PATH}`);
+  if (!user) throw new Error(`test user ${cache.email} not found in ${config.dbPath}`);
 
   leadId = `gd-lead-${Date.now()}`;
   db.prepare(`
@@ -94,20 +104,17 @@ beforeAll(() => {
     timing: 'this_week',
     priority: 'high',
   }));
-  fs.writeFileSync(CAPTURE, '');
+  fs.writeFileSync(config.capturePath, '');
 });
 
 afterAll(() => {
   setModel(200, '{}');
-  // Stop the throwaway service started by the global setup so the run exits.
-  try {
-    execFileSync('fuser', ['-k', '3722/tcp'], { stdio: 'ignore' });
-  } catch { /* nothing listening */ }
+  // The teardown in the global setup will stop the throwaway service.
 });
 
 describe('Jin insight routes are grounded in lead rows', () => {
   it('unknown id returns 404 no_rows and never calls the model', async () => {
-    fs.writeFileSync(CAPTURE, '');
+    fs.writeFileSync(config.capturePath, '');
 
     const res = await post('/analyze/intent', { leadId: 'lead-that-does-not-exist' });
     const body = await res.json();
@@ -118,7 +125,7 @@ describe('Jin insight routes are grounded in lead rows', () => {
   });
 
   it('known lead returns citations with the id and sends the real company to the model', async () => {
-    fs.writeFileSync(CAPTURE, '');
+    fs.writeFileSync(config.capturePath, '');
 
     const res = await post('/analyze/intent', { leadId });
     const body = await res.json();
@@ -157,7 +164,7 @@ describe('Jin insight routes are grounded in lead rows', () => {
   });
 
   it('old free-text body without an id is refused', async () => {
-    fs.writeFileSync(CAPTURE, '');
+    fs.writeFileSync(config.capturePath, '');
 
     const res = await post('/analyze/intent', { lead: { name: 'Ghost', company: 'Ghost Co' } });
     const body = await res.json();
@@ -174,7 +181,7 @@ describe('Jin insight routes are grounded in lead rows', () => {
       reasoning: 'stub',
       strategicValue: 'high',
     }));
-    fs.writeFileSync(CAPTURE, '');
+    fs.writeFileSync(config.capturePath, '');
 
     const res = await post('/analyze/vision2030', { leadId });
     const body = await res.json();
@@ -190,7 +197,7 @@ describe('Jin insight routes are grounded in lead rows', () => {
   });
 
   it('every insight route refuses an unknown id with 404 and never calls the model', async () => {
-    fs.writeFileSync(CAPTURE, '');
+    fs.writeFileSync(config.capturePath, '');
 
     const cases: Array<[string, Record<string, unknown>]> = [
       ['/analyze/timing', { leadId: 'no-such-lead', context: { userCompany: 'Our Co' } }],
@@ -232,7 +239,7 @@ describe('Jin insight routes are grounded in lead rows', () => {
       vision2030Alignment: 80,
       culturalReference: 'majlis',
     }));
-    fs.writeFileSync(CAPTURE, '');
+    fs.writeFileSync(config.capturePath, '');
 
     const res = await post('/outreach/generate', {
       leadId,

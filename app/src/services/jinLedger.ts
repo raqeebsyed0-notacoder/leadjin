@@ -146,6 +146,14 @@ export function initJinTables(db: Database.Database): void {
   db.exec(`CREATE INDEX IF NOT EXISTS idx_stakeholder_company ON jin_stakeholder_cache(company)`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_stakeholder_user ON jin_stakeholder_cache(user_id)`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_stakeholder_verified ON jin_stakeholder_cache(verified)`);
+
+  // LJ-021: unique index backing the ON CONFLICT(stakeholder_id) target,
+  // for databases created before the UNIQUE constraint entered the table.
+  try {
+    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_stakeholder_id_uq ON jin_stakeholder_cache(stakeholder_id)`);
+  } catch (e: any) {
+    console.warn('[JinLedger] unique-index migration skipped:', e?.message);
+  }
   
   console.log('[JinLedger] Database tables initialized');
 }
@@ -298,11 +306,19 @@ export function saveStakeholder(
   }
 ): void {
   const stmt = db.prepare(`
-    INSERT OR REPLACE INTO jin_stakeholder_cache 
+    INSERT INTO jin_stakeholder_cache
     (stakeholder_id, name, title, company, domain, email, email_verified, email_source,
      phone, phone_verified, linkedin_url, vision_2030_relevance, decision_authority,
      confidence_score, extraction_method, extracted_at, verified, user_id, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(stakeholder_id) DO UPDATE SET
+     name=excluded.name, title=excluded.title, company=excluded.company, domain=excluded.domain,
+     email=excluded.email, email_verified=excluded.email_verified, email_source=excluded.email_source,
+     phone=excluded.phone, phone_verified=excluded.phone_verified, linkedin_url=excluded.linkedin_url,
+     vision_2030_relevance=excluded.vision_2030_relevance, decision_authority=excluded.decision_authority,
+     confidence_score=excluded.confidence_score, extraction_method=excluded.extraction_method,
+     extracted_at=excluded.extracted_at, verified=excluded.verified, user_id=excluded.user_id,
+     updated_at=CURRENT_TIMESTAMP
   `);
   
   stmt.run(
