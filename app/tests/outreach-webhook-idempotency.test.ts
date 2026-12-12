@@ -102,7 +102,32 @@ async function registerUser(): Promise<{ token: string; email: string }> {
   return { token: res.body.token as string, email };
 }
 
+/**
+ * The queue route applies the PDPL send gate (L2.4) and refuses a basis-less
+ * recipient with 409 address_blocked (server.ts gate at the queue route).
+ * The fixture grants the recipient the same consented basis the L2.7 suite
+ * grants its leads (tests/outreach-webhook.test.ts makeLead), keyed on the
+ * address the gate checks when no lead_id is sent, so the webhook path is
+ * exercised on an address the gate allows. The gate itself is untouched:
+ * this only supplies the consent the product requires.
+ */
+function seedBasis(email: string): void {
+  const db = new Database(DB_PATH);
+  try {
+    db.prepare(
+      `INSERT OR IGNORE INTO outreach_basis
+        (contact_id, basis, consent_key, evidence_ref, sender_identity, arabic_notice, purpose,
+         permitted_channels, jurisdiction, created_at)
+       VALUES (?, 'given', 'pdpl.consent', 'L2.10 proof fixture', 'LeadJin QA suite',
+         'موافقة مسجلة لاختبار المنتج', 'service', '["email"]', 'SA', ?)`,
+    ).run(email, new Date().toISOString());
+  } finally {
+    db.close();
+  }
+}
+
 async function queueMail(token: string, toEmail: string): Promise<any> {
+  seedBasis(toEmail);
   return request(app)
     .post('/api/email/queue')
     .set('Authorization', `Bearer ${token}`)
@@ -127,6 +152,9 @@ function sendEvent(
 describe('L2.10 webhook idempotency and replay protection', () => {
   beforeAll(async () => {
     process.env.NODE_ENV = 'test';
+    // Same hermetic opt-out key the L2.7 suite sets (outreach-webhook.test.ts):
+    // the send gate fails closed without it, whatever the runner exports.
+    process.env.LEADJIN_OPT_OUT_KEY = 'ci-test-opt-out-key-not-real-0123456789';
     process.env.DOTENV_CONFIG_PATH = '/nonexistent-l210.env';
     process.env.DATABASE_PATH = DB_PATH;
     process.env.EMAIL_WEBHOOK_SECRET = SECRET;

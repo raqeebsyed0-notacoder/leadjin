@@ -8,6 +8,7 @@ import { join, resolve } from 'path';
 import Database from 'better-sqlite3';
 import { waitForHealth } from './harness-health';
 import { saveCredential } from '../src/services/integrationCredentials.js';
+import { ADMIN_SECRET } from './admin-secret';
 
 /**
  * R-03b — the mail worker's transport wiring, offline.
@@ -115,8 +116,12 @@ function startServer(port: number, dbPath: string, extra: Record<string, string>
     NODE_ENV: 'production',
     DOTENV_CONFIG_PATH: '/nonexistent/leadjin-test-no-dotenv.env',
     // Test fixture only: the server refuses to start without an admin secret.
-    // It is not a production credential and is never printed.
-    LEADJIN_ADMIN_SECRET: 'leadjin-test-admin-secret',
+    // It is not a production credential and is never printed. This must be the
+    // same secret this test process encrypts tenant credentials with
+    // (saveCredential below, via keyDerivation): ADMIN_SECRET is the runner
+    // env value or the shared test default, so the child decrypts what the
+    // test wrote instead of throwing CredentialDecryptionError at forgot.
+    LEADJIN_ADMIN_SECRET: ADMIN_SECRET,
     ...extra,
   });
   // Pre-listen instrumentation: print the resolved boot environment before the
