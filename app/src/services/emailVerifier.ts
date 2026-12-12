@@ -11,6 +11,14 @@
 import dns from 'dns/promises';
 import net from 'net';
 
+import {
+  DeadlineExceeded,
+  currentItemDeadline,
+  runWithItemDeadline,
+  withStep,
+  type StepContext,
+} from './itemDeadline.js';
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -76,12 +84,85 @@ export function getDomainPattern(domain: string): { pattern: string; mxProvider:
 const catchAllCache = new Map<string, boolean>();
 
 // ---------------------------------------------------------------------------
-// MX Provider Detection
+// L4.7 — deadline-bound network steps
+//
+// Every DNS and SMTP step below runs inside withStep(), so it draws on the
+// item's shared budget (LEADJIN_ITEM_DEADLINE_MS, default 8000 ms). A step
+// that cannot complete rejects DeadlineExceeded(step) and aborts the item —
+// it never blocks the batch and never claims a result.
 // ---------------------------------------------------------------------------
+
+/** MX lookup bounded by the step's remaining budget (and by the item). */
+async function resolveMxStep(
+  domain: string,
+  step: string,
+): Promise<Array<{ exchange: string; priority: number }>> {
+  return withStep(step, async (ctx) => {
+    try {
+      return dns.resolveMx(domain);
+    } catch (err: any) {
+      if (ctx.deadline.expired || err?.code === 'ETIMEDOUT' || err?.code === 'ESRCH') {
+        throw new DeadlineExceeded(step, ctx.deadline.budgetMs, ctx.deadline.elapsedMs);
+      }
+      throw err;
+    }
+  });
+}
+
+/**
+ * One SMTP conversation (connect → EHLO → MAIL FROM → RCPT) bounded by the
+ * step's remaining budget. The socket is tracked so the item deadline can
+ * destroy it when the budget expires, and the socket's own timeout is set to
+ * the remaining time so a silent server cannot hold the step past it.
+ */
+export function smtpSession(
+  mxHost: string,
+  email: string,
+  ctx: StepContext,
+  port = 25,
+): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const socket = net.createConnection(port, mxHost);
+    ctx.trackSocket(socket);
+
+    let stage = 0;
+    let settled = false;
+
+    const done = (err: Error | null, response?: string) => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      if (err) reject(err);
+      else resolve(response ?? '');
+    };
+
+    socket.setTimeout(ctx.remainingMs);
+    socket.on('timeout', () =>
+      done(new DeadlineExceeded(ctx.step, ctx.deadline.budgetMs, ctx.deadline.elapsedMs)),
+    );
+    socket.on('error', (err: Error) => done(err));
+
+    socket.on('data', (data: Buffer) => {
+      const line = data.toString();
+      if (stage === 0 && line.startsWith('220')) {
+        socket.write('EHLO leadjin.app\r\n');
+        stage = 1;
+      } else if (stage === 1 && (line.includes('250') || line.includes('220'))) {
+        socket.write('MAIL FROM:<verify@leadjin.app>\r\n');
+        stage = 2;
+      } else if (stage === 2 && line.startsWith('250')) {
+        socket.write(`RCPT TO:<${email}>\r\n`);
+        stage = 3;
+      } else if (stage === 3) {
+        done(null, line.trim());
+      }
+    });
+  });
+}
 
 export async function detectMxProvider(domain: string): Promise<MxProvider> {
   try {
-    const mxRecords = await dns.resolveMx(domain);
+    const mxRecords = await resolveMxStep(domain, 'mx_lookup');
     if (!mxRecords || mxRecords.length === 0) return 'other';
 
     for (const record of mxRecords) {
@@ -99,10 +180,11 @@ export async function detectMxProvider(domain: string): Promise<MxProvider> {
     }
 
     return 'other';
-  } catch {
-    return 'other';
+  } catch (err) {
+      if (err instanceof DeadlineExceeded) throw err;
+      return 'other';
+    }
   }
-}
 
 // ---------------------------------------------------------------------------
 // SMTP Probe (shared logic)
@@ -121,46 +203,17 @@ async function smtpProbe(email: string): Promise<boolean> {
   console.log(`[EmailVerifier][SMTP] Probing ${email}`);
 
   try {
-    const mxRecords = await dns.resolveMx(domain);
+    const mxRecords = await resolveMxStep(domain, 'mx_lookup');
     if (!mxRecords || mxRecords.length === 0) return false;
     mxRecords.sort((a, b) => a.priority - b.priority);
     const mxHost = mxRecords[0].exchange;
 
-    return await new Promise<boolean>((resolve) => {
-      const socket = net.createConnection(25, mxHost);
-      let stage = 0;
-      let resolved = false;
-
-      const done = (result: boolean) => {
-        if (!resolved) {
-          resolved = true;
-          socket.destroy();
-          resolve(result);
-        }
-      };
-
-      socket.setTimeout(5000);
-      socket.on('timeout', () => done(false));
-      socket.on('error', () => done(false));
-
-      socket.on('data', (data: Buffer) => {
-        const line = data.toString();
-        if (stage === 0 && line.startsWith('220')) {
-          socket.write('EHLO leadjin.app\r\n');
-          stage = 1;
-        } else if (stage === 1 && (line.includes('250') || line.includes('220'))) {
-          socket.write('MAIL FROM:<verify@leadjin.app>\r\n');
-          stage = 2;
-        } else if (stage === 2 && line.startsWith('250')) {
-          socket.write(`RCPT TO:<${email}>\r\n`);
-          stage = 3;
-        } else if (stage === 3) {
-          const code = parseInt(line.slice(0, 3), 10);
-          done(code === 250 || code === 251);
-        }
-      });
-    });
-  } catch {
+    const response = await withStep('smtp_connect', (ctx) => smtpSession(mxHost, email, ctx));
+    const code = parseInt(response.slice(0, 3), 10);
+    return code === 250 || code === 251;
+  } catch (err) {
+    // A deadline is the item's outcome, not a normal "not deliverable".
+    if (err instanceof DeadlineExceeded) throw err;
     return false;
   }
 }
@@ -191,7 +244,7 @@ export async function detectCatchAll(domain: string): Promise<boolean> {
   console.log(`[EmailVerifier][CatchAll] Probing ${probeEmail}`);
 
   try {
-    const mxRecords = await dns.resolveMx(domain);
+    const mxRecords = await resolveMxStep(domain, 'mx_lookup');
     if (!mxRecords || mxRecords.length === 0) {
       catchAllCache.set(key, false);
       return false;
@@ -199,47 +252,17 @@ export async function detectCatchAll(domain: string): Promise<boolean> {
     mxRecords.sort((a, b) => a.priority - b.priority);
     const mxHost = mxRecords[0].exchange;
 
-    const accepted = await new Promise<boolean>((resolve) => {
-      const socket = net.createConnection(25, mxHost);
-      let stage = 0;
-      let resolved = false;
-
-      const done = (result: boolean) => {
-        if (!resolved) {
-          resolved = true;
-          socket.destroy();
-          resolve(result);
-        }
-      };
-
-      socket.setTimeout(5000);
-      socket.on('timeout', () => done(false));
-      socket.on('error', () => done(false));
-
-      socket.on('data', (data: Buffer) => {
-        const line = data.toString();
-        if (stage === 0 && line.startsWith('220')) {
-          socket.write('EHLO leadjin.app\r\n');
-          stage = 1;
-        } else if (stage === 1 && (line.includes('250') || line.includes('220'))) {
-          socket.write('MAIL FROM:<verify@leadjin.app>\r\n');
-          stage = 2;
-        } else if (stage === 2 && line.startsWith('250')) {
-          socket.write(`RCPT TO:<${probeEmail}>\r\n`);
-          stage = 3;
-        } else if (stage === 3) {
-          const code = parseInt(line.slice(0, 3), 10);
-          done(code === 250 || code === 251);
-        }
-      });
-    });
+    const response = await withStep('smtp_connect', (ctx) => smtpSession(mxHost, probeEmail, ctx));
+    const code = parseInt(response.slice(0, 3), 10);
+    const accepted = code === 250 || code === 251;
 
     catchAllCache.set(key, accepted);
     if (accepted) {
       console.log(`[EmailVerifier][CatchAll] ${domain} is a catch-all domain`);
     }
     return accepted;
-  } catch {
+  } catch (err) {
+    if (err instanceof DeadlineExceeded) throw err;
     catchAllCache.set(key, false);
     return false;
   }
@@ -258,6 +281,12 @@ function syntaxCheck(email: string): boolean {
 // ---------------------------------------------------------------------------
 
 export async function verifyEmail(email: string): Promise<EmailVerificationResult> {
+  // L4.7: outside an item, the single verification still gets one budget.
+  // Inside an item (the bulk path), the item's budget already governs.
+  if (!currentItemDeadline()) {
+    return runWithItemDeadline('verify_email', () => verifyEmail(email));
+  }
+
   const normalized = email.trim().toLowerCase();
   const domain = normalized.split('@')[1];
 
@@ -287,10 +316,10 @@ export async function verifyEmail(email: string): Promise<EmailVerificationResul
     };
   }
 
-  // Step 2: MX lookup + provider detection
+  // Step 2: MX lookup + provider detection (L4.7: bounded by the item deadline)
   let mxRecords: { exchange: string; priority: number }[];
   try {
-    mxRecords = await dns.resolveMx(domain);
+    mxRecords = await resolveMxStep(domain, 'mx_lookup');
     if (!mxRecords || mxRecords.length === 0) {
       return {
         email: normalized,
@@ -302,7 +331,8 @@ export async function verifyEmail(email: string): Promise<EmailVerificationResul
         source: 'smtp_verified',
       };
     }
-  } catch {
+  } catch (err) {
+    if (err instanceof DeadlineExceeded) throw err;
     return {
       email: normalized,
       valid: true,
@@ -495,6 +525,14 @@ export async function verifyEmailLadder(
   isGuessed = false,
   doLiveSmtp = false,
 ): Promise<EmailVerdict> {
+  // L4.7: outside an item, one budget for the whole ladder; inside a bulk
+  // item, the item budget governs and a stall aborts the item.
+  if (!currentItemDeadline()) {
+    return runWithItemDeadline('verify_email_ladder', () =>
+      verifyEmailLadder(email, isGuessed, doLiveSmtp),
+    );
+  }
+
   const normalized = email.trim().toLowerCase();
   const GUESSED_CEILING: EmailVerdictStatus = 'mx_ok';
 
@@ -523,8 +561,9 @@ export async function verifyEmailLadder(
   // ── Rung 3: MX lookup (DNS only — always allowed) ─────────────────────────
   let mxRecords: { exchange: string; priority: number }[] = [];
   try {
-    mxRecords = await dns.resolveMx(domain);
-  } catch {
+    mxRecords = await resolveMxStep(domain, 'mx_lookup');
+  } catch (err) {
+    if (err instanceof DeadlineExceeded) throw err;
     // DNS failure — stay at 'unverified'
     currentEvidence = 'Syntax OK; DNS MX lookup failed';
   }

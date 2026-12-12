@@ -3744,6 +3744,17 @@ app.post("/api/leads/enrich-v2", async (req, res) => {
     const input: EnrichmentInput = { name, company, domain, leadId: lead_id };
     const result = await enrichLead(input);
 
+    // L4.7: a timed-out item is not an enrichment. Do not persist it (a
+    // timeout must not clear a previously verified email) and do not charge
+    // it; the caller gets the honest timed_out shape with the stalled step.
+    if (result.status === 'timed_out') {
+      return replyOnce(res)(200, {
+        ...result,
+        timed_out: true,
+        note: 'item deadline exceeded; no enrichment stored and no credits charged',
+      });
+    }
+
     // Charge the single delivered item in one atomic transaction before the
     // enriched values are persisted: a refused charge must not write data for
     // free. One email is 1 credit and one phone is 5, with the same unique
@@ -3836,6 +3847,12 @@ app.post("/api/leads/enrich-v2/bulk", async (req, res) => {
           domain: l.domain,
           leadId: l.lead_id,
         }),
+      // L4.7: an item that hit its budget is reported as timed_out with the
+      // step, never as a normal enrichment.
+      isTimedOut: (r: any) =>
+        r?.status === 'timed_out'
+          ? { step: r.timedOutStep ?? 'unknown', budgetMs: r.budgetMs ?? 0, elapsedMs: r.durationMs ?? 0 }
+          : undefined,
     });
 
     if (!founderUser) {
