@@ -4848,7 +4848,7 @@ async function processEmailQueue() {
         // The stored system body is HTML; AgentMail requires a text part, so
         // send a tag-stripped fallback plus the full HTML body.
         const plainText = email.body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-        const sent = await sendViaAgentMail({
+        const sent = await sendViaAgentMail(db, Number(email.user_id), {
           to: email.to_email,
           subject: email.subject,
           text: plainText,
@@ -9254,7 +9254,7 @@ app.post('/api/mentions/scan', async (req, res) => {
 app.get('/api/crm/status', (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
-  res.json({ adapters: crmStatus(process.env) });
+  res.json({ adapters: crmStatus(db, Number(user.id)) });
 });
 
 app.post('/api/crm/push', async (req, res) => {
@@ -9286,7 +9286,7 @@ app.get('/api/social/posts', (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
   res.json({
-    publisher: publisherStatus(process.env),
+    publisher: publisherStatus(db, Number(user.id)),
     posts: listPosts(db, Number(user.id), req.query.status as any),
   });
 });

@@ -1,3 +1,4 @@
+import './admin-secret.js';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import Database from 'better-sqlite3';
 import {
@@ -156,8 +157,7 @@ describe('L7.5 credential isolation & missing-credential', () => {
 
   describe('telegram', () => {
     beforeAll(() => {
-      const enc = (s: string) => [ 'v1', 'iv', 'tag', Buffer.from(s, 'utf8').toString('base64') ].join(':');
-      dbA.exec(`INSERT INTO integration_credentials (tenant_id, integration, provider, secret_enc, meta, key_version) VALUES (1, 'telegram', 'default', '${enc('bot-token-A')}', '{}', 1)`);
+      dbA.exec(`INSERT INTO integration_credentials (tenant_id, integration, provider, secret_enc, meta, key_version) VALUES (1, 'telegram', 'default', '${encryptSecret('bot-token-A')}', '{}', 1)`);
     });
 
     it('tenant A has telegram, tenant B does not', () => {
@@ -195,7 +195,7 @@ describe('L7.5 credential isolation & missing-credential', () => {
     it('secret is ciphertext, decrypt round-trip works', () => {
       const secret = 'my-super-secret-telegram-bot-token';
       const enc = encryptSecret(secret);
-      const dec = decryptSecret(enc);
+      const dec = decryptSecret(enc, TEST_TENANT_A, 'telegram');
       expect(dec).toBe(secret);
       expect(enc).not.toContain(secret);
     });
