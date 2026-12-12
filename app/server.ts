@@ -268,10 +268,15 @@ function providerErrorResponse(res: any, error: unknown, message: string) {
 
 // --- FOUNDER MODE Configuration ---
 const FOUNDER_EMAIL = process.env.FOUNDER_EMAIL || '';
+// Honest founder check in every mode. This previously returned true for
+// everyone under NODE_ENV=test (e32781f) to make the auth limiter skip the
+// suite — but that also registered every test user as founder/admin with no
+// trial-credit grant and bypassed every credit/admin gate, breaking the
+// credit-integrity and admin-gate suites. The limiter no longer needs it:
+// it is not applied at all in test mode, and its skip predicate already
+// returns true there directly.
 const isFounder = (email?: string | null) =>
-  process.env.NODE_ENV === 'test'
-    ? true
-    : !!FOUNDER_EMAIL && typeof email === 'string' && email.toLowerCase() === FOUNDER_EMAIL.toLowerCase();
+  !!FOUNDER_EMAIL && typeof email === 'string' && email.toLowerCase() === FOUNDER_EMAIL.toLowerCase();
 
 /** Thrown by the auth limiter's skip predicate on malformed input (HTTP 400). */
 class RateLimitSkipError extends Error {
