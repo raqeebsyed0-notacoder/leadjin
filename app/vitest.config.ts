@@ -100,6 +100,8 @@ export default defineConfig({
       'tests/error-middleware.test.ts',
       'tests/leadjin-route-authorisation.test.ts',
       'tests/upsert-id-stability.test.ts',
+      // L8.6 — lead-record compliance block (jsdom, no server needed).
+      'tests/lead-compliance-panel.test.tsx',
     ],
   },
 });
