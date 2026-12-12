@@ -29,17 +29,19 @@ import net from 'net';
  *
  * The test owns its server: it starts app/server.ts on a free port with its own
  * database (TEST_DB_PATH when set, else a scratch file in /tmp) and its own log
- * file, so it never touches the live runtime (port 3001) or a repo database.
- * If a healthy API_URL is supplied, it is used instead.
+ * file, so the log assertion reads the log this server wrote and never the
+ * live runtime (port 3001) or a repo database. A shared API_URL is used only
+ * when L15_EXTERNAL_API_URL is set explicitly, because a shared server/log can
+ * be rotated or replaced underneath the assertion.
  */
 
 const APP_DIR = resolve(__dirname, '..');
 const TSX_BIN = resolve(APP_DIR, 'node_modules/.bin/tsx');
-const EXTERNAL_API_URL = process.env.API_URL || '';
+const EXTERNAL_API_URL = process.env.L15_EXTERNAL_API_URL || '';
 const DB_PATH =
   process.env.TEST_DB_PATH ||
   process.env.DATABASE_PATH ||
-  resolve(__dirname, '../data/test-gate1.db');
+  resolve(process.env.TMPDIR || '/tmp', `l15-db-${process.pid}-${Date.now()}.db`);
 
 const unique = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
