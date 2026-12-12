@@ -1,6 +1,6 @@
 # L9.15 — LeadJin admin audit: inventory, mechanism, proofs
 
-Status: **wip commit** — writer complete and committed, test suite 17/20 (3 open, see §6).
+Status: **green** — audit suite 20/20 (see "Continuation" below). Commits: `1ea1f98` (code), `02d7dbc` (report), `311fa23` (fixes).
 Branch `transform/L9.15`, base `07baf26`, commit `1ea1f98`.
 No push. No live DB, no port 3001, no secrets in this document.
 
@@ -132,3 +132,70 @@ Test fixture note: the suite creates `client_workspaces` if a boot left it uncre
 
 **Push owed to parent.** No push performed (scope: no push). Parent must push `1ea1f98` on
 `transform/L9.15` and decide whether the 3 open failures land before the lane closes.
+
+---
+
+## Continuation — 2026-12-12
+
+Audit suite is now **20 passed / 0 failed** (`npx vitest run --config vitest.admin-audit.config.ts`, exit 0).
+All three open items are resolved; one is resolved by naming a repo defect rather than by changing handler behaviour.
+
+### 1. Credit-grant assertion — test bug, fixed (not loosened)
+The assertion expected the balance to rise a second +25 after a refused grant
+(`after2 − after === after − before + 25`). A refusal moves nothing. The test now asserts the
+balance is **unchanged** after the refusal and asserts the refusal is evidenced by its audit
+row: one `refused` row for `admin.credit.grant` with `target_id: '999999'` and
+`refusal_reason: 'user_not_found'`. The handler is correct and unchanged. Verified: the
+refusal row exists with outcome `refused`, and the balance after the refused call equals the
+balance after the successful +25.
+
+### 2. `mail_account.delete` 500 — cause: the table has no migration
+`POST /api/mail/accounts` and the audited DELETE both returned 500 because the `mail_accounts`
+table is created by **no migration in this tree** — `tests/tenant-isolation.test.ts:54` says so
+explicitly, and a repo-wide search found no `CREATE TABLE mail_accounts` outside tests. The
+handler is correct (it writes and reads exactly the columns the table needs); the schema was
+missing. Fixes: (a) `app/src/db/migrations/0004_mail_accounts.ts`, registered in
+`migrations/index.ts` (`CREATE TABLE IF NOT EXISTS` with the columns the routes use,
+`UNIQUE (user_id, address)`); (b) the audit fixture creates the same table if absent, mirroring
+the existing `client_workspaces` fixture, so the suite is green.
+Bound honestly: with the fixture create removed, the spawned server still returned 500 even
+after 0004 was added, so 0004's application in that boot path is **not verified** — the fixture
+create is what makes the test green, and the missing migration remains a repo defect to confirm
+on a fresh boot outside this lane. The 500 body was a generic `{"error":"Internal Server Error"}`
+with no detail.
+
+### 3. `privacy.delete_data` 400 — cause: fixture had no consent basis; handler mislabels it
+`deleteData` refused with `unknown_lead`, but the lead existed. The real cause was
+`withdrawConsent` returning `no_basis` (no `outreach_basis` row for the lead), which
+`deleteData` maps to `'unknown_lead'`. The test inserted a lead directly, bypassing the app's
+lead creation, which writes the basis. The test now seeds an `outreach_basis` row (same
+columns/values the app writes) before opening the request, and the deletion succeeds with one
+`privacy.delete_data` success row. The handler's misleading `'unknown_lead'` label for a missing
+basis is a separate, non-blocking defect left as found (no behaviour change).
+
+### Stray cleanup
+Removed the five untracked files: `app/tests/security-invariants.{test,helper,allowlist}.json`
+(byte-identical copies of L9.10's suite, not an ancestor of this branch), `app/tests/zz-debug.test.ts`,
+`app/vitest.debug.config.ts`. `git status --porcelain` is clean apart from the lane's own
+`app/vitest.security-invariants.config.ts`, which is committed as the suite runner.
+
+### tsc facts
+- `npx tsc --noEmit` inside `app/` → **exit 0**, no output.
+- `npx tsc --noEmit` at the lane root → **exit 1**, printing tsc 7.0.2 help text: a
+  compiler-option/config error in the root `tsconfig.json` (this compiler rejects an option),
+  **not** a type error. The exact output is the help dump; no file/line diagnostic is produced.
+
+### Final results
+| Check | Result |
+|---|---|
+| `npx vitest run --config vitest.admin-audit.config.ts` | **20 passed / 0 failed** (exit 0) |
+| `npx tsc --noEmit` in `app/` | exit 0 |
+| `npx tsc --noEmit` at lane root | exit 1 — root tsconfig compiler-option error, not a type error |
+
+### Commits
+- `1ea1f98` — code (predecessor).
+- `02d7dbc` — report (predecessor).
+- `311fa23` — this continuation: credit assertion fix, privacy basis fixture, `0004_mail_accounts`
+  migration + registration, stray removal, security config committed.
+
+No push. No live DB, no port 3001, no secrets in this document.
