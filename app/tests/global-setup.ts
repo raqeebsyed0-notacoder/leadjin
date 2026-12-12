@@ -1,4 +1,4 @@
-import { spawn } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import { connect as netConnect } from 'node:net';
 import { mkdirSync, writeFileSync } from 'fs';
 import { dirname, resolve } from 'path';
@@ -109,6 +109,23 @@ async function spawnThrowaway(target: HarnessTarget): Promise<void> {
 }
 
 export default async function setup() {
+  // L9.8 pre-flight: a suite run must not proceed with a test file that no
+  // config include list covers. The check is a file-list read only (it parses
+  // package.json include patterns and walks tests/); it starts no server and
+  // opens no database, so it cannot touch the live DB or the fixture. On exit
+  // 1 the ORPHAN lines are thrown and the run fails before any worker boots.
+  const wiring = spawnSync(process.execPath, [resolve(__dirname, '../scripts/check-test-wiring.mjs')], {
+    cwd: resolve(__dirname, '..'),
+    encoding: 'utf8',
+  });
+  if (wiring.status !== 0) {
+    throw new Error(
+      `test-wiring pre-flight failed (exit ${wiring.status ?? 'none'}):\n` +
+        `${wiring.stdout ?? ''}${wiring.stderr ?? ''}`,
+    );
+  }
+  process.stdout.write(wiring.stdout);
+
   // Resolve and guard BEFORE booting anything or creating anyone.
   const target = await resolveHarnessTarget();
   assertIsolatedTestTarget(target);
