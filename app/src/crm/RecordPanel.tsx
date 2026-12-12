@@ -7,6 +7,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { daysInStage, domainOf, money, stageOf, text, type Lead } from './types';
 import { EmptyState } from '../components/EmptyState';
+import { api } from '@/src/api/client';
 
 interface Interaction { type: string; summary: string; date: string; outcome?: string }
 
@@ -38,11 +39,7 @@ export const RecordPanel: React.FC<Props> = ({ lead, allLeads, authToken, onClos
   useEffect(() => {
     let cancelled = false;
     setEvents(null); setEventsError(null);
-    fetch(`/api/leads/${encodeURIComponent(lead.lead_id)}/interactions`, { headers: { Authorization: `Bearer ${authToken}` } })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`Request failed (${res.status})`);
-        return res.json();
-      })
+    api.get(`/api/leads/${encodeURIComponent(lead.lead_id)}/interactions`)
       .then((rows) => { if (!cancelled) setEvents(Array.isArray(rows) ? rows : []); })
       .catch((err) => { if (!cancelled) { setEventsError(err instanceof Error ? err.message : 'Could not load activity'); setEvents([]); } });
     return () => { cancelled = true; };

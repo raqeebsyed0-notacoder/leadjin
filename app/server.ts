@@ -8241,11 +8241,10 @@ app.post('/api/pdpl/withdraw', (req, res) => {
     String(action ?? 'unspecified'),
     user.id,
   );
-  // `!withdrawal.ok` does not narrow the WithdrawResult union under this
-  // tsconfig; the explicit literal check does (same reason the module decision
-  // guards below exist). No @ts-ignore, no exclusion: server.ts stays covered
-  // by the blocking typecheck gate (L0.6).
-  if (withdrawal.ok === false && withdrawal.reason === 'not_found') {
+  // `withdrawal.ok === false` alone does not narrow the WithdrawResult
+  // union under this tsconfig (no strict); the `in` check does, and keeps the
+  // lane's existing fix intact through the merge.
+  if ('reason' in withdrawal && withdrawal.reason === 'not_found') {
     return res.status(404).json({ error: 'lead_not_found' });
   }
   res.json(withdrawal);

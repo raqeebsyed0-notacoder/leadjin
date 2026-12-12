@@ -9,6 +9,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, KeyRound, Loader2, Send, Smartphone } from 'lucide-react';
+import { api } from '@/src/api/client';
 
 export interface TelegramStatusShape {
   configured: boolean;
@@ -87,13 +88,9 @@ export default function JinTelegramPanel({ authToken, isAr = false }: Props) {
   const [busy, setBusy] = useState<'' | 'save' | 'test' | 'send'>('');
   const [message, setMessage] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
-  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` };
-
   const load = useCallback(async () => {
     try {
-      const res = await fetch('/api/jin/telegram', { headers });
-      if (!res.ok) return;
-      const body = await res.json();
+      const body = await api.get('/api/jin/telegram');
       setStatus(body.status);
       setSteps(body.steps ?? body.status?.steps ?? []);
       setAllowed((body.status?.allowed_users ?? []).join(', '));
@@ -111,13 +108,11 @@ export default function JinTelegramPanel({ authToken, isAr = false }: Props) {
     setBusy('save');
     setMessage(null);
     try {
-      const res = await fetch('/api/jin/telegram', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ token, allowed_users: allowed, home_channel: home || null }),
+      const body = await api.post('/api/jin/telegram', {
+        token,
+        allowed_users: allowed,
+        home_channel: home || null,
       });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body?.error === 'token_format' ? 'That does not look like a BotFather token.' : body?.error || 'save_failed');
       setStatus(body.status);
       setToken('');
       setSteps(body.status?.steps ?? steps);
@@ -133,11 +128,10 @@ export default function JinTelegramPanel({ authToken, isAr = false }: Props) {
     setBusy('test');
     setMessage(null);
     try {
-      const res = await fetch('/api/jin/telegram/test', { method: 'POST', headers, body: '{}' });
-      const body = await res.json();
+      const body = await api.post('/api/jin/telegram/test', {});
       if (body.status) setStatus(body.status);
-      if (!res.ok || body?.result?.ok === false) {
-        setMessage({ kind: 'err', text: body?.result?.reason || body?.error || 'test_failed' });
+      if (body?.result?.ok === false) {
+        setMessage({ kind: 'err', text: body?.result?.reason || 'test_failed' });
       } else {
         setMessage({ kind: 'ok', text: `${t.connected} @${body?.result?.bot_username ?? ''}` });
       }
@@ -152,13 +146,10 @@ export default function JinTelegramPanel({ authToken, isAr = false }: Props) {
     setBusy('send');
     setMessage(null);
     try {
-      const res = await fetch('/api/jin/telegram/send', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ text: isAr ? 'جين جاهز على تيليجرام.' : 'Jin is live on Telegram.' }),
+      const body = await api.post('/api/jin/telegram/send', {
+        text: isAr ? 'جين جاهز على تيليجرام.' : 'Jin is live on Telegram.',
       });
-      const body = await res.json();
-      if (!res.ok || !body?.ok) throw new Error(body?.reason || 'send_failed');
+      if (!body?.ok) throw new Error('send_failed');
       setMessage({ kind: 'ok', text: t.sent });
     } catch (error) {
       setMessage({ kind: 'err', text: (error as Error).message });

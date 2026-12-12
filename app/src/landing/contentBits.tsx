@@ -49,18 +49,18 @@ export function SectionShell({
   title,
   subtitle,
   status,
+  t,
   children,
   className = '',
-  t,
 }: {
   id?: string;
   eyebrow: string;
   title: React.ReactNode;
   subtitle?: React.ReactNode;
   status?: string;
+  t?: any;
   children?: React.ReactNode;
   className?: string;
-  t: any;
 }) {
   return (
     <section id={id} className={`py-20 md:py-24 px-4 md:px-10 ${className}`}>

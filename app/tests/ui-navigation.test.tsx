@@ -17,7 +17,9 @@ function reply(data: unknown, ok = true) {
   return Promise.resolve({
     ok,
     status: ok ? 200 : 404,
+    statusText: ok ? 'OK' : 'Not Found',
     json: () => Promise.resolve(data),
+    text: () => Promise.resolve(JSON.stringify(data)),
   } as unknown as Response);
 }
 
@@ -155,7 +157,13 @@ describe('F02/F05/F07 regression checks', () => {
         : url === '/api/user/profile'
           ? { company_name: 'F02 Test Co' }
           : {};
-      return { ok: true, status: 200, json: async () => body } as unknown as Response;
+      return {
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        json: async () => body,
+        text: async () => JSON.stringify(body),
+      } as unknown as Response;
     }));
     render(<App />);
     await waitFor(() => expect(document.querySelector('aside')).toBeTruthy());

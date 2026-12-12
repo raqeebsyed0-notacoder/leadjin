@@ -58,6 +58,7 @@ const person: HarvestedContact = {
   discovered_at: new Date().toISOString(),
   email_status: 'unverified',
   email_verified: false,
+  is_role_address: false,
   social_links: [],
 } as HarvestedContact;
 
