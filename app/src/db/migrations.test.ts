@@ -71,9 +71,9 @@ describe('L0.5 schema migration runner', () => {
 
   it('applies only new migrations when a later migration is added to the registry', () => {
     const db = openTempDb();
-    // The version is derived from the registry: a hardcoded one collided with
-    // 0002_pdpl_workspace_data_model (version 2) and inserted that version twice.
-    const laterVersion = Math.max(...MIGRATIONS.map((migration) => migration.version)) + 1;
+    // Expected versions derive from the registry, so adding a migration never
+    // re-breaks the test when a new migration is added.
+    const laterVersion = Math.max(...MIGRATIONS.map((m) => m.version)) + 1;
     const later: typeof MIGRATIONS[number] = {
       version: laterVersion,
       name: 'later_migration',
