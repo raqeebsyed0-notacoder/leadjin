@@ -1,0 +1,585 @@
+{
+  "record": {
+    "innerWidth": 480,
+    "innerHeight": 844,
+    "docScrollWidth": 480,
+    "docClientWidth": 480,
+    "docScrollHeight": 876,
+    "overflowX": 0,
+    "outside": [],
+    "clipped": [],
+    "fields": [
+      {
+        "i": 0,
+        "label": "Jurisdiction",
+        "value": "SA — Saudi Arabia",
+        "grid": "419px",
+        "labelW": 419,
+        "valueW": 419,
+        "labelX": 32,
+        "valueX": 32,
+        "sameRow": false,
+        "labelLines": 1,
+        "valueLines": 1,
+        "valueScrollW": 419,
+        "valueClientW": 419,
+        "valueOverflowWrap": "anywhere",
+        "valueOverflow": "visible"
+      },
+      {
+        "i": 1,
+        "label": "Retention",
+        "value": "365 days · due 2027-12-01",
+        "grid": "419px",
+        "labelW": 419,
+        "valueW": 419,
+        "labelX": 32,
+        "valueX": 32,
+        "sameRow": false,
+        "labelLines": 1,
+        "valueLines": 1,
+        "valueScrollW": 419,
+        "valueClientW": 419,
+        "valueOverflowWrap": "anywhere",
+        "valueOverflow": "visible"
+      },
+      {
+        "i": 2,
+        "label": "Consent basis",
+        "value": "Given consent · wording key pdpl.consent",
+        "grid": "419px",
+        "labelW": 419,
+        "valueW": 419,
+        "labelX": 32,
+        "valueX": 32,
+        "sameRow": false,
+        "labelLines": 1,
+        "valueLines": 1,
+        "valueScrollW": 419,
+        "valueClientW": 419,
+        "valueOverflowWrap": "anywhere",
+        "valueOverflow": "visible"
+      },
+      {
+        "i": 3,
+        "label": "Stage",
+        "value": "New",
+        "grid": "112px 327px",
+        "labelW": 112,
+        "valueW": 327,
+        "labelX": 17,
+        "valueX": 137,
+        "sameRow": true,
+        "labelLines": 1,
+        "valueLines": 2,
+        "valueScrollW": 327,
+        "valueClientW": 327,
+        "valueOverflowWrap": "anywhere",
+        "valueOverflow": "visible"
+      },
+      {
+        "i": 4,
+        "label": "Days in stage",
+        "value": "0 day(s)",
+        "grid": "112px 327px",
+        "labelW": 112,
+        "valueW": 327,
+        "labelX": 17,
+        "valueX": 137,
+        "sameRow": true,
+        "labelLines": 1,
+        "valueLines": 1,
+        "valueScrollW": 327,
+        "valueClientW": 327,
+        "valueOverflowWrap": "anywhere",
+        "valueOverflow": "visible"
+      },
+      {
+        "i": 5,
+        "label": "Value",
+        "value": "SAR 0",
+        "grid": "112px 327px",
+        "labelW": 112,
+        "valueW": 327,
+        "labelX": 17,
+        "valueX": 137,
+        "sameRow": true,
+        "labelLines": 1,
+        "valueLines": 1,
+        "valueScrollW": 327,
+        "valueClientW": 327,
+        "valueOverflowWrap": "anywhere",
+        "valueOverflow": "visible"
+      },
+      {
+        "i": 6,
+        "label": "Watan score",
+        "value": "0",
+        "grid": "112px 327px",
+        "labelW": 112,
+        "valueW": 327,
+        "labelX": 17,
+        "valueX": 137,
+        "sameRow": true,
+        "labelLines": 1,
+        "valueLines": 1,
+        "valueScrollW": 327,
+        "valueClientW": 327,
+        "valueOverflowWrap": "anywhere",
+        "valueOverflow": "visible"
+      },
+      {
+        "i": 7,
+        "label": "Industry",
+        "value": "Manufacturing",
+        "grid": "112px 327px",
+        "labelW": 112,
+        "valueW": 327,
+        "labelX": 17,
+        "valueX": 137,
+        "sameRow": true,
+        "labelLines": 1,
+        "valueLines": 1,
+        "valueScrollW": 327,
+        "valueClientW": 327,
+        "valueOverflowWrap": "anywhere",
+        "valueOverflow": "visible"
+      },
+      {
+        "i": 8,
+        "label": "Email",
+        "value": "kxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx@example.com",
+        "grid": "112px 327px",
+        "labelW": 112,
+        "valueW": 327,
+        "labelX": 17,
+        "valueX": 137,
+        "sameRow": true,
+        "labelLines": 1,
+        "valueLines": 3,
+        "valueScrollW": 327,
+        "valueClientW": 327,
+        "valueOverflowWrap": "anywhere",
+        "valueOverflow": "visible"
+      },
+      {
+        "i": 9,
+        "label": "Phone",
+        "value": "—",
+        "grid": "112px 327px",
+        "labelW": 112,
+        "valueW": 327,
+        "labelX": 17,
+        "valueX": 137,
+        "sameRow": true,
+        "labelLines": 1,
+        "valueLines": 1,
+        "valueScrollW": 327,
+        "valueClientW": 327,
+        "valueOverflowWrap": "anywhere",
+        "valueOverflow": "visible"
+      },
+      {
+        "i": 10,
+        "label": "Website",
+        "value": "https://example.com/pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+        "grid": "112px 327px",
+        "labelW": 112,
+        "valueW": 327,
+        "labelX": 17,
+        "valueX": 137,
+        "sameRow": true,
+        "labelLines": 1,
+        "valueLines": 6,
+        "valueScrollW": 327,
+        "valueClientW": 327,
+        "valueOverflowWrap": "anywhere",
+        "valueOverflow": "visible"
+      },
+      {
+        "i": 11,
+        "label": "LinkedIn",
+        "value": "—",
+        "grid": "112px 327px",
+        "labelW": 112,
+        "valueW": 327,
+        "labelX": 17,
+        "valueX": 137,
+        "sameRow": true,
+        "labelLines": 1,
+        "valueLines": 1,
+        "valueScrollW": 327,
+        "valueClientW": 327,
+        "valueOverflowWrap": "anywhere",
+        "valueOverflow": "visible"
+      },
+      {
+        "i": 12,
+        "label": "Source",
+        "value": "—",
+        "grid": "112px 327px",
+        "labelW": 112,
+        "valueW": 327,
+        "labelX": 17,
+        "valueX": 137,
+        "sameRow": true,
+        "labelLines": 1,
+        "valueLines": 1,
+        "valueScrollW": 327,
+        "valueClientW": 327,
+        "valueOverflowWrap": "anywhere",
+        "valueOverflow": "visible"
+      },
+      {
+        "i": 13,
+        "label": "Created",
+        "value": "12/12/2026, 09:00:00",
+        "grid": "112px 327px",
+        "labelW": 112,
+        "valueW": 327,
+        "labelX": 17,
+        "valueX": 137,
+        "sameRow": true,
+        "labelLines": 1,
+        "valueLines": 1,
+        "valueScrollW": 327,
+        "valueClientW": 327,
+        "valueOverflowWrap": "anywhere",
+        "valueOverflow": "visible"
+      },
+      {
+        "i": 14,
+        "label": "Do not contact",
+        "value": "No",
+        "grid": "112px 327px",
+        "labelW": 112,
+        "valueW": 327,
+        "labelX": 17,
+        "valueX": 137,
+        "sameRow": true,
+        "labelLines": 1,
+        "valueLines": 1,
+        "valueScrollW": 327,
+        "valueClientW": 327,
+        "valueOverflowWrap": "anywhere",
+        "valueOverflow": "visible"
+      }
+    ],
+    "compliance": {
+      "x": 17,
+      "y": 319,
+      "w": 447,
+      "right": 464,
+      "bottom": 529,
+      "stacked": true
+    },
+    "panel": {
+      "x": 0,
+      "y": 181,
+      "w": 480,
+      "right": 480,
+      "bottom": 791
+    },
+    "table": null
+  },
+  "table": {
+    "innerWidth": 480,
+    "innerHeight": 844,
+    "docScrollWidth": 480,
+    "docClientWidth": 480,
+    "docScrollHeight": 876,
+    "overflowX": 0,
+    "outside": [],
+    "clipped": [],
+    "fields": [],
+    "compliance": null,
+    "panel": null,
+    "table": {
+      "theadDisplay": "none",
+      "tableW": 448,
+      "wrapScrollW": 480,
+      "wrapClientW": 480,
+      "rows": [
+        [
+          {
+            "label": "Select",
+            "x": 29,
+            "w": 422,
+            "text": "",
+            "sw": 422,
+            "cw": 422
+          },
+          {
+            "label": "Company",
+            "x": 29,
+            "w": 422,
+            "text": "No Basis Services",
+            "sw": 422,
+            "cw": 422
+          },
+          {
+            "label": "Contact",
+            "x": 29,
+            "w": 422,
+            "text": "Omar Haddad",
+            "sw": 422,
+            "cw": 422
+          },
+          {
+            "label": "Title",
+            "x": 29,
+            "w": 422,
+            "text": "Finance",
+            "sw": 422,
+            "cw": 422
+          },
+          {
+            "label": "Stage",
+            "x": 29,
+            "w": 422,
+            "text": "New",
+            "sw": 422,
+            "cw": 422
+          },
+          {
+            "label": "Industry",
+            "x": 29,
+            "w": 422,
+            "text": "Services",
+            "sw": 422,
+            "cw": 422
+          },
+          {
+            "label": "Value",
+            "x": 29,
+            "w": 422,
+            "text": "SAR 0",
+            "sw": 422,
+            "cw": 422
+          },
+          {
+            "label": "Score",
+            "x": 29,
+            "w": 422,
+            "text": "0",
+            "sw": 422,
+            "cw": 422
+          },
+          {
+            "label": "Days in stage",
+            "x": 29,
+            "w": 422,
+            "text": "0",
+            "sw": 422,
+            "cw": 422
+          },
+          {
+            "label": "Email",
+            "x": 29,
+            "w": 422,
+            "text": "omar@nobasis-services.net",
+            "sw": 422,
+            "cw": 422
+          },
+          {
+            "label": "Created",
+            "x": 29,
+            "w": 422,
+            "text": "12/12/2026",
+            "sw": 422,
+            "cw": 422
+          }
+        ],
+        [
+          {
+            "label": "Select",
+            "x": 29,
+            "w": 422,
+            "text": "",
+            "sw": 422,
+            "cw": 422
+          },
+          {
+            "label": "Company",
+            "x": 29,
+            "w": 422,
+            "text": "Long Token Fabrication",
+            "sw": 422,
+            "cw": 422
+          },
+          {
+            "label": "Contact",
+            "x": 29,
+            "w": 422,
+            "text": "Khalid Al-Otaibi",
+            "sw": 422,
+            "cw": 422
+          },
+          {
+            "label": "Title",
+            "x": 29,
+            "w": 422,
+            "text": "Operations contact",
+            "sw": 422,
+            "cw": 422
+          },
+          {
+            "label": "Stage",
+            "x": 29,
+            "w": 422,
+            "text": "New",
+            "sw": 422,
+            "cw": 422
+          },
+          {
+            "label": "Industry",
+            "x": 29,
+            "w": 422,
+            "text": "Manufacturing",
+            "sw": 422,
+            "cw": 422
+          },
+          {
+            "label": "Value",
+            "x": 29,
+            "w": 422,
+            "text": "SAR 0",
+            "sw": 422,
+            "cw": 422
+          },
+          {
+            "label": "Score",
+            "x": 29,
+            "w": 422,
+            "text": "0",
+            "sw": 422,
+            "cw": 422
+          },
+          {
+            "label": "Days in stage",
+            "x": 29,
+            "w": 422,
+            "text": "0",
+            "sw": 422,
+            "cw": 422
+          },
+          {
+            "label": "Email",
+            "x": 29,
+            "w": 422,
+            "text": "kxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "sw": 669,
+            "cw": 422
+          },
+          {
+            "label": "Created",
+            "x": 29,
+            "w": 422,
+            "text": "12/12/2026",
+            "sw": 422,
+            "cw": 422
+          }
+        ],
+        [
+          {
+            "label": "Select",
+            "x": 29,
+            "w": 422,
+            "text": "",
+            "sw": 422,
+            "cw": 422
+          },
+          {
+            "label": "Company",
+            "x": 29,
+            "w": 422,
+            "text": "Basic Trading Co",
+            "sw": 422,
+            "cw": 422
+          },
+          {
+            "label": "Contact",
+            "x": 29,
+            "w": 422,
+            "text": "Sara Al-Nuaimi",
+            "sw": 422,
+            "cw": 422
+          },
+          {
+            "label": "Title",
+            "x": 29,
+            "w": 422,
+            "text": "Procurement",
+            "sw": 422,
+            "cw": 422
+          },
+          {
+            "label": "Stage",
+            "x": 29,
+            "w": 422,
+            "text": "New",
+            "sw": 422,
+            "cw": 422
+          },
+          {
+            "label": "Industry",
+            "x": 29,
+            "w": 422,
+            "text": "Retail",
+            "sw": 422,
+            "cw": 422
+          },
+          {
+            "label": "Value",
+            "x": 29,
+            "w": 422,
+            "text": "SAR 0",
+            "sw": 422,
+            "cw": 422
+          },
+          {
+            "label": "Score",
+            "x": 29,
+            "w": 422,
+            "text": "0",
+            "sw": 422,
+            "cw": 422
+          },
+          {
+            "label": "Days in stage",
+            "x": 29,
+            "w": 422,
+            "text": "0",
+            "sw": 422,
+            "cw": 422
+          },
+          {
+            "label": "Email",
+            "x": 29,
+            "w": 422,
+            "text": "sara@basic-trading.co",
+            "sw": 422,
+            "cw": 422
+          },
+          {
+            "label": "Created",
+            "x": 29,
+            "w": 422,
+            "text": "12/12/2026",
+            "sw": 422,
+            "cw": 422
+          }
+        ]
+      ],
+      "cellOverflow": [
+        {
+          "label": "Email",
+          "text": "kxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "sw": 669,
+          "cw": 422
+        }
+      ],
+      "headerOverflow": []
+    }
+  }
+}
