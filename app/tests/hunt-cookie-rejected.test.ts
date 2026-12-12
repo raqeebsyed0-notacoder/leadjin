@@ -18,7 +18,8 @@ import { describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { getSharedToken } from './shared-auth';
 
-const API_URL = process.env.API_URL || 'http://localhost:3001';
+import { harnessApiUrl } from './harness-target';
+const API_URL = harnessApiUrl();
 
 describe('D6 — /api/hunt rejects a LinkedIn session cookie', () => {
   it('returns SESSION_COOKIE_REJECTED when a cookie is supplied in the body', async () => {

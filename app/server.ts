@@ -54,12 +54,19 @@ import { runBulkItems, IdempotencyConflictError } from './src/services/bulkEnric
 import { waterfallEnrichment } from './src/services/waterfallEnrichment.js';
 import { assertDatabaseIntact } from './src/services/dbGuard.js';
 import {
+  createDbReadinessChecks,
   createLivenessHandler,
   createReadinessHandler,
   evaluateReadiness,
   EXPECTED_SCHEMA_VERSION,
   type ReadinessCheck,
 } from './src/services/readiness.js';
+import {
+  createProviderHealthHandler,
+  sanitizeErrorClass,
+  type ProviderHealthInput,
+  type ProviderProbeResult,
+} from './src/services/providerHealth.js';
 import { metrics } from './src/services/metrics.js';
 import {
   REQUEST_STARTED_AT,
@@ -936,34 +943,13 @@ app.get("/api/health", createLivenessHandler({ version: APP_VERSION }));
 // version this build expects; otherwise 503 with a named reason. A fresh boot
 // before the schema is applied, or with the database unreachable, reports
 // ready=false here instead of a bare failure.
-const readinessChecks: ReadinessCheck[] = [
-  {
-    name: "database",
-    check: () => {
-      if (!db) return "database_not_initialized";
-      try {
-        db.prepare("SELECT 1").get();
-        return null;
-      } catch (error) {
-        return `database_unreachable: ${(error as Error).message}`;
-      }
-    },
-  },
-  {
-    name: "schema",
-    check: () => {
-      if (!db) return "database_not_initialized";
-      try {
-        const version = db.pragma("user_version", { simple: true }) as number;
-        return version === EXPECTED_SCHEMA_VERSION
-          ? null
-          : `schema_version_mismatch: expected ${EXPECTED_SCHEMA_VERSION}, found ${version}`;
-      } catch (error) {
-        return `schema_unreadable: ${(error as Error).message}`;
-      }
-    },
-  },
-];
+// Readiness: 200 only when the database answers SELECT 1 AND carries every
+// table/column this build requires at the expected schema version; otherwise
+// 503 with the failing dependency named. Checks are built from the live `db`
+// handle via a getter (the handle is assigned during init below, after this
+// route is registered). user_version alone is not enough — a wrong or
+// half-migrated file can carry version 1 with a column dropped (L10.6).
+const readinessChecks: ReadinessCheck[] = createDbReadinessChecks(() => db);
 
 // LJ-14.2: keep the readiness gauge in step with the probe that just ran, so
 // the not_ready alert evaluates live state, not a stale setter.
@@ -1014,42 +1000,93 @@ function healthGatewayKey(): string {
   return _healthGatewayKey;
 }
 
-function getLiveProviderInfo() {
+function resolveProviderHealthInput(): ProviderHealthInput {
   const configuredProvider = (process.env.LEADJIN_PROVIDER || 'ollama').toLowerCase();
-  const keyEnv = HEALTH_PROVIDER_KEY_ENV[configuredProvider];
-  const keyRequired = configuredProvider !== 'ollama' && !!keyEnv;
-  const keyFound = configuredProvider === 'ollama'
-    ? true
-    : (keyEnv === '__gateway__' ? !!healthGatewayKey() : !!(process.env[keyEnv!] || '').trim());
-  // getGenAI() falls back to local Ollama when a keyed provider has no key.
-  const provider = (keyRequired && !keyFound) ? 'ollama' : configuredProvider;
-  const model = HEALTH_PROVIDER_MODEL[provider] || HEALTH_PROVIDER_MODEL.ollama;
-  // The local model is opt-in since the 2026-12-09 ruling: the AI call path
-  // throws model_not_configured for Ollama in production unless
-  // LEADJIN_LOCAL_MODEL=on. Health must report that, not claim it is operational.
+  const localModelSetting = process.env.LEADJIN_LOCAL_MODEL || '';
   const localAllowed =
-    (process.env.LEADJIN_LOCAL_MODEL || '').trim().toLowerCase() === 'on' ||
-    process.env.NODE_ENV === 'test';
-  const localBlocked = provider === 'ollama' && !localAllowed;
+    localModelSetting.trim().toLowerCase() === 'on' || process.env.NODE_ENV === 'test';
+  const keyEnvName =
+    configuredProvider === 'gateway'
+      ? 'API_SERVER_KEY'
+      : (HEALTH_PROVIDER_KEY_ENV[configuredProvider] ?? null);
+  const keyFound =
+    configuredProvider === 'ollama'
+      ? true
+      : configuredProvider === 'gateway'
+        ? !!healthGatewayKey()
+        : !!(keyEnvName && (process.env[keyEnvName] || '').trim());
+  // Mirror genaiClient.createGenAIClient: a keyed free provider with no key
+  // falls back to local Ollama only when local models are allowed; the
+  // gateway never silently downgrades. Otherwise the configured provider
+  // stands and the health report names the missing key env var.
+  let provider = configuredProvider;
+  if (
+    configuredProvider !== 'ollama' &&
+    configuredProvider !== 'gateway' &&
+    !keyFound &&
+    localAllowed &&
+    keyEnvName
+  ) {
+    provider = 'ollama';
+  }
   return {
-    configuredProvider,                  // raw LEADJIN_PROVIDER value
-    provider,                            // provider actually serving AI calls
-    model,                               // default model for the live provider
-    // "credential satisfied": Ollama needs no key, so it is never 'not configured'.
+    configuredProvider,
+    provider,
+    model: HEALTH_PROVIDER_MODEL[provider] || HEALTH_PROVIDER_MODEL.ollama,
     keyPresent: provider === 'ollama' ? true : keyFound,
     keyRequired: provider !== 'ollama',
-    configured: !localBlocked,           // a provider that cannot answer is not configured
-    ready: !localBlocked,
-    ...(localBlocked
-      ? { reason: 'local_model_disabled: connect your own model in Settings → AI connection' }
-      : {}),
-    fallback: provider !== configuredProvider,
+    keyEnvName: provider === 'ollama' ? null : keyEnvName,
+    localModelSetting,
+    nodeEnv: process.env.NODE_ENV,
   };
 }
 
-app.get("/api/health/provider", (req, res) => {
-  res.json({ status: "ok", ...getLiveProviderInfo(), timestamp: new Date().toISOString() });
-});
+// Bounded provider probe: one cheap GET (model list / ollama tags), 750 ms
+// timeout, result cached 5 s so polling the endpoint stays cheap. Only the
+// error class can reach the response body — never a message or a key.
+const PROVIDER_PROBE_URL: Record<string, string> = {
+  ollama: 'http://localhost:11434/api/tags',
+  gateway: 'http://127.0.0.1:8645/v1/models',
+  openrouter: 'https://openrouter.ai/api/v1/models',
+  together: 'https://api.together.xyz/v1/models',
+  nvidia: 'https://integrate.api.nvidia.com/v1/models',
+  nous: 'https://inference-api.nousresearch.com/v1/models',
+};
+const providerProbeCache = new Map<string, { at: number; result: ProviderProbeResult }>();
+
+async function probeLiveProvider(input: ProviderHealthInput): Promise<ProviderProbeResult> {
+  const cacheKey = `${input.configuredProvider}->${input.provider}`;
+  const cached = providerProbeCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < 5000) return cached.result;
+  const url = PROVIDER_PROBE_URL[input.provider];
+  let result: ProviderProbeResult;
+  if (!url) {
+    result = { ok: false, errorClass: 'unknown_provider' };
+  } else {
+    const headers: Record<string, string> = {};
+    const key =
+      input.provider === 'gateway'
+        ? healthGatewayKey()
+        : input.keyEnvName
+          ? (process.env[input.keyEnvName] || '').trim()
+          : '';
+    if (key) headers.Authorization = `Bearer ${key}`;
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(750), headers });
+      await res.body?.cancel().catch(() => undefined);
+      result = res.ok ? { ok: true } : { ok: false, errorClass: `HTTP_${res.status}` };
+    } catch (error) {
+      result = { ok: false, errorClass: sanitizeErrorClass(error) };
+    }
+  }
+  providerProbeCache.set(cacheKey, { at: Date.now(), result });
+  return result;
+}
+
+app.get("/api/health/provider", createProviderHealthHandler({
+  resolveInput: resolveProviderHealthInput,
+  probe: probeLiveProvider,
+}));
 
 // --- Scoped driver service token ------------------------------------------
 // The app ISSUES a short-lived, HMAC-signed token to a trusted agent (Jin) and
@@ -10123,6 +10160,15 @@ async function startServer() {
     // Serve public folder explicitly for PWA assets (manifest, icons, sw.js)
     app.use(express.static(path.join(PROJECT_ROOT, "public")));
     app.get("*", (req, res) => {
+      // L10.6: the SPA catch-all must never swallow /api/* — an unmatched API
+      // path gets the JSON 404 shape, not index.html with a 200. (Today the
+      // /api 404 registered at module level wins by ordering; this guard is
+      // the belt to that braces, so a future route-order change cannot make
+      // an API probe silently return the SPA.)
+      if (req.path === "/api" || req.path.startsWith("/api/")) {
+        res.status(404).json({ error: "Not Found", code: "not_found" });
+        return;
+      }
       const accept = req.headers.accept || "";
       console.log(`[SPA] Serving index.html for: ${req.url} (Accept: ${accept || 'none'})`);
       res.sendFile(path.join(PROJECT_ROOT, "dist", "index.html"));

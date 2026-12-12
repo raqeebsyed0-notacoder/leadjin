@@ -91,9 +91,12 @@ jobs:
           # boot the server directly in test mode: CI is the test harness, so
           # the suite must be served by a test-mode process, not a production
           # one. The production default of 100 is unchanged.
-          DATABASE_PATH="$TEST_DB_PATH" NODE_ENV=test LEADJIN_RATE_LIMIT_MAX=100000 npx tsx server.ts > /tmp/leadjin-ci.log 2>&1 &
+          # Throwaway loopback port 3456 (matches npm run test:isolated).
+          # Port 3001 is the live runtime port and the harness guard in
+          # tests/harness-target.ts refuses any test target on it.
+          DATABASE_PATH="$TEST_DB_PATH" NODE_ENV=test PORT=3456 LEADJIN_RATE_LIMIT_MAX=100000 npx tsx server.ts > /tmp/leadjin-ci.log 2>&1 &
           for i in $(seq 1 40); do
-            if curl -sf http://127.0.0.1:3001/api/health > /dev/null; then
+            if curl -sf http://127.0.0.1:3456/api/health > /dev/null; then
               # Healthy is not enough: a service whose database init failed
               # must never be served to the suite as a degraded in-memory
               # schema (one true cause surfacing as dozens of unrelated
@@ -115,7 +118,7 @@ jobs:
         run: HARNESS_SIGNAL_SELFTEST=1 npx vitest run tests/harness-signal-selftest.test.ts
       - name: Tests
         env:
-          API_URL: http://127.0.0.1:3001
+          API_URL: http://127.0.0.1:3456
         run: |
           # The gate database was copied once in the Start service step and
           # shared by the service and the tests; re-copying here would not be

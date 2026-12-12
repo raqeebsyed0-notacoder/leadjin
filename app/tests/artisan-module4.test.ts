@@ -3,7 +3,8 @@ import request from 'supertest';
 import { getSharedToken } from './shared-auth';
 import { HAS_AI_KEY } from './provider-availability';
 
-const API_URL = process.env.API_URL || 'http://localhost:3001';
+import { harnessApiUrl } from './harness-target';
+const API_URL = harnessApiUrl();
 // AI-backed endpoints fail closed with 503 when no Gemini key is configured.
 
 describe('Artisan Module 4 — Secretary (Reply Manager)', () => {
