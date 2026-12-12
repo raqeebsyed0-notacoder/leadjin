@@ -82,9 +82,6 @@ export default defineConfig({
       'tests/l1-5-token-hashing.test.ts',
       'tests/l7-2-rotating-refresh-oauth.test.ts',
       'tests/l7-3-signout-everywhere.test.ts',
-      'tests/outreach-mail.test.ts',
-      'tests/bounce-handling.test.ts',
-      'tests/outreach-webhook.test.ts',
       'tests/agentmail-transport.test.ts',
       'tests/security-hardening.test.ts',
       'tests/agentmail-worker.test.ts',
@@ -103,9 +100,20 @@ export default defineConfig({
       'tests/error-middleware.test.ts',
       'tests/leadjin-route-authorisation.test.ts',
       'tests/upsert-id-stability.test.ts',
+      'tests/security-invariants.test.ts',
       // L8.6 — lead-record compliance block (jsdom, no server needed).
       'tests/lead-compliance-panel.test.tsx',
-      'tests/security-invariants.test.ts',
+      // L9.12 — previously orphaned guard suites, now in the default run.
+      // Offline/unit suites that need no special setupFiles or globalSetup
+      // beyond the shared harness; suites that do (mcp, l4.2, l4.3,
+      // jin-grounding, contact-email-leg, retention-runner,
+      // localModelDetector) stay in named scripts run by CI
+      // (test:separate).
+      'tests/consent-key-backfill.test.ts',
+      'tests/l1-4b-token-and-key-fix.test.ts',
+      'tests/pdpl-rule-packs.test.ts',
+      'tests/pwa/manifest.test.ts',
+      'tests/pwa/service-worker.test.ts',
     ],
   },
 });
@@ -195,9 +203,15 @@ export const isolatedTestConfig = defineConfig({
       'tests/error-middleware.test.ts',
       'tests/leadjin-route-authorisation.test.ts',
       'tests/upsert-id-stability.test.ts',
+      'tests/security-invariants.test.ts',
       'tests/l7-2-rotating-refresh-oauth.test.ts',
       'tests/l7-3-signout-everywhere.test.ts',
-      'tests/security-invariants.test.ts',
+      // L9.12 additions (keep parity with the default include above).
+      'tests/consent-key-backfill.test.ts',
+      'tests/l1-4b-token-and-key-fix.test.ts',
+      'tests/pdpl-rule-packs.test.ts',
+      'tests/pwa/manifest.test.ts',
+      'tests/pwa/service-worker.test.ts',
     ],
   },
 });

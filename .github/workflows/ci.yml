@@ -133,3 +133,11 @@ jobs:
             exit 124
           fi
           exit "$rc"
+      - name: Guard suites (separate configs)
+        # L9.12: suites that deliberately stay out of the default include
+        # because they need their own setupFiles/globalSetup or hermetic DB
+        # fixture (mcp, l4.2 usage ledger, l4.3 HTTP tenancy, jin-grounding,
+        # contact-email-leg, retention-runner via l2-5, localmodel).
+        # They run on every push via this named script; a guard that only
+        # runs when someone remembers --config is not a guard.
+        run: npm run test:separate

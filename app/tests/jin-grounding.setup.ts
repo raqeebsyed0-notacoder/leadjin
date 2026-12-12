@@ -75,6 +75,7 @@ export default async function setup() {
     cwd: APP,
     env: childEnv,
     stdio: ['ignore', 'pipe', 'pipe'],
+    detached: true,
   });
   server.stdout?.on('data', (chunk: Buffer) => serverLog.push(chunk.toString()));
   server.stderr?.on('data', (chunk: Buffer) => serverLog.push(chunk.toString()));
@@ -97,6 +98,24 @@ export default async function setup() {
   }
   if (!token) throw new Error('could not register the grounding test user');
 
+  // L9.12: since L4.2, a model call needs an authenticated caller context
+  // (userId + tenantId from client_workspaces). A freshly registered user
+  // has no workspace row, so every Jin model call was refused as
+  // unattributed_call before it reached the stub. Give the throwaway user
+  // its tenant, the same row tenantContext would provision.
+  const Database = (await import('better-sqlite3')).default;
+  const setupDb = new Database(DB_PATH);
+  const owner = setupDb.prepare('SELECT id FROM users WHERE email = ?').get(email) as
+    | { id: number }
+    | undefined;
+  if (!owner) throw new Error(`jin-grounding setup user ${email} not found in ${DB_PATH}`);
+  setupDb.prepare('INSERT OR IGNORE INTO client_workspaces (slug, name, user_id) VALUES (?, ?, ?)').run(
+    `jin-gd-${owner.id}`,
+    'Jin grounding test workspace',
+    owner.id,
+  );
+  setupDb.close();
+
   writeFileSync(CACHE, JSON.stringify({ email, password, token }));
 }
 
@@ -104,5 +123,13 @@ export async function teardown() {
   try {
     if (server?.pid) process.kill(server.pid, 'SIGTERM');
   } catch { /* already gone */ }
+  // The server is spawned via `npx tsx`, so killing the npx pid leaves the
+  // real listener orphaned on 3722 (observed L9.12). Kill the process group
+  // (detached spawn above) and free the port the same way setup() does
+  // before booting.
+  try {
+    if (server?.pid) process.kill(-server.pid, 'SIGKILL');
+  } catch { /* group already gone */ }
+  spawnSync('fuser', ['-k', '3722/tcp'], { stdio: 'ignore' });
   server = null;
 }
