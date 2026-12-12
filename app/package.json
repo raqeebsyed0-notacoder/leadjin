@@ -16,6 +16,7 @@
     "test:l1-10": "vitest run --config vitest.config.l1-10.json",
     "test:l1-11": "vitest run --config vitest.config.l1-11.json",
     "test:l2-5": "vitest run --config vitest.config.l2-5.json",
+    "test:billing-invariants": "vitest run --config vitest.billing-invariants.config.ts",
     "db:migrate": "tsx scripts/migrate-cli.ts up",
     "db:rollback": "tsx scripts/migrate-cli.ts down",
     "db:migrate:status": "tsx scripts/migrate-cli.ts status",

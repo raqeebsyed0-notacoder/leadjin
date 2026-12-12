@@ -1,0 +1,29 @@
+{
+  "note": "Ratchet for billing/credit invariants (L9.11). Every entry is a real finding with a stable id. The suite fails if a new finding appears or if an entry goes stale (fix the code, then delete the entry). Do not weaken a check to make an entry disappear.",
+  "entries": [
+    {
+      "id": "leak:server.ts:3528",
+      "check": "settlement",
+      "where": "server.ts:3528",
+      "note": "Debit for /api/leads/enrich sits inside the nested waterfall try (3510-3527) whose catch only logs and falls back to Gemini: a throw there is not refunded and the request continues into a second debit path. The outer catch refunds only when the whole request fails."
+    },
+    {
+      "id": "swallow:server.ts:3519",
+      "check": "denial",
+      "where": "server.ts:3519",
+      "note": "Outer try of /api/leads/enrich contains the debit; its catch is reachable as HTTP 200 with the pattern guess when the fallback succeeds. Credit denials (402) are handled before the try; this entry pins the fallback-success path."
+    },
+    {
+      "id": "runtime:error-as-guess-debit:POST /api/leads/enrich",
+      "check": "settlement",
+      "where": "server.ts:2764",
+      "note": "Stubbed provider throw: the route answers HTTP 200 with email_source=pattern_guess and posts one debit (balance 1->0, ledger rows 50->51). A failed spend is reported as success with a charge. Pinned until the fallback returns 502 and refunds."
+    },
+    {
+      "id": "family:leads.enrich-v2.bulk.engine (bulk):POST /api/leads/enrich-v2/bulk (server.ts:3845) has no checkEnrichmentCredits in its expanded body",
+      "check": "coverage",
+      "where": "POST /api/leads/enrich-v2/bulk (server.ts:3845) has no checkEnrichmentCredits in its expanded body",
+      "note": "POST /api/leads/enrich-v2/bulk performs bulk enrichment without the per-item checkEnrichmentCredits entry point used by its engine; a denied item could spend outside the budget. Pinned until L9.13 wires the gate."
+    }
+  ]
+}
