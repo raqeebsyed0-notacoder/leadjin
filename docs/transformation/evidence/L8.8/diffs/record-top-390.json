@@ -1,0 +1,17 @@
+{
+  "a": "shots/record-long-pre-390.png",
+  "b": "shots/record-long-post-390.png",
+  "size": {
+    "width": 390,
+    "height": 844
+  },
+  "differingPixels": 7583,
+  "totalPixels": 329160,
+  "diffPercent": 2.3037,
+  "maxChannelDiff": 594,
+  "meanChannelDiff": 88.2,
+  "diffBoundingBox": {
+    "x1": 17,
+    "y1": 555
+  }
+}
