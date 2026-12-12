@@ -1,0 +1,15 @@
+[Unit]
+Description=LeadJin PDPL retention pass (per-country rule packs, fail closed)
+Documentation=file:///home/euphoria/euphoria-v2/work/leadjin/lane-L2.5/docs/transformation/ops/retention-runbook.md
+After=local-fs.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/euphoria/euphoria-v2/work/leadjin/lane-L2.5/app
+Environment=DATABASE_PATH=/home/euphoria/euphoria-v2/work/leadjin/lane-L2.5/app/leadjin.db
+ExecStart=/home/euphoria/euphoria-v2/work/leadjin/lane-L2.5/app/node_modules/.bin/tsx scripts/retention-cli.ts --apply
+
+# Deliberately no Restart= and no IgnoreOnFailure: a tenant with no rule pack
+# must exit non-zero and write nothing, and the refusal must stay visible in
+# the journal. A timer that silently swallowed a refusal would re-create the
+# silent data-lifetime gap this lane closes.
