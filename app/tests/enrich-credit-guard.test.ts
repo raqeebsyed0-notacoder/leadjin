@@ -33,6 +33,14 @@ async function register(): Promise<Session> {
   const res = await request(API_URL).post('/api/auth/register').send({ email, password });
   expect(res.status, `register -> ${res.status} ${JSON.stringify(res.body)}`).toBe(200);
   expect(res.body?.token, 'register must return a token').toBeTruthy();
+  // L4.3/L4.4 (merged into lane-L9.13): model calls require a resolvable
+  // tenant, so seat a workspace like the L4.3/L4.4 suites do. Assertions below
+  // are unchanged — this only gives the fixture caller an attributed identity.
+  const ws = await request(API_URL)
+    .post('/api/workspaces')
+    .set(auth(res.body.token))
+    .send({ slug: `r11-${unique()}`, name: 'r11' });
+  expect(ws.status, `workspace seat -> ${ws.status} ${JSON.stringify(ws.body)}`).toBe(200);
   const me = await request(API_URL).get('/api/auth/me').set(auth(res.body.token));
   const user = me.body?.user ?? me.body;
   expect(user?.id, '/api/auth/me must expose the user id').toBeTruthy();

@@ -2818,8 +2818,17 @@ async function enrichWithConcurrencyLimit<T>(
 // --- Self-Reliant Email Enrichment Pipeline ---
 async function enrichLeadEmail(
   lead: any,
-  apiKey: string
-): Promise<{ email: string | null; verified: boolean; source: string }> {
+  apiKey: string,
+): Promise<{ email: string | null; verified: boolean; source: string; providerError?: string }> {
+  // L9.13: the model legs used to swallow provider failures entirely, so the
+  // caller could not tell "provider answered, found nothing" from "provider
+  // failed (502)" — and billed the resulting pattern guess either way. The
+  // first provider failure is now carried back on the result so the caller can
+  // answer honestly (502, nothing billed) instead of guessing-and-billing.
+  let providerError: string | null = null;
+  const noteProviderError = (e: any): void => {
+    if (!providerError) providerError = String((e as Error)?.message ?? e).slice(0, 300);
+  };
 
   // ── STEP 1: Google Search for public email ──────────────────────────────────
   try {
@@ -2850,6 +2859,7 @@ You have NO live web access in this environment — do not claim to have searche
       return { email: emailMatch[0], verified: false, source: 'google_search_ungrounded' };
     }
   } catch (e: any) {
+    noteProviderError(e);
     console.warn('[Enrichment] Gemini search failed:', (e as Error).message);
   }
 
@@ -2879,6 +2889,7 @@ You have NO live web access in this environment — do not claim to have searche
         domain = domainMatch[1];
       }
     } catch (e: any) {
+      noteProviderError(e);
       console.warn('[Enrichment] Domain lookup failed:', (e as Error).message);
     }
   }
@@ -2961,10 +2972,10 @@ You have NO live web access in this environment — do not claim to have searche
     const last = nameParts[nameParts.length - 1] || '';
     if (first && last) {
       const bestGuess = `${first}.${last}@${domain}`;
-      return { email: bestGuess, verified: false, source: 'pattern_guess' };
+      return { email: bestGuess, verified: false, source: 'pattern_guess', ...(providerError ? { providerError } : {}) };
     }
   }
-  return { email: null, verified: false, source: 'not_found' };
+  return { email: null, verified: false, source: 'not_found', ...(providerError ? { providerError } : {}) };
 }
 
 async function smtpVerify(email: string, domain: string): Promise<boolean> {
@@ -3536,11 +3547,34 @@ app.post("/api/leads/enrich", async (req, res) => {
     }
   }
 
-  // Track whether THIS run debited a credit, so refunds only reverse a real charge.
+  // L9.13 settle-exactly-once: this handler used to debit inside the nested
+  // waterfall try (whose catch only logged and fell through to a SECOND debit
+  // path), so a throw there left the first debit posted with no refund. Now
+  // the waterfall and the fallback only PRODUCE a candidate — neither debits,
+  // responds, nor settles. Exactly one debit site sits below, guarded by
+  // `settled`, and the outer catch refunds it iff this request actually posted
+  // it (`debited`, set only from debitEnrichmentCredits' posted result).
+  // debitEnrichmentCredits is idempotent per reference inside its transaction,
+  // so a concurrent duplicate for the same lead cannot post a second debit.
   let debited = false;
+  let settled = false;
+  // Stable idempotency reference: the caller's lead_id when supplied, else a
+  // deterministic per-user/per-lead key so duplicates settle once either way.
+  const debitReference: string =
+    lead.lead_id != null && String(lead.lead_id) !== ''
+      ? String(lead.lead_id)
+      : `enrich:${user.id}:${String(lead.name).toLowerCase()}|${String(lead.company).toLowerCase()}|${String(lead.domain ?? lead.website ?? '').toLowerCase()}`;
 
   try {
-    // Try waterfall enrichment first (if any providers are configured)
+    type Candidate = { email: string; verified: boolean; source: string };
+    let candidate: Candidate | null = null;
+    let guess: Candidate | null = null;
+    let waterfallError: string | null = null;
+    let fallbackProviderError: string | null = null;
+
+    // Try waterfall enrichment first (if any providers are configured). No
+    // debit and no response inside this try: a throw here records the failure
+    // and falls through to the fallback with nothing posted to settle.
     const activeProviders = waterfallEnrichment.getActiveProviders();
     if (activeProviders.length > 0) {
       try {
@@ -3549,38 +3583,114 @@ app.post("/api/leads/enrich", async (req, res) => {
           company: lead.company,
           domain: lead.domain,
         });
-        if (waterfallResult && waterfallResult.email) {
-          // Debit 1 credit on email found (no charge for misses)
-          if (!founderUser) {
-            debitEnrichmentCredits(user.id, 1, 'email_enrichment', `Email enrichment for ${lead.name} at ${lead.company}`, lead.lead_id);
-          }
-          return replyOnce(res)(200, {
-            lead_id: lead.lead_id,
+        if (waterfallResult?.email?.value) {
+          const wf: Candidate = {
             email: waterfallResult.email.value,
-            email_verified: waterfallResult.email.verified,
-            email_source: waterfallResult.email.source,
-          });
+            verified: waterfallResult.email.verified,
+            source: waterfallResult.email.source,
+          };
+          if (wf.source === 'pattern_guess') guess = wf;
+          else candidate = wf;
         }
       } catch (waterfallErr: any) {
-        console.warn('[Enrichment] Waterfall failed, falling back to Gemini:', waterfallErr.message);
+        waterfallError = String(waterfallErr?.message ?? waterfallErr).slice(0, 300);
+        console.warn('[Enrichment] Waterfall failed, falling back to Gemini:', waterfallError);
       }
     }
 
-    // Fall back to existing Gemini pipeline
-    const result = await enrichLeadEmail(lead, apiKey ?? '');
-    // Debit 1 credit only if email was found (no charge for misses)
-    if (result.email && !founderUser) {
-      debitEnrichmentCredits(user.id, 1, 'email_enrichment', `Email enrichment for ${lead.name} at ${lead.company}`, lead.lead_id);
-      debited = true;
+    // Fall back to existing Gemini pipeline only when nothing billable arrived.
+    if (!candidate) {
+      const result = await enrichLeadEmail(lead, apiKey ?? '');
+      if (result.providerError) fallbackProviderError = result.providerError;
+      if (result.email && result.source !== 'pattern_guess') {
+        candidate = { email: result.email, verified: result.verified, source: result.source };
+      } else if (result.email) {
+        guess ??= { email: result.email, verified: result.verified, source: result.source };
+      }
     }
-    replyOnce(res)(200, { lead_id: lead.lead_id, email: result.email, email_verified: result.verified, email_source: result.source });
+
+    const notBilled = { billed: false, charged: false } as const;
+
+    // Billable delivery: settle exactly once, then answer 200.
+    if (candidate) {
+      let charged = false;
+      if (!founderUser && !settled) {
+        settled = true;
+        charged = debitEnrichmentCredits(user.id, 1, 'email_enrichment', `Email enrichment for ${lead.name} at ${lead.company}`, debitReference);
+        debited = charged;
+      } else {
+        settled = true;
+      }
+      return replyOnce(res)(200, {
+        lead_id: lead.lead_id,
+        email: candidate.email,
+        email_verified: candidate.verified,
+        email_source: candidate.source,
+        billed: charged,
+        charged,
+        ...(founderUser ? { founder_bypass: true } : {}),
+        ...(!founderUser && !charged ? { duplicate: true, billing_reason: 'already_billed_for_this_lead' } : {}),
+      });
+    }
+
+    // Pattern guess: NEVER billed (L9.13). A guess is not a delivered
+    // enrichment, so it must not debit a credit on either provider path.
+    if (guess) {
+      if (fallbackProviderError) {
+        // Provider failed and nothing verified was delivered: honest non-2xx
+        // naming the failure and that nothing was billed. The guess itself is
+        // returned under `guess` (not `email`) so no client can mistake it
+        // for a delivered address.
+        return replyOnce(res)(502, {
+          lead_id: lead.lead_id,
+          email: null,
+          email_verified: false,
+          email_source: 'pattern_guess',
+          guess: guess.email,
+          guess_not_billed: true,
+          ...notBilled,
+          error: `Enrichment provider failed (${fallbackProviderError}); no verified email was delivered and nothing was billed.`,
+        });
+      }
+      // Providers answered but produced only a guess: 200 is honest only with
+      // the explicit not-billed marker.
+      return replyOnce(res)(200, {
+        lead_id: lead.lead_id,
+        email: guess.email,
+        email_verified: false,
+        email_source: 'pattern_guess',
+        guess_not_billed: true,
+        ...notBilled,
+        billing_reason: 'pattern_guess_not_delivered',
+        ...(waterfallError ? { waterfall_error: waterfallError } : {}),
+      });
+    }
+
+    // Nothing delivered. Provider failure -> 502 (nothing billed); a clean
+    // miss stays the existing 200-with-null contract, also unbilled.
+    if (fallbackProviderError) {
+      return replyOnce(res)(502, {
+        lead_id: lead.lead_id,
+        email: null,
+        email_verified: false,
+        email_source: 'error',
+        ...notBilled,
+        error: `Enrichment provider failed (${fallbackProviderError}); nothing was delivered and nothing was billed.`,
+      });
+    }
+    return replyOnce(res)(200, { lead_id: lead.lead_id, email: null, email_verified: false, email_source: 'not_found', ...notBilled });
   } catch (err: any) {
-    // Refund any credits debited during this failed enrichment run; a run that
-    // charged nothing (founder or miss) must never be reversed.
+    // Refund any credit THIS request actually posted; a run that charged
+    // nothing (founder, miss, duplicate no-op, or a debit that threw before
+    // posting) must never be reversed.
     if (debited) {
-      refundEnrichmentCredits(user.id, 1, 'email_enrichment', `Email enrichment for ${lead.name} at ${lead.company}`, lead.lead_id);
+      refundEnrichmentCredits(user.id, 1, 'email_enrichment', `Email enrichment for ${lead.name} at ${lead.company}`, debitReference);
+      debited = false;
     }
-    replyOnce(res)(500, { lead_id: lead.lead_id, email: null, email_verified: false, email_source: 'error' });
+    if (err instanceof InsufficientEnrichmentCreditsError) {
+      return replyOnce(res)(402, { error: "Insufficient enrichment credits", balance: err.balance, needed: err.needed, billed: false, charged: false });
+    }
+    return replyOnce(res)(500, { lead_id: lead.lead_id, email: null, email_verified: false, email_source: 'error', billed: false, charged: false, error: 'enrichment failed; nothing was billed (any charge posted by this request was refunded)' });
   }
 });
 
@@ -3884,6 +3994,19 @@ app.post("/api/leads/enrich-v2/bulk", async (req, res) => {
 
   const freshUser = db.prepare("SELECT email, is_founder FROM users WHERE id = ?").get(user.id) as any;
   const founderUser = freshUser?.is_founder || isFounder(freshUser?.email || '');
+
+  // R-11 credits contract for this route (restored after the L4.4 merge): a
+  // batch the caller's balance cannot cover at 1 credit per item is refused
+  // up front with 402 and writes no ledger row. L4.4's per-item admission
+  // below still governs the model budget when credits cover the batch, and
+  // the service-side per-item credits gate remains the backstop for spend
+  // racing between this check and dispatch.
+  if (!founderUser) {
+    const creditCheck = checkEnrichmentCredits(user.id, leads.length);
+    if (!creditCheck.hasCredits) {
+      return replyOnce(res)(402, { error: "Insufficient enrichment credits", balance: creditCheck.balance, needed: leads.length });
+    }
+  }
 
   try {
     // L4.4: admit each item through the ledger before its work, so a cap

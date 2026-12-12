@@ -1,0 +1,5 @@
+{
+  "extends": "./app/tsconfig.server.json",
+  "include": ["app/server.ts", "app/src/services/**/*", "app/src/types/**/*", "app/src/db/**/*", "app/src/mcp/**/*"],
+  "exclude": ["app/node_modules"]
+}
