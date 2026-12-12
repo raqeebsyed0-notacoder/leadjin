@@ -5013,8 +5013,13 @@ async function processEmailQueue() {
               html: message.html,
             });
           },
-          sendAgentMail: (dbHandle, tenantId, message) =>
-            sendViaAgentMail(dbHandle, tenantId ?? Number(email.user_id), {
+          sendAgentMail: (dbHandle, _tenantId, message) =>
+            // L7.5b: the worker resolves the AgentMail mail credential by the
+            // account user id (the queue row's owner), which is the tenant the
+            // credential is keyed to. L2.4's gate above still runs on the
+            // workspace tenant; only the transport recipient tenant is the
+            // account owner.
+            sendViaAgentMail(dbHandle, Number(email.user_id), {
               to: message.to,
               subject: message.subject,
               text: message.text,

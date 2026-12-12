@@ -199,6 +199,9 @@ function startServer(
     SMTP_USER: 'leadjin-sink-user',
     SMTP_PASS: 'leadjin-sink-pass',
     EMAIL_WORKER_INTERVAL_MS: '200',
+    // Same test-only key tests/test-utils.ts supplies: the send gate refuses
+    // to send without it, and this test spawns its own server env.
+    LEADJIN_OPT_OUT_KEY: 'ci-test-opt-out-key-not-real-0123456789',
     ...env,
   };
   delete childEnv.VITEST;

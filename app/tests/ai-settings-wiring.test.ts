@@ -114,6 +114,20 @@ async function register(label: string): Promise<{ token: string; id: number }> {
   });
   expect(res.status).toBe(200);
   const body = (await res.json()) as { token: string; user: { id: number } };
+  // L4.3's caller context publishes anonymous when the user has no resolvable
+  // client workspace, and model calls are then refused as unattributed. Create
+  // the default workspace the way resolveTenantId does so attribution has a
+  // tenant; the production gate is unchanged.
+  const owner = new Database(DB_PATH);
+  try {
+    owner.prepare('INSERT OR IGNORE INTO client_workspaces (slug, name, user_id) VALUES (?, ?, ?)').run(
+      `default-${body.user.id}`,
+      'Default workspace',
+      body.user.id,
+    );
+  } finally {
+    owner.close();
+  }
   return { token: body.token, id: body.user.id };
 }
 
