@@ -23,7 +23,7 @@
 
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
-import { withdrawConsent } from './pdplGate.js';
+import { CONSENT_PROCESSED_CONTACT_FIELDS, withdrawConsent } from './pdplGate.js';
 import { suppress } from './suppressionGate.js';
 
 export type PrivacyRequestType = 'access' | 'correction' | 'deletion' | 'objection' | 'portability';
@@ -405,7 +405,28 @@ export function deleteData(
   const emailRowPre = db.prepare('SELECT email FROM leads WHERE lead_id = ?').get(request.lead_id) as { email: string | null } | undefined;
   const email = emailRowPre?.email;
 
-  const withdraw = withdrawConsent(db, request.lead_id, 'dsar-deletion');
+  // A lead with no recorded basis row still has personal data to erase. The
+  // consent withdrawal needs a basis to withdraw; erasure does not.
+  const hasBasis = !!db.prepare('SELECT 1 FROM outreach_basis WHERE contact_id = ?').get(request.lead_id);
+  let withdraw: { ok: true; deleted_fields: number } | { ok: false; reason: string };
+  if (hasBasis) {
+    withdraw = withdrawConsent(db, request.lead_id, 'dsar-deletion');
+  } else {
+    const existing = db.prepare('SELECT * FROM leads WHERE lead_id = ?').get(request.lead_id) as
+      | Record<string, unknown>
+      | undefined;
+    const present = CONSENT_PROCESSED_CONTACT_FIELDS.filter(
+      (field) => existing?.[field] !== null && existing?.[field] !== undefined,
+    );
+    const columns = db.prepare('PRAGMA table_info(leads)').all() as Array<{ name: string }>;
+    const settable = present.filter((field) => columns.some((column) => column.name === field));
+    if (settable.length > 0) {
+      db.prepare(
+        `UPDATE leads SET ${settable.map((field) => `${field} = NULL`).join(', ')}, do_not_contact = 1 WHERE lead_id = ?`,
+      ).run(request.lead_id);
+    }
+    withdraw = { ok: true, deleted_fields: settable.length };
+  }
   if (!withdraw.ok) return { ok: false, reason: 'unknown_lead' };
 
   if (email) {

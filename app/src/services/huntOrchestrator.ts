@@ -22,6 +22,7 @@ import { execFile } from 'child_process';
 import { resolveTinyfishBin } from './appPaths.js';
 import type Database from 'better-sqlite3';
 import { getGenAI } from './genaiClient.js';
+import { tenantIdForUser } from './tenantContext.js';
 import { searchPlaces, getPlaceDetails } from './placesDiscovery.js';
 import { enrichContact, type ContactResult } from './contactEnrichment.js';
 import {
@@ -861,7 +862,7 @@ function storeLead(
     // Use INSERT OR IGNORE — idempotent (same lead_id won't error on re-run).
     const stmt = db.prepare(`
       INSERT OR IGNORE INTO leads (
-        lead_id, user_id, name, title, company, industry,
+        lead_id, user_id, tenant_id, name, title, company, industry,
         email, phone, website, lead_score, email_source,
         email_verified, status, source_url, created_at,
         verified_real, provenance_url, city, company_domain,
@@ -881,6 +882,7 @@ function storeLead(
     stmt.run(
       lead.lead_id,
       userId,
+      tenantIdForUser(db, userId),
       lead.decision_maker.name,
       lead.decision_maker.role,
       lead.company_name,

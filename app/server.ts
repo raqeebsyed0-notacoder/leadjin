@@ -119,7 +119,7 @@ import { scanMentions, listMentions } from './src/services/mentionsWatch.js';
 import { crmStatus, pushDeal, crmHistory } from './src/services/crmSync.js';
 import { publisherStatus, createPost, listPosts, publishPost } from './src/services/socialPosting.js';
 import { answerTurn as voiceTurn, listCalls } from './src/services/voiceAnswering.js';
-import { createWorkspace, resolveWorkspace, ensureTenantSchema, listWorkspaceLeads, workspaceSummary } from './src/services/tenantContext.js';
+import { createWorkspace, resolveWorkspace, ensureTenantSchema, listWorkspaceLeads, workspaceSummary, tenantIdForUser } from './src/services/tenantContext.js';
 import { ownedLead, ownedPost, ownedPrivacyRequest } from './src/services/tenantScope.js';
 // MCP credential helpers: safeEqualHex is the module's timing-safe hex compare.
 import { safeEqualHex } from './src/mcp/credentials.js';
@@ -1365,6 +1365,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS leads (
     lead_id TEXT PRIMARY KEY,
     user_id INTEGER,
+    tenant_id INTEGER NOT NULL,
     name TEXT,
     title TEXT,
     company TEXT,
@@ -5030,8 +5031,8 @@ app.post("/api/leads/upload-csv/confirm", async (req, res) => {
 
   // Insert leads using same pattern as /api/leads/sync
   const insert = db.prepare(`
-    INSERT INTO leads (lead_id, name, title, company, email, linkedin, industry, lead_score, vision_2030_score, vision_2030_program, vision_2030_alignment, user_id, stage_entered_at, email_verified, email_source)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT stage_entered_at FROM leads WHERE lead_id = ?), CURRENT_TIMESTAMP), ?, ?)
+    INSERT INTO leads (lead_id, name, title, company, email, linkedin, industry, lead_score, vision_2030_score, vision_2030_program, vision_2030_alignment, user_id, tenant_id, stage_entered_at, email_verified, email_source)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT stage_entered_at FROM leads WHERE lead_id = ?), CURRENT_TIMESTAMP), ?, ?)
   `);
 
   const checkDuplicate = db.prepare(`
@@ -5065,6 +5066,7 @@ app.post("/api/leads/upload-csv/confirm", async (req, res) => {
           '',     // vision_2030_program
           JSON.stringify({}), // vision_2030_alignment
           user.id,
+          tenantIdForUser(db, user.id),
           leadId,
           lead.email ? 1 : 0,
           'csv_upload',
@@ -6403,8 +6405,8 @@ app.post("/api/leads/sync", (req, res) => {
   `);
 
   const insert = db.prepare(`
-    INSERT INTO leads (lead_id, name, title, company, email, linkedin, industry, lead_score, vision_2030_score, vision_2030_program, vision_2030_alignment, user_id, stage_entered_at, email_verified, email_source, meeting_ready)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?)
+    INSERT INTO leads (lead_id, name, title, company, email, linkedin, industry, lead_score, vision_2030_score, vision_2030_program, vision_2030_alignment, user_id, tenant_id, stage_entered_at, email_verified, email_source, meeting_ready)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?)
   `);
 
   const checkDuplicate = db.prepare(`
@@ -6439,7 +6441,7 @@ app.post("/api/leads/sync", (req, res) => {
       if (rowOwner.get(leadId)) {
         update.run(...content, ...flags, leadId, user.id);
       } else {
-        insert.run(leadId, ...content, user.id, ...flags);
+        insert.run(leadId, ...content, user.id, tenantIdForUser(db, user.id), ...flags);
       }
 
       syncedCount++;
@@ -7189,9 +7191,9 @@ app.post("/api/test/seed", (req, res) => {
           { id: 'l10', name: 'Reem Al-Dossary', company: 'Lucid Motors Middle East', title: 'Regional Manager', email: 'reem@lucidmotors.com', industry: 'Automotive', score: 84, status: 'NEW', v2030: 82, vProg: 'Sustainability' },
         ];
 
-        const insertLead = db.prepare("INSERT INTO leads (lead_id, name, company, title, email, industry, lead_score, status, vision_2030_score, vision_2030_program, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        const insertLead = db.prepare("INSERT INTO leads (lead_id, name, company, title, email, industry, lead_score, status, vision_2030_score, vision_2030_program, user_id, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         for (const l of saudiLeads) {
-          insertLead.run(l.id, l.name, l.company, l.title, l.email, l.industry, l.score, l.status, l.v2030, l.vProg, user.id);
+          insertLead.run(l.id, l.name, l.company, l.title, l.email, l.industry, l.score, l.status, l.v2030, l.vProg, user.id, tenantIdForUser(db, user.id));
         }
 
         for (const l of saudiLeads) {
@@ -10278,11 +10280,14 @@ async function startServer() {
           const FOUNDER_EMAIL = process.env.FOUNDER_EMAIL || 'founder@leadjin.test';
           const isFounderFound = false; // always allow in dev
 
-          if (isFounderFound) {
+          const devUser = db.prepare(
+            "SELECT id FROM users WHERE email = 'dev-user@leadjin.test' ORDER BY id LIMIT 1"
+          ).get() as { id: number } | undefined;
+          if (isFounderFound && devUser) {
             // Use the existing seed logic
             const existingLeads = db.prepare(
               "SELECT COUNT(*) as cnt FROM leads WHERE user_id = ?"
-            ).get('dev-user') as { cnt: number };
+            ).get(devUser.id) as { cnt: number };
 
             if (existingLeads.cnt > 0) {
               console.log('[First-Boot] Leads already exist, skipping re-seed.');
@@ -10300,10 +10305,10 @@ async function startServer() {
                 { id: 'l10', name: 'Reem Al-Dossary', company: 'Lucid Motors Middle East', title: 'Regional Manager', email: 'reem@lucidmotors.com', industry: 'Automotive', score: 84, status: 'NEW', v2030: 82, vProg: 'Sustainability' }
               ];
 
-              const insertLead = db.prepare("INSERT INTO leads (lead_id, name, company, title, email, industry, lead_score, status, vision_2030_score, vision_2030_program, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+              const insertLead = db.prepare("INSERT INTO leads (lead_id, name, company, title, email, industry, lead_score, status, vision_2030_score, vision_2030_program, user_id, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
 
               saudiLeads.forEach((l: any) => {
-                insertLead.run(l.id, l.name, l.company, l.title, l.email, l.industry, l.score, l.status, l.v2030, l.vProg, 'dev-user');
+                insertLead.run(l.id, l.name, l.company, l.title, l.email, l.industry, l.score, l.status, l.v2030, l.vProg, devUser.id, tenantIdForUser(db, devUser.id));
               });
 
               console.log('[First-Boot] Auto-seeded 10 Vision 2030 case study leads.');

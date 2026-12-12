@@ -21,7 +21,8 @@
  * The route keeps every existing gate (auth, subscription, quota) in front of
  * the job creation; this module does not authenticate or authorise by itself.
  */
-import type Database from 'better-sqlite3';
+import Database from 'better-sqlite3';
+import { tenantIdForUser } from './tenantContext.js';
 import { runLeadDiscovery, type LeadDiscoveryResult, type NormalizedLead } from './leadDiscoveryPipeline.js';
 
 export type HarvestJobStatus = 'running' | 'done' | 'failed';
@@ -362,7 +363,7 @@ function persistLeads(db: Database.Database, userId: number, leads: NormalizedLe
     (db.prepare("PRAGMA table_info(leads)").all() as Array<{ name: string }>).map((row) => row.name),
   );
   const insertColumns = [
-    'lead_id', 'user_id', 'name', 'title', 'company', 'industry', 'email', 'phone',
+    'lead_id', 'user_id', 'tenant_id', 'name', 'title', 'company', 'industry', 'email', 'phone',
     'linkedin', 'twitter', 'website', 'lead_score', 'email_source',
   ];
   if (columns.has('vision_2030_program')) insertColumns.push('vision_2030_program');
@@ -379,6 +380,7 @@ function persistLeads(db: Database.Database, userId: number, leads: NormalizedLe
     switch (column) {
       case 'lead_id': return lead.lead_id;
       case 'user_id': return userId;
+      case 'tenant_id': return tenantIdForUser(db, userId);
       case 'name': return lead.name;
       case 'title': return lead.title;
       case 'company': return lead.company;
