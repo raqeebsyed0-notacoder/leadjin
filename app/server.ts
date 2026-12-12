@@ -146,6 +146,7 @@ import { tripleVerify } from './src/services/sovereignVerifier.js';
 import { createModelSettingsRouter, decryptApiKey as decryptStoredApiKey } from './src/services/modelSettingsRoutes.js';
 import { createModelCatalogRouter } from './src/services/modelCatalogRoutes.js';
 import { createDatasetRouter } from './src/services/datasetRoutes.js';
+import { createMcpRouter } from './src/mcp/router.js'; // L3.2: MCP tool surface (LJ-044)
 import { craftOutreach, type LeadProfile, type OutreachContext } from './src/services/visionStrategist.js';
 import { ProtocolManager, type ClassifyOptions } from './src/services/protocolManager.js';
 import { verifyEmailSMTP, verifyPhoneHLR, verifyRegionalHQ } from './src/services/jinHandsVerifier.js';
@@ -2358,6 +2359,12 @@ app.use('/api/settings', createModelCatalogRouter());
 
 // --- LeadJin company-dataset retrieval router (CC0-only, auth-gated) ---
 app.use('/api/dataset', createDatasetRouter({ getUserFromToken: getUserFromTokenCached }));
+
+// --- LeadJin MCP tool surface (L3.2 / LJ-044) ---
+// Declarative tools (list_leads, get_lead, search_leads) served over
+// authenticated Streamable HTTP. Credentials are bound to one user + one
+// client workspace, stored hashed, and revoked with no cache in the path.
+app.use('/api/mcp', createMcpRouter({ db, adminSecret: process.env.LEADJIN_ADMIN_SECRET }));
 
 // Shared admin guard helper - requires BOTH admin secret AND valid user session with is_admin flag
 const ADMIN_ERROR_CODE = "ADMIN_REQUIRED";
