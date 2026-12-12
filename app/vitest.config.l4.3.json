@@ -1,0 +1,9 @@
+{
+  "test": {
+    "setupFiles": ["./tests/l4-3-setup.ts"],
+    "include": ["tests/l4-3-http-tenancy.test.ts"],
+    "fileParallelism": false,
+    "testTimeout": 60000
+  },
+  "resolve": { "alias": { "@": "." } }
+}
