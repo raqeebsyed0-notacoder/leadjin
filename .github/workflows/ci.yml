@@ -81,7 +81,11 @@ jobs:
           fi
           cp data/test-gate1.db "$TEST_DB_PATH"
           echo "TEST_DB_PATH=$TEST_DB_PATH" >> "$GITHUB_ENV"
-          # Bypass `npm run start` (which hardcodes NODE_ENV=production) and\n          # boot the server directly in test mode: CI is the test harness, so\n          # the suite must be served by a test-mode process, not a production\n          # one. The production default of 100 is unchanged.\n          DATABASE_PATH="$TEST_DB_PATH" NODE_ENV=test LEADJIN_RATE_LIMIT_MAX=100000 npx tsx server.ts > /tmp/leadjin-ci.log 2>&1 &
+          # Bypass `npm run start` (which hardcodes NODE_ENV=production) and
+          # boot the server directly in test mode: CI is the test harness, so
+          # the suite must be served by a test-mode process, not a production
+          # one. The production default of 100 is unchanged.
+          DATABASE_PATH="$TEST_DB_PATH" NODE_ENV=test LEADJIN_RATE_LIMIT_MAX=100000 npx tsx server.ts > /tmp/leadjin-ci.log 2>&1 &
           for i in $(seq 1 40); do
             if curl -sf http://127.0.0.1:3001/api/health > /dev/null; then
               # Healthy is not enough: a service whose database init failed
