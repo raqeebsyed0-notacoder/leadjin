@@ -129,6 +129,10 @@ Test Files  1 passed (1)
 GREEN_EXIT:0
 ```
 
+Vitest also prints a non-failing teardown warning (`close timed out ... something
+prevents Vite server from exiting`) on this run; the process exits 0 and all 7
+tests pass. It does not fail the run.
+
 ## Type checks
 
 ```
