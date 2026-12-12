@@ -149,20 +149,23 @@ row: one `refused` row for `admin.credit.grant` with `target_id: '999999'` and
 refusal row exists with outcome `refused`, and the balance after the refused call equals the
 balance after the successful +25.
 
-### 2. `mail_account.delete` 500 — cause: the table has no migration
-`POST /api/mail/accounts` and the audited DELETE both returned 500 because the `mail_accounts`
-table is created by **no migration in this tree** — `tests/tenant-isolation.test.ts:54` says so
-explicitly, and a repo-wide search found no `CREATE TABLE mail_accounts` outside tests. The
-handler is correct (it writes and reads exactly the columns the table needs); the schema was
-missing. Fixes: (a) `app/src/db/migrations/0004_mail_accounts.ts`, registered in
-`migrations/index.ts` (`CREATE TABLE IF NOT EXISTS` with the columns the routes use,
-`UNIQUE (user_id, address)`); (b) the audit fixture creates the same table if absent, mirroring
-the existing `client_workspaces` fixture, so the suite is green.
-Bound honestly: with the fixture create removed, the spawned server still returned 500 even
-after 0004 was added, so 0004's application in that boot path is **not verified** — the fixture
-create is what makes the test green, and the missing migration remains a repo defect to confirm
-on a fresh boot outside this lane. The 500 body was a generic `{"error":"Internal Server Error"}`
-with no detail.
+### 2. `mail_account.delete` 500 — cause: the boot schema never created the table
+`POST /api/mail/accounts` and the audited DELETE both returned 500. Cause: `mail_accounts`
+was created by **no schema path**. `src/db/migrate.ts` states the migration runner is
+"deliberately not wired into server.ts yet — the boot-time DDL stays in place", and the boot
+DDL in `server.ts` created every other table but not this one; a repo-wide search found no
+`CREATE TABLE mail_accounts` outside tests. The handler was correct (it writes and reads
+exactly the columns the table needs).
+
+Fix: added `CREATE TABLE IF NOT EXISTS mail_accounts` (id, user_id, address, smtp_host,
+smtp_pass_enc, created_at, UNIQUE(user_id, address)) plus its index to the boot DDL in
+`server.ts`. The previously added `0004_mail_accounts` migration and its registration were
+removed — they were inert while the runner is unwired, and shipping them would have implied
+the fix ran when it did not. The audit fixture's table create was also removed.
+
+Verified with neither the fixture create nor the migration present: the suite is 20/20 and the
+mail create/delete returns 200 through the real boot schema. The earlier 500 body was a generic
+`{"error":"Internal Server Error"}` with no detail.
 
 ### 3. `privacy.delete_data` 400 — cause: fixture had no consent basis; handler mislabels it
 `deleteData` refused with `unknown_lead`, but the lead existed. The real cause was
@@ -196,7 +199,10 @@ Removed the five untracked files: `app/tests/security-invariants.{test,helper,al
 ### Commits
 - `1ea1f98` — code (predecessor).
 - `02d7dbc` — report (predecessor).
-- `311fa23` — this continuation: credit assertion fix, privacy basis fixture, `0004_mail_accounts`
-  migration + registration, stray removal, security config committed.
+- `311fa23` — first continuation: credit assertion fix, privacy basis fixture, stray removal,
+  security config committed.
+- `4d3a669` — mail fix: `mail_accounts` created in the boot DDL in `server.ts`; removed the
+  inert `0004_mail_accounts` migration/registration and the fixture workaround so the green run
+  exercises the real boot schema.
 
 No push. No live DB, no port 3001, no secrets in this document.
