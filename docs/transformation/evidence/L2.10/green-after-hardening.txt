@@ -1,0 +1,12 @@
+
+ RUN  v4.1.2 /home/euphoria/euphoria-v2/work/leadjin/lane-L2.10/app
+
+
+ Test Files  13 passed (13)
+      Tests  84 passed (84)
+   Start at  12:02:16
+   Duration  11.92s (transform 734ms, setup 0ms, import 404ms, tests 8.51s, environment 1ms)
+
+close timed out after 10000ms
+Tests closed successfully but something prevents Vite server from exiting
+You can try to identify the cause by enabling "hanging-process" reporter. See https://vitest.dev/guide/reporters.html#hanging-process-reporter

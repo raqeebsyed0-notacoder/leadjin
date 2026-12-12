@@ -114,6 +114,9 @@ export default defineConfig({
       'tests/pdpl-rule-packs.test.ts',
       'tests/pwa/manifest.test.ts',
       'tests/pwa/service-worker.test.ts',
+      // L2.10 — webhook replay protection / idempotency + limiter.
+      'tests/outreach-webhook-idempotency.test.ts',
+      'tests/webhook-limiter.test.ts',
     ],
   },
 });
@@ -212,6 +215,9 @@ export const isolatedTestConfig = defineConfig({
       'tests/pdpl-rule-packs.test.ts',
       'tests/pwa/manifest.test.ts',
       'tests/pwa/service-worker.test.ts',
+      // L2.10 — webhook replay protection / idempotency + limiter.
+      'tests/outreach-webhook-idempotency.test.ts',
+      'tests/webhook-limiter.test.ts',
     ],
   },
 });

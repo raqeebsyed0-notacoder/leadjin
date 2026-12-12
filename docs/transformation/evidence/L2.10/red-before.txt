@@ -1,0 +1,194 @@
+
+ RUN  v4.1.2 /home/euphoria/euphoria-v2/work/leadjin/lane-L2.10-base/app
+
+stdout | tests/outreach-webhook-idempotency.test.ts > L2.10 webhook idempotency and replay protection
+[Waterfall] Testing mode OFF — prod path: Gemini + SMTP only
+
+stderr | tests/outreach-webhook-idempotency.test.ts > L2.10 webhook idempotency and replay protection
+[CONFIG] Missing MAIL_CRED_KEY — Email credential encryption will be disabled without MAIL_CRED_KEY
+[CONFIG] Missing GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET — Gmail integration disabled
+[CONFIG] 1 env var(s) missing. Check your .env file.
+[SMTP] Missing SMTP configuration. System emails (password reset) will not work.
+[SMTP] Set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS environment variables.
+
+stdout | tests/outreach-webhook-idempotency.test.ts > L2.10 webhook idempotency and replay protection
+[dotenv@17.3.1] injecting env (0) from .env -- tip: 🛡️ auth for agents: https://vestauth.com
+Database initialized successfully (WAL mode enabled).
+[IntelligenceHub] Schema initialization complete
+[Migration] Safe column migrations complete.
+[PreCrawler] Tables initialized
+[Migration] WhatsApp messages table ready.
+[Migration] WhatsApp sequence tables ready.
+[JinLedger] Database tables initialized
+[JinLedgerEnhanced] Enhanced tables initialized
+[Schema] user_version set to 1 (was 0).
+
+ ❯ tests/outreach-webhook-idempotency.test.ts (6 tests | 6 failed) 1632ms
+     × (a) replaying one identical soft bounce twice processes it once: count 1, no second suppression, no cancellation 79ms
+     × (a2) replaying one identical hard bounce suppresses once and does not cancel a row queued after the first delivery 57ms
+     × (b) three distinct soft-bounce events reach the bound and suppress, each as its own dedupe key 55ms
+     × (c) the same third soft bounce replayed after suppression writes no second reason, increment or cancellation 57ms
+     × (e) a wrong secret writes one audit-visible refusal and no event record, and the line carries no secret 2ms
+     × e2) a missing secret is refused the same way, audited once, and writes nothing 1ms
+stdout | tests/webhook-limiter.test.ts > L2.10 webhook rate limiter
+[Waterfall] Testing mode OFF — prod path: Gemini + SMTP only
+
+stderr | tests/webhook-limiter.test.ts > L2.10 webhook rate limiter
+[CONFIG] Missing MAIL_CRED_KEY — Email credential encryption will be disabled without MAIL_CRED_KEY
+[CONFIG] Missing GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET — Gmail integration disabled
+[CONFIG] 1 env var(s) missing. Check your .env file.
+[SMTP] Missing SMTP configuration. System emails (password reset) will not work.
+[SMTP] Set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS environment variables.
+
+stdout | tests/webhook-limiter.test.ts > L2.10 webhook rate limiter
+[dotenv@17.3.1] injecting env (0) from .env -- tip: ⚙️  load multiple .env files with { path: ['.env.local', '.env'] }
+Database initialized successfully (WAL mode enabled).
+[IntelligenceHub] Schema initialization complete
+[Migration] Safe column migrations complete.
+[PreCrawler] Tables initialized
+[Migration] WhatsApp messages table ready.
+[Migration] WhatsApp sequence tables ready.
+[JinLedger] Database tables initialized
+[JinLedgerEnhanced] Enhanced tables initialized
+[Schema] user_version set to 1 (was 0).
+
+ ❯ tests/webhook-limiter.test.ts (1 test | 1 failed) 679ms
+     × (d) a burst over the limiter yields 429 with a clear body and writes zero event records 115ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 7 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/outreach-webhook-idempotency.test.ts > L2.10 webhook idempotency and replay protection > (a) replaying one identical soft bounce twice processes it once: count 1, no second suppression, no cancellation
+AssertionError: expected 2 to be 1 // Object.is equality
+
+- Expected
++ Received
+
+- 1
++ 2
+
+ ❯ tests/outreach-webhook-idempotency.test.ts:131:38
+    129|
+    130|     // The defect: the replay must not increment the counter again. Ba…
+    131|     expect(bounceCount(email).count).toBe(1);
+       |                                      ^
+    132|     expect(count('SELECT COUNT(*) c FROM suppression_list WHERE email …
+    133|     // No second cancellation: still one PENDING row.
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/7]⎯
+
+ FAIL  tests/outreach-webhook-idempotency.test.ts > L2.10 webhook idempotency and replay protection > (a2) replaying one identical hard bounce suppresses once and does not cancel a row queued after the first delivery
+AssertionError: expected [] to have a length of 1 but got +0
+
+- Expected
++ Received
+
+- 1
++ 0
+
+ ❯ tests/outreach-webhook-idempotency.test.ts:181:60
+    179|     const rows = queueRows(email);
+    180|     expect(rows).toHaveLength(3);
+    181|     expect(rows.filter((row) => row.status === 'PENDING')).toHaveLengt…
+       |                                                            ^
+    182|     expect(rows.filter((row) => row.status === 'CANCELLED')).toHaveLen…
+    183|     expect(count('SELECT COUNT(*) c FROM suppression_list WHERE email …
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/7]⎯
+
+ FAIL  tests/outreach-webhook-idempotency.test.ts > L2.10 webhook idempotency and replay protection > (b) three distinct soft-bounce events reach the bound and suppress, each as its own dedupe key
+SqliteError: no such table: webhook_events
+ ❯ Database.prepare ../../lane-L7.5/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21
+ ❯ query tests/outreach-webhook-idempotency.test.ts:44:15
+     42|   const db = new Database(DB_PATH);
+     43|   try {
+     44|     return db.prepare(sql).get(...params);
+       |               ^
+     45|   } finally {
+     46|     db.close();
+ ❯ count tests/outreach-webhook-idempotency.test.ts:51:15
+ ❯ tests/outreach-webhook-idempotency.test.ts:226:14
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/7]⎯
+
+ FAIL  tests/outreach-webhook-idempotency.test.ts > L2.10 webhook idempotency and replay protection > (c) the same third soft bounce replayed after suppression writes no second reason, increment or cancellation
+AssertionError: expected 5 to be 3 // Object.is equality
+
+- Expected
++ Received
+
+- 3
++ 5
+
+ ❯ tests/outreach-webhook-idempotency.test.ts:261:38
+    259|     // The defect: replays must not increment the counter or rewrite s…
+    260|     // Base: count 4 after the third replay.
+    261|     expect(bounceCount(email).count).toBe(3);
+       |                                      ^
+    262|     expect(count('SELECT COUNT(*) c FROM suppression_list WHERE email …
+    263|     expect(query('SELECT reason FROM suppression_list WHERE email = ?'…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/7]⎯
+
+ FAIL  tests/outreach-webhook-idempotency.test.ts > L2.10 webhook idempotency and replay protection > (e) a wrong secret writes one audit-visible refusal and no event record, and the line carries no secret
+AssertionError: expected [] to have a length of 1 but got +0
+
+- Expected
++ Received
+
+- 1
++ 0
+
+ ❯ tests/outreach-webhook-idempotency.test.ts:312:28
+    310|
+    311|       // The defect: the base refuses silently (401, no line).
+    312|       expect(refusalLines).toHaveLength(1);
+       |                            ^
+    313|       expect(refusalLines[0]).toMatchObject({
+    314|         status: 401,
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/7]⎯
+
+ FAIL  tests/outreach-webhook-idempotency.test.ts > L2.10 webhook idempotency and replay protection > e2) a missing secret is refused the same way, audited once, and writes nothing
+AssertionError: expected [] to have a length of 1 but got +0
+
+- Expected
++ Received
+
+- 1
++ 0
+
+ ❯ tests/outreach-webhook-idempotency.test.ts:343:77
+    341|         .send({ type: 'complaint', email: victim, message_id: 'msg-e2-…
+    342|       expect(res.status).toBe(401);
+    343|       expect(lines.filter((line) => line.includes('webhook_auth_refuse…
+       |                                                                             ^
+    344|       expect(lines.join('\n')).not.toContain(SECRET);
+    345|       expect(count('SELECT COUNT(*) c FROM webhook_events WHERE email …
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/7]⎯
+
+ FAIL  tests/webhook-limiter.test.ts > L2.10 webhook rate limiter > (d) a burst over the limiter yields 429 with a clear body and writes zero event records
+AssertionError: request 121 should be 429: expected 200 to be 429 // Object.is equality
+
+- Expected
++ Received
+
+- 429
++ 200
+
+ ❯ tests/webhook-limiter.test.ts:83:58
+     81|       `first ${LIMIT} requests should be processed, got ${statuses.fil…
+     82|     ).toEqual(Array.from({ length: LIMIT }, () => 200));
+     83|     expect(statuses[LIMIT], 'request 121 should be 429').toBe(429);
+       |                                                          ^
+     84|     expect(statuses[LIMIT + 1], 'the next request should also be 429')…
+     85|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/7]⎯
+
+
+ Test Files  2 failed (2)
+      Tests  7 failed (7)
+   Start at  11:48:10
+   Duration  2.70s (transform 749ms, setup 0ms, import 93ms, tests 2.31s, environment 0ms)
+

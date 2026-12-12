@@ -65,6 +65,7 @@ import {
   REQUEST_STARTED_AT,
   correlationIdFromHeaders,
   durationSince,
+  logEvent,
   logHttpError,
 } from './src/services/structuredLog.js';
 import { enrichLead, enqueueEnrichment, enrichBatch, getQueueItem, getEnrichmentStats, type EnrichmentInput, setDatabase } from './src/services/enrichmentEngine.js';
@@ -91,7 +92,8 @@ import { ensureRotatingAuthSchema, mountRotatingAuth, issueSessionBundle, signOu
 import { createArtisanRouter } from './src/services/artisanRoutes.js';
 import { ensureSuppressionSchema, suppress } from './src/services/suppressionGate.js';
 import { buildOutreachMail, buildTransactionalMail } from "./src/services/outreachMail.js";
-import { handleEmailEvent, verifyWebhookSecret, EmailWebhookError } from "./src/services/emailWebhook.js";
+import { handleEmailEventIdempotent, verifyWebhookSecret, EmailWebhookError } from "./src/services/emailWebhook.js";
+import { pruneWebhookEvents } from "./src/services/webhookDedupe.js";
 // Autopilot v1 producers (wiring lane). All routes below use the existing requireAuth helper.
 import { assertSendAllowed, checkSendAllowed, releaseReach, ensureConsentSchema, recordBasis, withdrawConsent, sendSiteInventory } from './src/services/pdplGate.js';
 import { buildComplianceLead } from './src/services/pdplCompliance.js';
@@ -902,6 +904,27 @@ const bookingLimiter = rateLimit({
   max: process.env.NODE_ENV === 'test' ? 10 : 20,
   message: { error: 'Too many booking requests. Please wait a few minutes and try again.' },
 });
+// --- Rate limiting for the bounce/complaint webhook (L2.10) -------------------
+// Providers retry a webhook when a delivery is slow or failed, and anyone
+// holding the shared secret can replay it deliberately. Without a bound, a
+// retry storm or a replay loop drives the soft-bounce counter and the queue
+// cancellations again. Same pattern as the auth and write limiters above:
+// express-rate-limit, one instance per route so the webhook budget is
+// independent of authenticated writes. The ceiling is per IP per minute — wide
+// enough for a single provider's retry burst, and a 429 makes the provider
+// resend later rather than lose the event.
+const WEBHOOK_RATE_LIMIT_MAX = 120;
+const webhookLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: WEBHOOK_RATE_LIMIT_MAX,
+  message: {
+    error: 'webhook_rate_limited',
+    message: 'Too many webhook events. Retry shortly; the provider will resend.',
+  },
+});
+// Mounted before the route: a rejection never reaches the handler, so a 429
+// neither consumes nor writes a dedupe/event record.
+app.use("/api/webhooks/email-events", webhookLimiter);
 
 // Liveness: proves the process is up and nothing about dependencies. It must
 // stay 200 even when the database is unreachable, or an orchestrator would
@@ -6456,13 +6479,16 @@ app.get("/unsubscribe", (req, res) => {
   );
 });
 
-// --- L2.7 bounce/complaint webhook ---
+// --- L2.7 bounce/complaint webhook, with L2.10 replay protection -------------
 // Provider events (hard bounce, soft bounce, complaint) are routed into the
 // existing suppression_list through bounceHandling.recordBounce — never a
 // second list. Hard bounce and complaint suppress immediately; a soft bounce
 // increments the durable per-address counter and suppresses at the bound.
 // Shared-secret gated (no public route); fails closed when EMAIL_WEBHOOK_SECRET
-// is unset. No mail is sent by this route.
+// is unset. A repeated event identity is answered 200 "already processed" and
+// performs no second suppression, counter increment or queue cancellation; the
+// route is rate limited (120/IP/minute) and a 429 never reaches the handler.
+// No mail is sent by this route.
 app.post("/api/webhooks/email-events", (req, res) => {
   const expected = process.env.EMAIL_WEBHOOK_SECRET?.trim();
   if (!expected) {
@@ -6470,12 +6496,47 @@ app.post("/api/webhooks/email-events", (req, res) => {
     return;
   }
   if (!verifyWebhookSecret(req.headers["x-email-webhook-secret"], expected)) {
+    // Audit-visible refusal: one structured line through the app's logger,
+    // allowlisted fields only. Neither the presented nor the expected secret
+    // and not the payload is logged, so a bad credential cannot leak.
+    logEvent({
+      level: 'warn',
+      event: 'webhook_auth_refused',
+      route: '/api/webhooks/email-events',
+      correlation_id: correlationIdFromHeaders(req.headers),
+      status: 401,
+      code: 'webhook_auth_refused',
+    });
     res.status(401).json({ error: "unauthorized" });
     return;
   }
   try {
-    const result = handleEmailEvent(db, req.body);
-    res.json({ ok: true, ...result });
+    const outcome = handleEmailEventIdempotent(db, req.body);
+    if (outcome.deduplicated) {
+      if (outcome.in_flight) {
+        // The first delivery still owns this key. Answer 200 without changing
+        // anything; the provider's retry lands on the recorded outcome.
+        res.json({
+          ok: true,
+          deduplicated: true,
+          already_processed: false,
+          in_flight: true,
+          message: 'Event is already being processed; no changes applied. Retry shortly.',
+          dedupe_key: outcome.dedupe_key,
+        });
+        return;
+      }
+      res.json({
+        ok: true,
+        deduplicated: true,
+        already_processed: true,
+        message: 'Event already processed; no changes applied.',
+        dedupe_key: outcome.dedupe_key,
+        result: outcome.result,
+      });
+      return;
+    }
+    res.json({ ok: true, deduplicated: false, dedupe_key: outcome.dedupe_key, ...outcome.result });
   } catch (error) {
     if (error instanceof EmailWebhookError) {
       res.status(error.status).json({ error: error.code, message: error.message });
@@ -9715,6 +9776,17 @@ async function startServer() {
   // Every worker/housekeeping timer starts here instead of at module import:
   // importing this file starts nothing, and stopServer() clears everything.
   startBackgroundTimer(runSessionCleanup, 60 * 60 * 1000); // session cleanup, hourly
+
+  // Dedupe rows are immutable records of processed provider events; expire them
+  // after the retention window so the table cannot grow without bound.
+  startBackgroundTimer(() => {
+    try {
+      const pruned = pruneWebhookEvents(db);
+      if (pruned > 0) console.log(`[WebhookDedupe] Pruned ${pruned} expired dedupe rows.`);
+    } catch (err: any) {
+      console.error('[WebhookDedupe] Prune failed:', err?.message);
+    }
+  }, 24 * 60 * 60 * 1000); // dedupe retention sweep, daily
 
   startBackgroundTimer(pruneSessionCache, 5 * 60 * 1000); // in-memory session cache prune
 
