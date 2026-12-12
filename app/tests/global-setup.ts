@@ -50,6 +50,9 @@ export default async function setup() {
         LEADJIN_ADMIN_SECRET: ADMIN_SECRET,
         // Test-only trusted proxy hop (see the header comment on this file).
         LEADJIN_TRUSTED_PROXIES: process.env.LEADJIN_TRUSTED_PROXIES || '127.0.0.2',
+        // Ensure the founder check can evaluate in test mode so the authLimiter
+        // skip predicate does not throttle the suite when FOUNDER_EMAIL is unset.
+        FOUNDER_EMAIL: process.env.FOUNDER_EMAIL || 'founder@leadjin.test',
       };
       delete childEnv.VITEST;
       const proc = spawn('npx', ['tsx', SERVER_PATH], {
