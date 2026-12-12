@@ -8867,7 +8867,7 @@ app.post('/api/privacy/requests/:id/fulfil', (req, res) => {
   if (!ownedPrivacyRequest(db, req.params.id, user.id)) {
     return res.status(404).json({ error: 'request_not_found' });
   }
-  const result = fulfilRequest(db, req.params.id);
+  const result = fulfilRequest(db, req.params.id, String(user.id));
   if (isRequestResultError(result)) return res.status(400).json({ error: result.reason });
   res.json(result);
 });
@@ -8890,7 +8890,7 @@ app.post('/api/privacy/requests/:id/correct', (req, res) => {
       ? body.updates
       : (body as Record<string, unknown>);
   const result = db.transaction(() =>
-    correctData(db, { requestId: String(req.params.id), updates }),
+    correctData(db, { requestId: String(req.params.id), updates }, String(user.id)),
   )();
   if (!result.ok) {
     const failure = result as Extract<typeof result, { ok: false }>;
@@ -8906,7 +8906,7 @@ app.post('/api/privacy/requests/:id/delete', (req, res) => {
   if (!ownedPrivacyRequest(db, req.params.id, user.id)) {
     return res.status(404).json({ error: 'request_not_found' });
   }
-  const result = db.transaction(() => deleteData(db, String(req.params.id)))();
+  const result = db.transaction(() => deleteData(db, String(req.params.id), String(user.id)))();
   if (!result.ok) {
     const failure = result as Extract<typeof result, { ok: false }>;
     return res.status(400).json({ error: failure.reason });
@@ -8921,7 +8921,7 @@ app.post('/api/privacy/requests/:id/refuse', (req, res) => {
   if (!ownedPrivacyRequest(db, req.params.id, user.id)) {
     return res.status(404).json({ error: 'request_not_found' });
   }
-  const result = db.transaction(() => refuseRequest(db, String(req.params.id)))();
+  const result = db.transaction(() => refuseRequest(db, String(req.params.id), String(user.id)))();
   if (!result.ok) {
     const failure = result as Extract<typeof result, { ok: false }>;
     return res.status(400).json({ error: failure.reason });
@@ -8936,7 +8936,7 @@ app.get('/api/privacy/access/:leadId', (req, res) => {
     'SELECT lead_id FROM leads WHERE lead_id = ? AND user_id = ?',
   ).get(req.params.leadId, user.id) as any;
   if (!lead) return res.status(404).json({ error: 'lead_not_found' });
-  const report = accessReport(db, req.params.leadId);
+  const report = accessReport(db, req.params.leadId, String(user.id));
   if (isAccessReportError(report)) return res.status(404).json({ error: report.reason });
   res.json(report);
 });

@@ -475,7 +475,7 @@ describe('R-12b tenant isolation: the routes part A did not close', () => {
       const cols = db.prepare('PRAGMA table_info(privacy_requests)').all() as Array<{ name: string }>;
       expect(cols.some((c) => c.name === 'fulfilled_at'), 'fulfilled_at was not added to the legacy table').toBe(true);
 
-      const result = fulfilRequest(db, 'legacy-1');
+      const result = fulfilRequest(db, 'legacy-1', 'user-1');
       expect(result.ok).toBe(true);
       const row = db.prepare('SELECT status, fulfilled_at FROM privacy_requests WHERE id = ?').get('legacy-1') as any;
       expect(row.status).toBe('fulfilled');
