@@ -888,7 +888,7 @@ app.get("/api/health/provider", (req, res) => {
 // VERIFIES it when that agent drives the app's own API. Tokens are scoped
 // (e.g. 'jin:drive') and expiring. This is an authorization channel, NOT a
 // provider key-gate: it does not gate normal user or AI traffic.
-const serviceTokenSecret = () => process.env.LEADJIN_ADMIN_SECRET; // required at startup; no fallback to empty secret
+const serviceTokenSecret = (): string => ADMIN_SECRET; // ADMIN_SECRET is validated at startup (requireAdminSecret); no fallback to empty secret
 
 interface ServiceTokenPayload {
   sub: string;

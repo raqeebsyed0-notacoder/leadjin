@@ -18,11 +18,23 @@
 
 import { createHmac } from 'crypto';
 
-const ROOT_SECRET = process.env.LEADJIN_ADMIN_SECRET;
-if (!ROOT_SECRET) {
-  // No secret — the app will fail at startup; no fallback to plaintext.
-  throw new Error('LEADJIN_ADMIN_SECRET must be set');
+/**
+ * Read a required secret from the environment.
+ *
+ * Returns a narrowed `string`: a missing or empty value throws here instead of
+ * surfacing as `string | undefined` further down the call chain, so the HMAC
+ * key is never built from an empty string.
+ */
+function requiredSecret(name: string): string {
+  const value = process.env[name];
+  if (!value) {
+    throw new Error(`${name} must be set`);
+  }
+  return value;
 }
+
+// No secret — the app will fail at startup; no fallback to plaintext.
+const ROOT_SECRET: string = requiredSecret('LEADJIN_ADMIN_SECRET');
 
 /** Derive a per-purpose, versioned master key (Buffer). */
 export function deriveKey(purpose: string, version: number = 1): Buffer {
