@@ -6,6 +6,14 @@ const API_URL = process.env.API_URL || 'http://localhost:3001';
 
 describe('Leads API Tests', () => {
   let token: string;
+  // Unique per run: the committed seed DB (data/test-gate1.db) accumulates
+  // rows from earlier runs, and a fixed lead_id from a previous run is owned
+  // by that run's shared user. A fresh shared user syncing that id is
+  // correctly refused with 403 "Lead belongs to another account"
+  // (server.ts /api/leads/sync foreign-lead check; the refusal itself is
+  // asserted in tests/tenant-lead-sync.test.ts). This suite owns its lead,
+  // so it addresses it by a run-unique id, as artisan-module3 does.
+  const testLeadId = `test-lead-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
   beforeAll(async () => {
     token = getSharedToken();
@@ -33,7 +41,7 @@ describe('Leads API Tests', () => {
       .set('Authorization', `Bearer ${token}`)
       .send({
         leads: [{
-          lead_id: 'test-lead-001',
+          lead_id: testLeadId,
           name: 'Test Lead',
           title: 'CTO',
           company: 'Test Corp',
@@ -64,7 +72,7 @@ describe('Leads API Tests', () => {
       .post('/api/leads/status')
       .set('Authorization', `Bearer ${token}`)
       .send({
-        id: 'test-lead-001',
+        id: testLeadId,
         status: 'CONTACTED'
       });
     expect(res.status).toBe(200);
@@ -73,7 +81,7 @@ describe('Leads API Tests', () => {
   // Test 2.6: Delete lead
   it('2.6 - should delete lead', async () => {
     const res = await request(API_URL)
-      .delete('/api/leads/test-lead-001')
+      .delete(`/api/leads/${testLeadId}`)
       .set('Authorization', `Bearer ${token}`);
     expect(res.status).toBe(200);
   });
