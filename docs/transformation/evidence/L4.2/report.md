@@ -101,6 +101,7 @@ and a dummy key before module load; `global.fetch` is stubbed, so no provider ca
 | c | no caller context | outside a request context and in the anonymous context, the call rejects with `unattributed_call` / `UnattributedCallError`; no usage row — never attributed to a default user |
 | c2 | attribution | a successful call writes exactly 1 row with `user_id: 7`, `tenant_id: 'ws-7'`, the stubbed tokens (11/7/18), cost matching, `status: 'recorded'` |
 | e | default resolver | with the real `users` shape (`subscription_plan`, `tier`, no `plan` column) and default caps, a call budgets on plan `pro`, the daily cap equals the seeded cap, and `spent_micro_usd` equals the row cost |
+| f | unlimited vs capped | `trial`/`founder` (cap `-1`) admit a 1,000,000µ reservation and record the exact cost with cap `-1`; a capped `pro` plan allows exactly-at-cap and denies one micro-USD over with `BudgetExceededError` |
 | d | migration cycle | up → versions `[1,2,3]`, zero pending, four tables + seeded caps; `rollbackLastMigration` rolls back only v3 (tables gone, `[1,2]`, one pending again — the rolled-back migration); re-up applies exactly `[3]` and the ledger returns; re-run → zero pending, nothing applied, zero pending |
 
 ## 5. Files changed (commit `4628089`)
@@ -129,26 +130,39 @@ schema, singleton), `app/src/db/migrations/0003_model_usage.ts`, `app/tests/l4-2
 - No paid provider call, no live DB, no server, no secrets: all proofs run against `:memory:`
   SQLite with a stubbed `fetch`.
 
-## 7. Re-verification record (2026-12-12 07:13, after the completion check)
+## 7. Re-verification record (2026-12-12 07:17, including the unlimited-plan fix)
 
-Fresh runs, same tree (`c8ca24c`), no edits between the check and the runs:
+Final tree (`b04db23` + report commits), no edits between the check and the runs:
 
 ```
 $ node node_modules/typescript/bin/tsc --noEmit -p tsconfig.json          → exit 0
 $ node node_modules/typescript/bin/tsc --noEmit -p tsconfig.server.json   → exit 0
 $ node node_modules/vitest/vitest.mjs run --config vitest.config.l4.2.json
   Test Files  2 passed (2)
-       Tests  10 passed (10)
+       Tests  11 passed (11)
 $ node node_modules/vitest/vitest.mjs run --config vitest.config.l4.2.json --reporter=verbose
   ✓ migrations: baseline / append-only / L4.2 up-down-up cycle           3 passed
   ✓ ledger: (a) 50 parallel sum, (a2) 50-vs-cap-10, (b) tracker denial,
            (b2) pre-dispatch denial, (c) anonymous rejection, (c2) attribution,
-           (e) default resolver on the real users columns                   7 passed
+           (e) default resolver on the real users columns,
+           (f) unlimited vs capped boundary                               8 passed
 $ vitest run ... src/db/migrations.test.ts                                → 3/3
-$ vitest run ... tests/l4-2-usage-ledger.test.ts                          → 7/7
+$ vitest run ... tests/l4-2-usage-ledger.test.ts                          → 8/8
 ```
 
+Red-green evidence that the tests are live, not vacuous. Each mutation was applied, run, and
+reverted; the tree was clean (`git status` empty) and back to green afterwards:
+
+| mutation | expected detection | observed |
+|---|---|---|
+| `ensureBudgetRow` back to mixed `?`/`@now` + positional args | the historical `RangeError` returns | 6 of the 7 ledger tests present then failed with `RangeError: Too many parameter values were provided`; (b)/(b2) failed to throw `BudgetExceededError` |
+| default resolver back to `SELECT plan, subscription_plan` | the non-existent column returns | (e) failed with `SqliteError: no such column: plan` |
+| unlimited predicate removed (`OR cap_micro_usd < 0`) | trial/founder deny again | (f) failed with `BudgetExceededError: ... cap=-1µ ... requested=1000000µ` |
+
+One test bug found and fixed while writing (f): the cap was updated before the tracker created
+`plan_budgets`, giving `no such table: plan_budgets`; the update now runs after
+`installModelUsage`. Not an implementation issue.
+
 No test is skipped or filtered; each of the four required proofs is its own named test
-((a), (b), (c), (d)) plus the extra (a2)/(b2)/(c2)/(e) regression proofs. `git status` is
-clean at the time of the runs; the code is in commit `4628089`, with the report following in
-`c8ca24c` and this re-verification section.
+((a), (b), (c), (d)) plus (a2)/(b2)/(c2)/(e)/(f). Commits: `4628089` (ledger/ALS/wiring),
+`b04db23` (unlimited-plan fix + test f), report commits `c8ca24c`/`3cf1e13`.
