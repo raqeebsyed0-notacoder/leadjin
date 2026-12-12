@@ -83,7 +83,18 @@ jobs:
           echo "TEST_DB_PATH=$TEST_DB_PATH" >> "$GITHUB_ENV"
           DATABASE_PATH="$TEST_DB_PATH" npm run start > /tmp/leadjin-ci.log 2>&1 &
           for i in $(seq 1 40); do
-            if curl -sf http://127.0.0.1:3001/api/health > /dev/null; then echo "service up"; exit 0; fi
+            if curl -sf http://127.0.0.1:3001/api/health > /dev/null; then
+              # Healthy is not enough: a service whose database init failed
+              # must never be served to the suite as a degraded in-memory
+              # schema (one true cause surfacing as dozens of unrelated
+              # "no such table" failures, L7.2 run 48925803743).
+              if grep -qE 'Failed to initialize database|Falling back to in-memory' /tmp/leadjin-ci.log; then
+                echo "::error::service is up but its database initialization failed; refusing to run the suite against a degraded database:"
+                tail -30 /tmp/leadjin-ci.log
+                exit 1
+              fi
+              echo "service up"; exit 0
+            fi
             sleep 2
           done
           echo "service failed to start"; tail -30 /tmp/leadjin-ci.log; exit 1
