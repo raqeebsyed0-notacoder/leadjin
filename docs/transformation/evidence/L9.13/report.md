@@ -279,4 +279,20 @@ pre-existing toolchain property of the base, not an L9.13 change.)
 Also cleaned up during this pass: orphaned throwaway test servers from this
 lane's suite runs were killed, and the tracked `app/data/test-gate1.db`
 fixture (dirtied by isolated-suite runs) was restored pristine.
+
+## Addendum 2 — full default suite (72 files), isolated
+
+Run in chunks against this tree (`API_URL` on an ephemeral port, default
+`vitest.config.ts`): 139 passed + 3 skipped / 95 passed + 1 failed + 1 skipped /
+150 passed / 95 passed / ai-connection 3 passed — i.e. **one failure in the
+whole default suite**, plus `ai-settings-wiring` initially failing 3 tests.
+
+- `ai-settings-wiring.test.ts` (3 failures: Jin model calls never reached the
+  stub provider) — merge-attributable: L4.3 caller attribution refuses model
+  calls for users with no resolvable tenant. Fixed by seating a workspace in
+  its `register()` fixture (assertions unchanged); now 5/5. Commit follows.
+- `l1-5-token-hashing.test.ts` (d) "access-log surface writes no raw token" —
+  **pre-existing**: fails identically (`expected 0 to be greater than 0` at
+  line 398, no log line produced) on pristine base `ec9eec8` in lane-L9.11
+  with its own node_modules. Not caused by L9.13; left untouched.
 **Push:** owed to parent.

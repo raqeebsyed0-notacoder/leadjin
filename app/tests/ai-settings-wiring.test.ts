@@ -114,6 +114,15 @@ async function register(label: string): Promise<{ token: string; id: number }> {
   });
   expect(res.status).toBe(200);
   const body = (await res.json()) as { token: string; user: { id: number } };
+  // L4.3/L4.4 (merged into lane-L9.13): model calls require an attributed
+  // caller context with a resolvable tenant; seat a workspace like the
+  // L4.3/L4.4 suites do. Assertions below are unchanged.
+  const ws = await realFetch(`http://127.0.0.1:${PORT}/api/workspaces`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${body.token}` },
+    body: JSON.stringify({ slug: `lane-a-${label}-${Date.now()}`, name: 'lane-a' }),
+  });
+  expect(ws.status).toBe(200);
   return { token: body.token, id: body.user.id };
 }
 
