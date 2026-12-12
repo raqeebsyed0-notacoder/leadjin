@@ -45,6 +45,7 @@ export default defineConfig({
       'tests/email-ladder.test.ts',
       'tests/hunt-orchestrate.test.ts',
       'tests/l1-6-security.test.ts',
+      'tests/hunt-cookie-rejected.test.ts',
       'tests/places-wiring.test.ts',
       'tests/pdpl-gate.test.ts',
       'tests/pdpl-reach.test.ts',
@@ -91,6 +92,7 @@ export default defineConfig({
       'tests/agentmail-reply-to.test.ts',
       'tests/leadjin-route-authorisation.test.ts',
       'tests/harness-signal-selftest.test.ts',
+      'tests/upsert-id-stability.test.ts',
     ],
   },
 });
@@ -138,6 +140,7 @@ export const isolatedTestConfig = defineConfig({
       'tests/artisan-modules-unit.test.ts',
       'tests/email-ladder.test.ts',
       'tests/hunt-orchestrate.test.ts',
+      'tests/hunt-cookie-rejected.test.ts',
       'tests/places-wiring.test.ts',
       'tests/pdpl-gate.test.ts',
       'tests/brain-slot.test.ts',
@@ -173,6 +176,7 @@ export const isolatedTestConfig = defineConfig({
       'tests/lead-provenance.test.ts',
       'tests/agentmail-reply-to.test.ts',
       'tests/leadjin-route-authorisation.test.ts',
+      'tests/upsert-id-stability.test.ts',
     ],
   },
 });
