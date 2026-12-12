@@ -301,6 +301,51 @@ describe('L4.2 usage ledger — offline proofs', () => {
     expect(budget.spent_micro_usd).toBe(rows[0].cost_micro_usd);
   });
 
+  it('(f) unlimited plans (cap -1: trial/founder) admit reservations and record spend, capped plans still deny at the cap', () => {
+    const unlimitedDb = new Database(':memory:');
+    unlimitedDb.exec('CREATE TABLE users (id INTEGER PRIMARY KEY, plan TEXT)');
+    unlimitedDb.prepare("INSERT INTO users (id, plan) VALUES (1, 'trial')").run();
+    const unlimited = installModelUsage(unlimitedDb, {
+      resolvePlan: (id) => (unlimitedDb.prepare('SELECT plan FROM users WHERE id = ?').get(id) as { plan: string }).plan,
+    });
+
+    // trial/founder are seeded with UNLIMITED_CAP_MICRO_USD (-1) for both periods.
+    const reservation = unlimited.reserve(IDENTITY, 1_000_000);
+    unlimited.settle(reservation, {
+      provider: 'openrouter',
+      model: 'stub:free',
+      promptTokens: 1000,
+      completionTokens: 100,
+      latencyMs: 1,
+      status: 'recorded',
+    });
+
+    const rows = usageRows(unlimitedDb);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].cost_micro_usd).toBe(costMicroUsd(1000, 100));
+    const daily = budgetRow(unlimitedDb, 'daily', dayKey(new Date()));
+    expect(daily.cap_micro_usd).toBe(-1);
+    expect(daily.spent_micro_usd).toBe(rows[0].cost_micro_usd);
+
+    // Capped plan: exactly at the cap is allowed, one micro-USD over is denied.
+    const cappedDb = new Database(':memory:');
+    cappedDb.exec('CREATE TABLE users (id INTEGER PRIMARY KEY, plan TEXT)');
+    cappedDb.prepare("INSERT INTO users (id, plan) VALUES (1, 'pro')").run();
+    const capped = installModelUsage(cappedDb, {
+      resolvePlan: (id) => (cappedDb.prepare('SELECT plan FROM users WHERE id = ?').get(id) as { plan: string }).plan,
+    });
+    cappedDb
+      .prepare("UPDATE plan_budgets SET daily_cap_micro_usd = 1000, monthly_cap_micro_usd = 1000000 WHERE plan = 'pro'")
+      .run();
+
+    const atCap = capped.reserve(IDENTITY, 1000);
+    expect(() => capped.reserve(IDENTITY, 1)).toThrow(BudgetExceededError);
+    capped.release(atCap, 'test teardown');
+
+    unlimitedDb.close();
+    cappedDb.close();
+  });
+
   it('(c2) a successful call is attributed to the calling user and their tenant — not a default user', async () => {
     harness = makeHarness();
     const { db } = harness;

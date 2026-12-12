@@ -476,7 +476,10 @@ export class ModelUsageTracker {
         WHERE user_id = @user_id
           AND scope = @scope
           AND period = @period
-          AND spent_micro_usd + reserved_micro_usd + @estimate <= cap_micro_usd`,
+          AND (
+            spent_micro_usd + reserved_micro_usd + @estimate <= cap_micro_usd
+            OR cap_micro_usd < 0 -- UNLIMITED_CAP_MICRO_USD (trial/founder)
+          )`,
     );
     const result = update.run({
       estimate,
