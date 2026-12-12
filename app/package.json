@@ -22,6 +22,7 @@
     "db:retention": "tsx scripts/retention-cli.ts",
     "db:retention:apply": "tsx scripts/retention-cli.ts --apply",
     "test:pwa": "vitest run --config vitest.pwa.config.ts",
+    "test:security-invariants": "vitest run --config vitest.security-invariants.config.ts",
     "test:paths": "vitest run --config vitest.config.paths.test.ts",
     "test:watch": "vitest",
     "lint": "tsc --noEmit",

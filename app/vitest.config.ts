@@ -105,6 +105,7 @@ export default defineConfig({
       'tests/upsert-id-stability.test.ts',
       // L8.6 — lead-record compliance block (jsdom, no server needed).
       'tests/lead-compliance-panel.test.tsx',
+      'tests/security-invariants.test.ts',
     ],
   },
 });
@@ -196,6 +197,7 @@ export const isolatedTestConfig = defineConfig({
       'tests/upsert-id-stability.test.ts',
       'tests/l7-2-rotating-refresh-oauth.test.ts',
       'tests/l7-3-signout-everywhere.test.ts',
+      'tests/security-invariants.test.ts',
     ],
   },
 });
