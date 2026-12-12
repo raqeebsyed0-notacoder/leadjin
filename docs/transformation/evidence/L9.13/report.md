@@ -1,7 +1,9 @@
 # L9.13 — fix the three billing defects the L9.11 guard pinned
 
 **Branch:** `transform/L9.13` (base `origin/transform/L9.11` @ `ec9eec8`)
-**Code commit:** `8128a4f` — this report is the following docs commit on the same branch.
+**Code commits:** `8128a4f` (billing fixes) + merge `50c6542`
+(`origin/transform/L4.4` into this branch) + `0e04770` (L4.4/L9.11 guard
+integration) — this report is updated in the docs commit that follows.
 **Push:** owed to parent (not pushed; scope says no push).
 
 The L9.11 billing-invariant guard pinned three real defects in the money path
@@ -198,27 +200,41 @@ npx tsc --noEmit                          → exit 0
 npx tsc --noEmit -p tsconfig.server.json  → exit 0
 ```
 
-**(g) L4.3 (3/3) and L4.4 (6/6) budget suites.** Honest scoping: those suites
-and their features (`unattributed_call` typed denials, per-item bulk budget)
-live on the unmerged `transform/L4.3` / `transform/L4.4` branches — they are
-**not present on the L9.11 base** this lane branched from
-(`git merge-base --is-ancestor origin/transform/L4.3 origin/transform/L9.11`
-fails; same for L4.4). Copied into this tree as a scratch regression check,
-both fail identically with and without this change (pristine base:
-L4.3 `2 failed | 1 passed (3)`, L4.4 `6 failed (6)`; with L9.13: identical) —
-i.e. no regression from this diff, whose endpoints (`/api/leads/enrich-linkedin`,
-`/api/leads/enrich-v2/bulk`, `/api/leads/enrich-bulk`) it does not touch.
-In their own lanes both suites are green as required:
+**(g) L4.3 (3/3) and L4.4 (6/6) budget suites — now on this branch.** The first
+version of this report scoped these as living only on their own unmerged
+branches (true of the L9.11 base: copied in as a scratch check they failed
+identically with and without the billing fix). That did not satisfy gate (g)
+as written for this branch, so `origin/transform/L4.4` (which already contains
+L4.3 merged) was merged into `transform/L9.13` (merge commit `50c6542`, clean
+ort merge, no conflicts) and the integration was fixed up in `0e04770`:
+
+- Billing-suite and R-11 fixture users now seat a workspace after registering
+  (the L4.3/L4.4 suites' own pattern), so fixture callers carry the attributed
+  tenant the merged middleware requires. No assertion changed.
+- The guard helper recognises L4.4's relocated credits gate: it scans
+  `src/services/bulkEnrichment.ts` and requires both the balance read
+  (`enrichment_credits … FROM users WHERE id = ?`) and the per-item denial
+  (`creditsAvailable - creditsSpent < 1`, bulkEnrichment.ts:270) for a
+  `runBulkItems` route to count as covered. Verified present and not weakened
+  (`< 0` variant absent); if the gate pattern disappears the coverage finding
+  returns.
+- `POST /api/leads/enrich-v2/bulk` regained the R-11 all-or-nothing credits
+  pre-flight (`checkEnrichmentCredits(user.id, leads.length)` → 402, no ledger
+  row) that the L4.4 rewrite had dropped; L4.4's per-item model-budget
+  admission still applies when credits cover the batch, and the service gate
+  remains the backstop for concurrent spend.
+
+All suites green **on this branch**, fresh run after the merge:
 
 ```
-# lane-L4.3/app
-npx vitest run --config vitest.config.l4.3.json   → Tests  3 passed (3)
-# lane-L4.4/app
-npx vitest run --config vitest.config.l4.4.json   → Tests  6 passed (6)
+npx vitest run --config vitest.billing-invariants.config.ts   → Tests  10 passed (10)
+npx vitest run --config vitest.config.l4.3.json               → Tests  3 passed (3)
+npx vitest run --config vitest.config.l4.4.json               → Tests  6 passed (6)
+API_URL=http://127.0.0.1:<ephemeral> npx vitest run --config vitest.config.ts \
+  tests/enrich-single-and-csv-credits.test.ts tests/credit-integrity.test.ts \
+  tests/enrich-credit-guard.test.ts tests/enrichment.test.ts → Tests  19 passed (19)
+npx tsc --noEmit → exit 0 ;  npx tsc --noEmit -p tsconfig.server.json → exit 0
 ```
-
-The scratch copies were removed from this lane before committing; nothing of
-L4.3/L4.4 is included in this commit.
 
 ## Files changed (code commit `8128a4f`)
 
@@ -243,5 +259,6 @@ npx tsc --noEmit -p tsconfig.server.json                       # exit 0
 Host rules held: no port 3001 (ephemeral ports only), no live DB (temp SQLite),
 no real provider call (stubbed fetch), no secret in output.
 
-**Commit:** `8128a4f` (code) + this report's docs commit on `transform/L9.13`.
+**Commit:** `8128a4f` (billing code) + merge `50c6542` + integration `0e04770`
++ this report's docs commit on `transform/L9.13`.
 **Push:** owed to parent.
