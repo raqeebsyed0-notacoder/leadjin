@@ -22,6 +22,12 @@ import {
 const KEY = 'l1-10-test-opt-out_key-0123456789';
 const OPT_OUT_KEY = 'l1-10-test-key-0123456789';
 
+/**
+ * Every version the registry can apply, derived instead of hardcoded: adding a
+ * migration (say 0003 from another lane) must not rewrite these expectations.
+ */
+const ALL = MIGRATIONS.map((migration) => migration.version);
+
 class TestClock implements Clock {
   private current: Date;
 
@@ -55,7 +61,7 @@ afterEach(() => {
 function migrateUp(db: Database.Database): void {
   const result = runMigrations(db, MIGRATIONS);
   expect(result.pending).toBe(0);
-  expect(getAppliedVersions(db)).toEqual([1, 2]);
+  expect(getAppliedVersions(db)).toEqual(ALL);
 }
 
 function createTenant(db: Database.Database, slug: string, retentionDays: number): number {
@@ -81,8 +87,30 @@ function columnNames(db: Database.Database, table: string): string[] {
   );
 }
 
+/**
+ * Index of the first migration that creates `table`, found by applying the
+ * registry in order to a throwaway in-memory database. The PDPL round trip
+ * targets the PDPL migration, not "the last one": a later lane's migration
+ * does not own the PDPL objects and must not become the rollback target.
+ */
+function indexOfMigrationCreating(table: string): number {
+  const probe = new Database(':memory:');
+  try {
+    for (let index = 0; index < MIGRATIONS.length; index += 1) {
+      runMigrations(probe, MIGRATIONS.slice(0, index + 1));
+      const created = probe
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
+        .get(table);
+      if (created) return index;
+    }
+  } finally {
+    probe.close();
+  }
+  throw new Error(`no migration creates ${table}`);
+}
+
 describe('L1.10 PDPL data model — migration up / down / up', () => {
-  it('applies both migrations, rolls the PDPL objects back, and re-applies them', () => {
+  it('applies every migration, rolls the PDPL objects back, and re-applies them', () => {
     const db = openDb();
     migrateUp(db);
 
@@ -97,17 +125,34 @@ describe('L1.10 PDPL data model — migration up / down / up', () => {
       expect.arrayContaining(['tenant_id', 'email_hash']),
     );
 
-    const rolled = rollbackLastMigration(db, MIGRATIONS);
-    expect(rolled.rolledBack.map((migration) => migration.version)).toEqual([2]);
-    expect(getAppliedVersions(db)).toEqual([1]);
+    // The PDPL migration, located by what it creates rather than by its
+    // version or by assuming it is the last entry: a later lane's migration
+    // does not own the PDPL objects and must not become the rollback target.
+    const pdplIndex = indexOfMigrationCreating('workspace_people');
+    const pdplTailVersions = MIGRATIONS.slice(pdplIndex).map((migration) => migration.version);
+    const rolledBackVersions = [...pdplTailVersions].reverse();
+    const beforePdplVersions = MIGRATIONS.slice(0, pdplIndex).map(
+      (migration) => migration.version,
+    );
+
+    // Roll back the PDPL migration and anything added after it, newest first,
+    // so the PDPL objects are the ones removed below.
+    const rolled: number[] = [];
+    for (let index = MIGRATIONS.length - 1; index >= pdplIndex; index -= 1) {
+      rolled.push(
+        ...rollbackLastMigration(db, MIGRATIONS).rolledBack.map((migration) => migration.version),
+      );
+    }
+    expect(rolled).toEqual(rolledBackVersions);
+    expect(getAppliedVersions(db)).toEqual(beforePdplVersions);
     expect(tableNames(db)).not.toContain('workspace_people');
     expect(tableNames(db)).not.toContain('opt_outs');
     expect(tableNames(db)).not.toContain('retention_runs');
     expect(columnNames(db, 'client_workspaces')).not.toContain('retention_days');
 
     const again = runMigrations(db, MIGRATIONS);
-    expect(again.applied.map((migration) => migration.version)).toEqual([2]);
-    expect(getAppliedVersions(db)).toEqual([1, 2]);
+    expect(again.applied.map((migration) => migration.version)).toEqual(pdplTailVersions);
+    expect(getAppliedVersions(db)).toEqual(ALL);
     expect(tableNames(db)).toContain('workspace_people');
     expect(tableNames(db)).toContain('opt_outs');
     expect(columnNames(db, 'client_workspaces')).toContain('retention_days');
