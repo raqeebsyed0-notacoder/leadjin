@@ -18,9 +18,10 @@
 
 import type Database from 'better-sqlite3';
 
-import { MIN_KEY_LENGTH, isOptedOut } from './optOuts.js';
+import { MIN_KEY_LENGTH, ensureOptOutSchema, isOptedOut } from './optOuts.js';
 import { assertSendable } from './suppressionGate.js';
 import { assertSendAllowed } from './pdplGate.js';
+import { ensureTenantSchema } from './tenantContext.js';
 
 export type EmailBlockSource = 'opt_out' | 'suppression' | 'pdpl';
 
@@ -139,6 +140,10 @@ export function assertEmailSendable(db: Database.Database, input: EmailSendInput
       'BLOCKED_GATE_CONFIG',
     );
   }
+  // Boot does not run migration 0002, so a database that predates it has no
+  // opt_outs table; ensure it here (idempotent, pdplGate's entry-point
+  // pattern) instead of throwing on the check below.
+  ensureOptOutSchema(db);
   if (isOptedOut(db, input.tenantId, address, input.optOutKey)) {
     return denial(
       'opted_out',
@@ -242,6 +247,9 @@ export function resolveTenantId(
 ): number | undefined {
   if (!userId) return undefined;
   try {
+    // Boot does not run migration 0002, so the workspace table may not exist
+    // yet on a pre-L1.10 database; ensure it (tenantContext owns this DDL).
+    ensureTenantSchema(db);
     const existing = db
       .prepare('SELECT id FROM client_workspaces WHERE user_id = ? ORDER BY id LIMIT 1')
       .get(userId) as { id: number } | undefined;
