@@ -738,3 +738,38 @@
 .u-fill-neutral { fill: var(--text-secondary); }
 .u-stroke-neutral { stroke: var(--text-secondary); }
 .u-shadow-neutral { box-shadow: 0 8px 24px color-mix(in oklab, var(--text-secondary) 22%, transparent); }
+
+/* ---------------------------------------------------------------------------
+   L8.11 — narrow-width class for every screen (phone/tablet), one rule set.
+   The CRM panels were fixed in L8.8 (.crm-field); every other screen shares
+   three failure causes, fixed here once instead of per page:
+   1. Sub-12px text utilities (text-[10px]/text-[11px]) and the Ask-Jin dock's
+      rem sizes render below the 12px floor off-desktop.
+   2. Grid items keep their automatic min-content minimum, so a long token or
+      a wide tracking-widest label juts out / clips inside its cell and can
+      force the whole row past the viewport.
+   3. A bare grid-cols-3 (model picker) leaves ~106px columns at 390px.
+   Everything is gated at <=1023px, so the 1440px desktop render is untouched
+   (verified pixel-identical, see evidence/L8.11/report.md).
+--------------------------------------------------------------------------- */
+@media (max-width: 1023px) {
+  [class*="text-[10px]"],
+  [class*="text-[11px]"] { font-size: 12px; }
+  [style*="font-size: 10px"],
+  [style*="font-size:10px"] { font-size: 12px !important; }
+  tspan { font-size: 12px; }
+  .jin-heading small,
+  .jin-state,
+  .jin-working { font-size: 12px; }
+  .grid > * { min-width: 0; }
+  .grid > * p,
+  .grid > * span,
+  .grid > * div { overflow-wrap: anywhere; }
+  [class*="tracking-widest"] { letter-spacing: 0.02em; }
+}
+@media (max-width: 480px) {
+  .grid-cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) {
+  [class*="md:grid-cols-4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
