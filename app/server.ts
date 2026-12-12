@@ -97,6 +97,8 @@ import { publisherStatus, createPost, listPosts, publishPost } from './src/servi
 import { answerTurn as voiceTurn, listCalls } from './src/services/voiceAnswering.js';
 import { createWorkspace, resolveWorkspace, listWorkspaceLeads, workspaceSummary } from './src/services/tenantContext.js';
 import { ownedLead, ownedPost, ownedPrivacyRequest } from './src/services/tenantScope.js';
+// MCP credential helpers: safeEqualHex is the module's timing-safe hex compare.
+import { safeEqualHex } from './src/mcp/credentials.js';
 // Jin's Telegram channel (settings > integrations).
 import { saveConfig as saveTelegramConfig, status as telegramStatus, testConnection as testTelegram, sendMessage as sendTelegramMessage, SETUP_STEPS as TELEGRAM_SETUP_STEPS } from './src/services/jinTelegram.js';
 import { ensureAutopilotRunsSchema, ensureDecisionInboxSchema, startRun, finishRun, listRuns, getRun, pendingDecisions, resolveDecision } from './src/services/runHistory.js';
@@ -403,6 +405,13 @@ function safeSecretEqual(provided: unknown, expected: string): boolean {
   const a = createHash('sha256').update(provided, 'utf8').digest();
   const b = createHash('sha256').update(expected, 'utf8').digest();
   return timingSafeEqual(a, b);
+}
+
+// Constant-time compare of two secrets: SHA-256 both to fixed-length
+// buffers and hand them to the MCP module's safeEqualHex (timingSafeEqual),
+// so no string equality and no length short-circuit on the token.
+function sha256Hex(value: string): string {
+  return createHash('sha256').update(value, 'utf8').digest('hex');
 }
 
 // --- Subscription Status Helper ---
@@ -6098,10 +6107,19 @@ app.get("/api/utils/islamic-calendar", (req, res) => {
 
 // --- Test Seeding Route ---
 // Seeds Vision 2030 case study data on first boot if no leads exist.
-// In production, gates the seed behind founder authentication.
+// Founder-only in every environment: the route deletes the caller's leads,
+// email queue, invoices and bookings before inserting demo data.
 app.post("/api/test/seed", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
+
+  // Founder-only in every environment — NODE_ENV must never widen that door.
+  const FOUNDER_EMAIL = process.env.FOUNDER_EMAIL || '';
+  const isFounder = Boolean(FOUNDER_EMAIL) && user.email?.toLowerCase() === FOUNDER_EMAIL.toLowerCase();
+
+  if (!isFounder) {
+    return replyOnce(res)(403, { error: "Only founder can seed" });
+  }
 
   // Check if leads already exist — avoid duplicate seeding
   const existingLeads = db.prepare(
@@ -6110,14 +6128,6 @@ app.post("/api/test/seed", (req, res) => {
 
   if (existingLeads.cnt > 0) {
     return replyOnce(res)(200, { status: "already_seeded", message: "Leads already exist, no re-seed." });
-  }
-
-  // In production, only founders can seed
-  const FOUNDER_EMAIL = process.env.FOUNDER_EMAIL || '';
-  const isFounder = user.email?.toLowerCase() === FOUNDER_EMAIL.toLowerCase();
-
-  if (process.env.NODE_ENV === 'production' && !isFounder) {
-    return replyOnce(res)(403, { error: "Only founder can seed in production" });
   }
 
   try {
@@ -6846,7 +6856,7 @@ app.get("/api/whatsapp/webhook", (req, res) => {
     return res.status(500).send('Webhook verify token not configured');
   }
 
-  if (mode === 'subscribe' && token === expectedToken) {
+  if (mode === 'subscribe' && safeEqualHex(sha256Hex(token), sha256Hex(expectedToken))) {
     console.log('[WhatsApp Webhook] Verification successful');
     return res.status(200).send(challenge);
   }
@@ -7695,6 +7705,16 @@ app.post("/api/classify-reply", async (req, res) => {
   }
   if (!originalOutreach || typeof originalOutreach !== 'string') {
     return res.status(400).json({ error: "originalOutreach is required" });
+  }
+
+  // A lead id from the request body is only ever processed when it belongs to
+  // the caller. Resolve it through the caller's own scope before any
+  // classification or write: a foreign id is indistinguishable from a missing
+  // one (same 404 and body) and is never read, sent to the model, or written.
+  if (options?.lead_id) {
+    if (!ownedLead(db, String(options.lead_id), user.id)) {
+      return replyOnce(res)(404, { error: "Lead not found" });
+    }
   }
 
   // Get API key (user-specific or system)

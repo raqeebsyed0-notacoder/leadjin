@@ -56,31 +56,13 @@ interface KnownViolation {
 }
 
 /**
- * Real violations present on the day this guard landed. Do NOT weaken a
- * check to make an entry disappear: fix the violation, then delete its
- * entry (the ratchet fails on a stale entry until you do). The ratchet
- * fails if this list grows by even one entry.
+ * Real violations present on the day this guard landed. Each entry is deleted
+ * when its violation is fixed — the ratchet fails on a stale entry, so the
+ * list cannot rot. This list is empty: all three L9.9 findings were fixed on
+ * transform/L9.10. The ratchet below still fails if any current violation
+ * appears, because with an empty known set every current violation is "grown".
  */
-const KNOWN_VIOLATIONS: KnownViolation[] = [
-  {
-    check: 'tenantScope',
-    id: 'tenantScope:POST /api/classify-reply:leads',
-    where: 'server.ts:7686',
-    note: 'caller-supplied options.lead_id flows to processReplyReceived -> updateLeadIntelligence/trackRelationship/advanceLeadStage (UPDATE leads WHERE lead_id = ? in src/services/intelligenceHub.ts) with no ownership check against the authenticated session user',
-  },
-  {
-    check: 'secretEquality',
-    id: 'secretEquality:server.ts:6849',
-    where: 'server.ts:6849',
-    note: 'WhatsApp webhook verify token compared with === (token === expectedToken); the file already has safeSecretEqual (timingSafeEqual over sha256 digests) for this',
-  },
-  {
-    check: 'nodeEnvPrivilege',
-    id: 'nodeEnvPrivilege:server.ts:6119',
-    where: 'server.ts:6119',
-    note: "POST /api/test/seed gate is NODE_ENV-keyed (process.env.NODE_ENV === 'production' && !isFounder): founder-only in production, open to any authenticated user outside production",
-  },
-];
+const KNOWN_VIOLATIONS: KnownViolation[] = [];
 
 interface LocatedViolation {
   check: KnownViolation['check'];
@@ -278,6 +260,15 @@ describe('L9.9 security invariants (static reflection, no server, no DB)', () =>
     );
     expect(grown, 'KNOWN_VIOLATIONS grew — new violations must be fixed or explicitly recorded').toEqual([]);
     expect(stale, 'KNOWN_VIOLATIONS has stale entries — remove them so the list stays honest').toEqual([]);
+  });
+
+  it('KNOWN_VIOLATIONS is empty, and the ratchet stays armed for any future violation', () => {
+    // The list is empty because every known violation was fixed, not because
+    // the check was deleted: with zero known ids, any current violation is
+    // "grown" and the ratchet test above fails. This assertion keeps the
+    // empty state explicit so the list cannot be emptied by accident.
+    expect(KNOWN_VIOLATIONS, 'KNOWN_VIOLATIONS must stay empty once fixed').toEqual([]);
+    expect(unknownViolations(allViolations())).toEqual([]);
   });
 
   it('no not-provable gaps remain anywhere reflection was required', () => {
