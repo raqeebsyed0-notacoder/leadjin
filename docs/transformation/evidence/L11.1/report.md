@@ -79,3 +79,27 @@ Erasure semantics preserved: a DSAR deletion retains the row as a tombstone (PII
 - Not verified: the security-invariant suite was run after the last code change (11/11); no live DB
   was used, no port 3001, ephemeral ports only, no secrets in this report.
 - Not done: no push (per the lane rule).
+
+## 7. Fresh reproduction evidence (run 2026-12-12, scratch DB copy of `data/test-gate1.db`, ephemeral port)
+
+Driver: `/tmp/repro_l111.py` — register tenants A and B, upload+confirm a CSV as A, then read the row
+straight out of SQLite and exercise the privacy and plain delete paths.
+
+```
+UPLOAD ok, confirm: (200, '{"imported":1,"enriched":0,"failed":0}')
+SQL BEFORE DELETE: ('lead_62e2d325-1037-4263-9f74-ac334a245dbe', 'CSV Repro Lead', 'repro@csv.sa', 934097173, 230)
+PRIVACY REQUEST: 200 {"ok":true,"id":"7b17890e-..."}
+PRIVACY DELETE: 200 {"ok":true,"request_id":"7b17890e-...","deleted_fields":5,"suppressed":true}
+ROW AFTER PRIVACY DELETE: ('lead_62e2d325-1037-4263-9f74-ac334a245dbe', None, None, 230)
+A null-tenant rows: 0
+B LIST count: 0
+```
+
+Read: the CSV-imported lead carries tenant A (`230` = A's workspace id) — the pre-fix defect
+(`tenant_id` NULL, `404 lead_not_found` on erasure) is gone; the DSAR delete returns 200 and leaves a
+tombstone with PII nulled rather than removing the row; tenant B's list contains 0 leads; and no row
+in the database is left without a tenant.
+
+Before-fix reference for the same scenario is recorded in the L9.8 acceptance report
+(`work/leadjin/lane-L9.8/docs/transformation/evidence/acceptance/report.md`): erasure returned
+`400 unknown_lead` because the imported row had `tenant_id` NULL.
