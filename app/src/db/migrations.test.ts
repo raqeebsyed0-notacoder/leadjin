@@ -129,27 +129,47 @@ describe('L0.5 schema migration runner', () => {
     const db = openTempDb();
     const usageTables = ['model_usage', 'usage_budgets', 'usage_reservations', 'plan_budgets'];
 
+    // Expected versions derive from the registry, so adding a migration
+    // never re-breaks this test by hard-coding today's versions. The cycle
+    // targets migration 3 itself, located in the registry by version, not
+    // by assuming it is the last entry (rollbackLastMigration alone would
+    // now roll back the newest migration, which does not own these tables).
+    const ALL = MIGRATIONS.map((migration) => migration.version);
+    const targetIndex = MIGRATIONS.findIndex((migration) => migration.version === 3);
+    if (targetIndex < 0) {
+      throw new Error('migration 3 (model usage ledger) not found in the MIGRATIONS registry');
+    }
+    const targetVersion = ALL[targetIndex];
+    const beforeTargetVersions = ALL.slice(0, targetIndex);
+    const targetAndLaterVersions = ALL.slice(targetIndex);
+
     // Up: every migration applied, zero pending.
     const first = runMigrations(db, MIGRATIONS);
     expect(first.pending).toBe(0);
-    expect(getAppliedVersions(db)).toEqual(MIGRATIONS.map((migration) => migration.version));
-    expect(getAppliedVersions(db)).toContain(3);
+    expect(getAppliedVersions(db)).toEqual(ALL);
+    expect(getAppliedVersions(db)).toContain(targetVersion);
     for (const table of usageTables) expect(tableNames(db)).toContain(table);
 
-    // Down: roll the newest migration back alone — its tables are gone, the
-    // registry still knows versions 1 and 2, and nothing is pending for them.
-    const rolledBack = rollbackLastMigration(db, MIGRATIONS);
-    expect(rolledBack.rolledBack.map((migration) => migration.version)).toEqual([3]);
-    expect(rolledBack.remaining).toBe(2);
-    expect(getAppliedVersions(db)).toEqual([1, 2]);
+    // Down: roll migration 3 and everything added after it back, newest
+    // first — its tables are gone, only the versions before it remain
+    // applied, and the rolled-back versions are pending again.
+    const rolledBackVersions: number[] = [];
+    let remaining = 0;
+    for (let index = MIGRATIONS.length - 1; index >= targetIndex; index -= 1) {
+      const rolledBack = rollbackLastMigration(db, MIGRATIONS);
+      rolledBackVersions.push(...rolledBack.rolledBack.map((migration) => migration.version));
+      remaining = rolledBack.remaining;
+    }
+    expect(rolledBackVersions).toEqual([...targetAndLaterVersions].reverse());
+    expect(remaining).toBe(beforeTargetVersions.length);
+    expect(getAppliedVersions(db)).toEqual(beforeTargetVersions);
     for (const table of usageTables) expect(tableNames(db)).not.toContain(table);
-    // The rolled-back migration is pending again; the registry still applies it on the next up.
-    expect(pendingMigrationCount(db, MIGRATIONS)).toBe(1);
+    expect(pendingMigrationCount(db, MIGRATIONS)).toBe(targetAndLaterVersions.length);
 
     // Up again: the cycle is clean and the ledger returns.
     const second = runMigrations(db, MIGRATIONS);
     expect(second.pending).toBe(0);
-    expect(second.applied.map((migration) => migration.version)).toEqual([3]);
+    expect(second.applied.map((migration) => migration.version)).toEqual(targetAndLaterVersions);
     for (const table of usageTables) expect(tableNames(db)).toContain(table);
     expect(getAppliedVersions(db)).toEqual(MIGRATIONS.map((migration) => migration.version));
 

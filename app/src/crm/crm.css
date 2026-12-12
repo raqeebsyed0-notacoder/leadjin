@@ -295,6 +295,36 @@
 }
 .crm-bottombar { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-top: 1px solid var(--border-subtle); background: var(--surface-raised); font-size: var(--type-caption); color: var(--text-tertiary); }
 
+/* ---- compliance block (lead record) ------------------------------------ */
+.crm-compliance {
+  display: flex; flex-direction: column; gap: 10px;
+  padding: 12px; margin: 0 0 16px;
+  border: 1px solid var(--border-subtle); border-inline-start: 3px solid var(--border-default);
+  border-radius: var(--radius-sm); background: var(--surface-raised);
+}
+.crm-compliance--refused { border-inline-start-color: var(--state-danger-border); }
+.crm-compliance__head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.crm-compliance__icon { display: inline-flex; color: var(--text-secondary); flex: 0 0 auto; }
+.crm-compliance__title { margin: 0; font-size: var(--type-label); font-weight: 600; color: var(--text-primary); }
+.crm-compliance__head .crm-chip { margin-inline-start: auto; flex: 0 0 auto; }
+.crm-compliance__list { margin: 0; }
+.crm-compliance .crm-field { padding-block: 4px; font-size: var(--type-label); }
+.crm-compliance .crm-field + .crm-field { border-block-start: 1px solid var(--border-subtle); }
+.crm-compliance__refusal {
+  display: flex; flex-direction: column; gap: 4px;
+  padding: 8px 10px; border: 1px solid var(--state-danger-border); border-radius: var(--radius-sm);
+  background: var(--surface-overlay);
+}
+.crm-compliance__refusal-text { margin: 0; font-size: var(--type-label); color: var(--state-danger-fg); overflow-wrap: anywhere; }
+.crm-compliance__refusal-rule { margin: 0; font-size: var(--type-caption); color: var(--state-danger-fg); overflow-wrap: anywhere; }
+.crm-compliance__rule-label { font-weight: 700; }
+.crm-compliance__code { margin: 0; font-size: var(--type-caption); color: var(--text-secondary); font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
+.crm-compliance__expired { color: var(--state-warning-fg); font-weight: 600; }
+.crm-chip--success { background: var(--state-success-bg); border-color: var(--state-success-border); color: var(--state-success-fg); }
+.crm-chip--danger { background: var(--state-danger-bg); border-color: var(--state-danger-border); color: var(--state-danger-fg); }
+.crm-chip--warning { background: var(--state-warning-bg); border-color: var(--state-warning-border); color: var(--state-warning-fg); }
+.crm-chip--neutral { background: var(--surface-sunken); border-color: var(--border-default); color: var(--text-secondary); }
+
 /* ---- responsive: table becomes cards ------------------------------------ */
 @media (max-width: 768px) {
   /* Header reflows: title + metrics on the first line, search on its own line,
@@ -318,6 +348,16 @@
     content: attr(data-label) ": "; color: var(--text-tertiary); font-size: var(--type-caption);
   }
   .crm-panel { width: 100%; }
+}
+
+/* ---- compliance block: phone width stacks label above value -------------- */
+/* The record panel is full-width below 768px, but its fixed 112px label column
+   leaves only ~209px for the value at 390px (139px at 320px), which crushes
+   the consent wording onto two lines at 390 and three at 320. Below 480px the
+   facts stack, as the table stacks into labelled cards at 768px — the page's
+   own phone step. */
+@media (max-width: 480px) {
+  .crm-compliance .crm-field { grid-template-columns: 1fr; gap: 2px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

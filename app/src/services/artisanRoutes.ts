@@ -8,7 +8,7 @@
 
 import { Router, Request, Response } from 'express';
 import Database from 'better-sqlite3';
-import { assertSendable } from './suppressionGate.js'; import { assertSendAllowed } from './pdplGate.js';
+import { assertEmailSendable, isEmailSendDenial, resolveTenantId } from './emailSendGate.js';
 import {
   generateOutreach,
   OutreachLead,
@@ -198,18 +198,24 @@ export function createArtisanRouter(
       return res.status(404).json({ error: 'Lead not found' });
     }
 
-    // HARD GATE: no outreach may be recorded as sent to a suppressed address,
-    // an address with do_not_contact=1, or a malformed address.
+    // The single gate: opt-out -> suppression -> PDPL. No outreach is
+    // recorded as sent unless it passes every check.
     if (lead.email) {
-      const gate = assertSendable(db, lead.email);
-      if (!gate.ok) {
+      const gate = assertEmailSendable(db, {
+        db,
+        email: lead.email,
+        tenantId: resolveTenantId(db, user.id),
+        leadId: String(lead_id),
+        optOutKey: process.env.LEADJIN_OPT_OUT_KEY,
+        pdpl: 'apply',
+      });
+      if (isEmailSendDenial(gate)) {
         db.prepare("INSERT INTO activity_log (lead_id, user_id, type, description) VALUES (?, ?, 'EMAIL_SUPPRESSED', ?)").run(
-          lead_id, user.id, `Suppressed ${message_type} outreach (${gate.reason}): ${lead.email}`
+          lead_id, user.id, `Blocked ${message_type} outreach (${gate.code}): ${lead.email}`
         );
-        return res.status(403).json({ error: 'Address is suppressed', reason: gate.reason });
+        return res.status(403).json({ error: 'Address blocked', code: gate.code, reason: gate.reason });
       }
     }
-    const pdpl = assertSendAllowed(db, String(lead_id), 'email'); if (!pdpl.allowed) return res.status(403).json({ error: 'Send not permitted', reason: ('reason' in pdpl ? pdpl.reason : 'send_not_permitted') }); // PDPL consent gate (F7): every insert sits behind this check.
     try {
       const result = db.prepare(
         `INSERT INTO outreach_messages (lead_id, user_id, message_type, subject, body, language, status, sent_at)

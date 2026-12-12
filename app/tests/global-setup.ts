@@ -60,6 +60,9 @@ export default async function setup() {
         // Ensure the founder check can evaluate in test mode so the authLimiter
         // skip predicate does not throttle the suite when FOUNDER_EMAIL is unset.
         FOUNDER_EMAIL: process.env.FOUNDER_EMAIL || 'founder@leadjin.test',
+        // Test-only opt-out key: the send gate fails closed without it, and the
+        // shared harness server must be able to send (see tests/test-utils.ts).
+        LEADJIN_OPT_OUT_KEY: process.env.LEADJIN_OPT_OUT_KEY || 'ci-test-opt-out-key-not-real-0123456789',
       };
       delete childEnv.VITEST;
       const proc = spawn('npx', ['tsx', SERVER_PATH], {
