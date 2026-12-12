@@ -1,8 +1,8 @@
 # L7.2 repair — 39 credit tests `no such table: users`
 
 Branch `transform/L7.2`. Failing CI tip `120d37d`. Fixed tip verified here:
-`703d14d` (fix `de47fc7` + merge of `origin/transform/main` `5f59586`).
-This report is committed on top of `703d14d`; see git log for its SHA.
+`6b3d8ac` (fix `de47fc7` + merge of `origin/transform/main` `5f59586` +
+topology correction `6b3d8ac`).
 **push owed to parent** — nothing pushed.
 
 ## Hypothesis verdict
@@ -76,10 +76,14 @@ registration in `vitest.config.ts`.
 
 `de47fc7` "fix(ci): stop racing the gate DB; DB-init failures fail loud and named":
 
-- `app/tests/global-setup.ts`: ISOLATED mode probes `API_URL/health` first
-  and attaches to the already-running CI service; copies the fixture only
-  when the target file does not exist, and never spawns a second service on
-  a live file.
+- `app/tests/global-setup.ts`: originally probed and attached to the running
+  CI service. **Superseded by `6b3d8ac`** (see correction below): attach-mode
+  made the whole suite share the CI service's rate limiter, failing
+  `auth.test.ts`/`tenant-isolation-status` on 429s (run 48927538190), while
+  `transform/main` is green with the spawn topology (run 48927484011).
+  `6b3d8ac` restores `global-setup.ts` byte-identical to `transform/main`;
+  the retained root-cause fixes are the next two bullets plus loud DB-init
+  failure. The fixture copy in ISOLATED mode remains main's own behaviour.
 - `app/tests/l7-2-rotating-refresh-oauth.test.ts`: DB path is always a fresh
   `/tmp` file; never `TEST_DB_PATH`.
 - `app/server.ts`: test mode with an explicit `DATABASE_PATH` now exits 1
@@ -104,7 +108,8 @@ default harness config owns its throwaway DB; task-cited form):
 npx vitest run tests/credit-integrity.test.ts tests/enrich-credit-guard.test.ts tests/enrich-single-and-csv-credits.test.ts tests/enrichment-credits-both.test.ts
 ```
 
-Result: **exit 0**
+Result: **exit 0** (re-run at final tip `6b3d8ac`, after the topology
+correction below landed mid-session; earlier run at `703d14d` identical):
 
 ```
  Test Files  4 passed (4)
@@ -149,6 +154,16 @@ Notes, plainly:
 
 - Fix: `de47fc7c4a2e719f34bf3287b732873b827f6a36`
 - Merge main forward: `703d14dc4d2f4c3e95012a36c0e43ff69a534489`
-- This report: committed on `transform/L7.2` on top of `703d14d` (SHA in git log).
+- This report: first committed as `52ceb0c`, corrected in the commit after
+  `6b3d8ac` (SHA in git log).
+- Topology correction: `6b3d8acd46050e68d768f7bd31244408c0dd236f`
+  "restore transform/main harness topology (spawn throwaway service)" —
+  reverts only the attach-mode half of `de47fc7` (429 rate-limit failures,
+  run 48927538190); the `rmSync` fix, loud DB-init failure, harness log
+  tails, and Start-service guard from `de47fc7` stay. Verification above
+  was re-run at this tip: credit files exit 0 (18/18), auth file exit 0
+  (6/6), both tsc exits 0. Note: running all five files in one invocation
+  passed 24/24 but vitest exited 255 on the known hang-close timeout; the
+  specified separate invocations exit 0.
 
 **push owed to parent**
