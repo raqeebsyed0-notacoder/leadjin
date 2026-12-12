@@ -50,6 +50,91 @@ export interface ReadinessReport {
   checks: ReadinessCheckResult[];
 }
 
+/**
+ * The slice of a better-sqlite3 handle the probe needs. Structural, so the
+ * real database handle satisfies it without an adapter.
+ */
+export interface DbLike {
+  prepare(sql: string): { get(...args: any[]): unknown };
+  pragma(value: string, options?: { simple?: boolean }): unknown;
+}
+
+/**
+ * Tables/columns this build cannot serve without. Deliberately the small core
+ * every boot creates synchronously (server.ts CREATE TABLE blocks): if one of
+ * these is missing the database is the wrong file or a half-applied schema,
+ * and user_version alone would still claim ready. Each entry lists the PK /
+ * credential / ownership columns the hot paths filter on.
+ */
+export const REQUIRED_SCHEMA: ReadonlyArray<{ table: string; columns: readonly string[] }> = [
+  { table: 'users', columns: ['id', 'email', 'password_hash', 'created_at'] },
+  { table: 'leads', columns: ['lead_id', 'user_id', 'email', 'status', 'created_at'] },
+  { table: 'sessions', columns: ['id', 'token_hash', 'user_id', 'expires_at'] },
+  { table: 'email_queue', columns: ['id', 'lead_id', 'status', 'created_at'] },
+];
+
+/**
+ * Readiness checks backed by a real database handle (or a getter for one, so
+ * a handle assigned after this module wires its routes is still seen).
+ * `database`: SELECT 1 answers. `schema`: user_version matches AND every
+ * required table/column is present. All queries are trivial local reads —
+ * no network, no locks held — so the probe stays cheap.
+ */
+export function createDbReadinessChecks(
+  dbOrGetter: DbLike | null | undefined | (() => DbLike | null | undefined),
+): ReadinessCheck[] {
+  const resolve = () => (typeof dbOrGetter === 'function' ? dbOrGetter() : dbOrGetter);
+  return [
+    {
+      name: 'database',
+      check: () => {
+        const db = resolve();
+        if (!db) return 'database_not_initialized';
+        try {
+          db.prepare('SELECT 1').get();
+          return null;
+        } catch (error) {
+          return `database_unreachable: ${(error as Error).message}`;
+        }
+      },
+    },
+    {
+      name: 'schema',
+      check: () => {
+        const db = resolve();
+        if (!db) return 'database_not_initialized';
+        let version: number;
+        try {
+          version = db.pragma('user_version', { simple: true }) as number;
+        } catch (error) {
+          return `schema_unreadable: ${(error as Error).message}`;
+        }
+        if (version !== EXPECTED_SCHEMA_VERSION) {
+          return `schema_version_mismatch: expected ${EXPECTED_SCHEMA_VERSION}, found ${version}`;
+        }
+        const missing: string[] = [];
+        for (const { table, columns } of REQUIRED_SCHEMA) {
+          let rows: Array<{ name: string }>;
+          try {
+            rows = db.pragma(`table_info(${table})`) as Array<{ name: string }>;
+          } catch (error) {
+            return `schema_unreadable: ${(error as Error).message}`;
+          }
+          if (!rows || rows.length === 0) {
+            missing.push(`${table} (table)`);
+            continue;
+          }
+          const present = new Set(rows.map((r) => r.name));
+          for (const col of columns) {
+            if (!present.has(col)) missing.push(`${table}.${col}`);
+          }
+        }
+        return missing.length ? `schema_incomplete: missing ${missing.join(', ')}` : null;
+      },
+    },
+  ];
+}
+
 export function evaluateReadiness(checks: ReadinessCheck[]): ReadinessReport {
   const results: ReadinessCheckResult[] = checks.map((entry) => {
     try {
