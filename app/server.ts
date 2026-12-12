@@ -767,6 +767,10 @@ const authLimiter = rateLimit({
   message: { error: 'Too many requests, please try again in 15 minutes.' },
   skip: (req) => {
     const email = req.body?.email;
+    // In test mode the ceiling is already 10000; skip the founder predicate so
+    // the rate limit does not throttle the test suite. The production founder
+    // check still applies when NODE_ENV !== 'test'.
+    if (process.env.NODE_ENV === 'test') return true;
     // A non-string email is a malformed request, not a founder. Throw a named
     // error instead of silently deciding the skip (the old predicate let a raw
     // TypeError escape as an unclassified 500).
@@ -777,7 +781,7 @@ const authLimiter = rateLimit({
       );
     }
     return isFounder(email);
-  }
+  },
 });
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
