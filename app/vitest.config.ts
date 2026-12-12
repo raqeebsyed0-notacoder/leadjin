@@ -96,6 +96,7 @@ export default defineConfig({
       'tests/l7-2-rotating-refresh-oauth.test.ts',
       'tests/leadjin-route-authorisation.test.ts',
       'tests/upsert-id-stability.test.ts',
+      'tests/security-invariants.test.ts',
     ],
   },
 });
@@ -183,6 +184,7 @@ export const isolatedTestConfig = defineConfig({
       'tests/leadjin-route-authorisation.test.ts',
       'tests/upsert-id-stability.test.ts',
       'tests/l7-2-rotating-refresh-oauth.test.ts',
+      'tests/security-invariants.test.ts',
     ],
   },
 });
