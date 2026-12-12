@@ -567,9 +567,16 @@ const PROJECT_ROOT = process.env.LEADJIN_PROJECT_ROOT || __dirname;
 const app = express();
 
 // LJ-14.2: start-time stamp so the error-boundary structured log can report a
-// real duration_ms. One middleware, no per-route logging.
-app.use((req: express.Request, _res: express.Response, next: express.NextFunction) => {
+// real duration_ms, plus request counting on response finish (the one place
+// every outcome — success or error — is seen exactly once, so error_rate is
+// truthful). Errors by code are recorded at the error handler below.
+app.use((req: express.Request, res: express.Response, next: express.NextFunction) => {
   (req as any)[REQUEST_STARTED_AT] = Date.now();
+  res.on('finish', () => {
+    const routePattern = (req as any).route?.path as string | undefined;
+    const metricRoute = `${req.method} ${((req.baseUrl ?? '') + (routePattern ?? '')) || 'unmatched'}`;
+    metrics.recordRequest(metricRoute, res.statusCode);
+  });
   next();
 });
 const PORT = parseInt(process.env.PORT || '3001', 10);
@@ -9358,10 +9365,8 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
   const { status, code, error } = classifyApiError(err);
   // LJ-14.2: the single structured-log + metrics boundary (error path only).
   // Logs/records status + classified code + route pattern only — never the
-  // raw error, headers, cookies, tokens or bodies.
-  const routePattern = (req as any).route?.path as string | undefined;
-  const metricRoute = `${req.method} ${(req.baseUrl ?? '') + (routePattern ?? '') || 'unmatched'}`;
-  metrics.recordRequest(metricRoute, status);
+  // raw error, headers, cookies, tokens or bodies. Request counting happens
+  // on response finish (see stamp middleware) so error_rate stays truthful.
   metrics.recordError(code);
   logHttpError({
     route: `${req.method} ${typeof req.path === 'string' ? req.path : 'unmatched'}`,

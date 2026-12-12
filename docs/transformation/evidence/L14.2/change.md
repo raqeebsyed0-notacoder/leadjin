@@ -56,9 +56,8 @@ plus a process-wide `metrics` singleton wired into the error handler), `snapshot
 | `gauges.queue_depth` | gauge | pending work (a queue exists: `email_queue` PENDING) — set via `setQueueDepth()`; absent until set |
 | `values` | flat map | `requests_total`, `errors_total`, `error_rate`, `readiness`, `queue_depth`, `errors.<code>` — the alert-evaluation lookup |
 
-Honest scope notes: the error-handler boundary records requests/errors on the error
-path (status ≥ 400 reaching the handler); successful responses are not counted until
-a request-completion hook is added. The readiness gauge is set from the actual
+Honest scope notes: requests are counted on response finish (successes and errors
+alike, exactly once each), errors by code at the error handler; the readiness gauge is set from the actual
 readiness probe on every `/api/health/ready` hit (`metrics.setReadiness(...)` in
 server.ts); the `queue_depth` gauge has a setter exercised by the drill but no
 poller wired in this lane.
