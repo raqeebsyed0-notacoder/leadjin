@@ -1,0 +1,131 @@
+
+ RUN  v4.1.2 /home/euphoria/euphoria-v2/work/leadjin/lane-L1.4b/app
+
+ ❯ tests/l1-4b-token-and-key-fix.test.ts (9 tests | 8 failed) 92ms
+     × mints per-address tokens: A verifies for A, fails for B, never equal 5ms
+     × rejects tampered tokens and truncated tokens 2ms
+     × normalizes the address before verifying, so case/whitespace cannot forge a second identity 1ms
+     × is stable for the same address (a saved link keeps working) but not across addresses 1ms
+     × user 1 verifies for 1 and fails for 2, and the tokens differ 0ms
+     × rejects missing/garbage tokens and non-positive user ids 1ms
+     × c1) with no LEADJIN_ADMIN_SECRET the PUT raises a typed error and stores no plaintext 52ms
+     × c2) a legacy plaintext stored key is re-encrypted on read and the row updated 27ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 8 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/l1-4b-token-and-key-fix.test.ts > L1.4b (a) unsubscribe token is bound to the address > mints per-address tokens: A verifies for A, fails for B, never equal
+Error: Cannot find module '/src/services/tokenLinks.js' imported from /home/euphoria/euphoria-v2/work/leadjin/lane-L1.4b/app/tests/l1-4b-token-and-key-fix.test.ts
+ ❯ tests/l1-4b-token-and-key-fix.test.ts:68:62
+     66| describe('L1.4b (a) unsubscribe token is bound to the address', () => {
+     67|   it('mints per-address tokens: A verifies for A, fails for B, never e…
+     68|     const { mintUnsubscribeToken, verifyUnsubscribeToken } = await tok…
+       |                                                              ^
+     69|
+     70|     const alice = 'alice@example.test';
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/8]⎯
+
+ FAIL  tests/l1-4b-token-and-key-fix.test.ts > L1.4b (a) unsubscribe token is bound to the address > rejects tampered tokens and truncated tokens
+Error: Cannot find module '/src/services/tokenLinks.js' imported from /home/euphoria/euphoria-v2/work/leadjin/lane-L1.4b/app/tests/l1-4b-token-and-key-fix.test.ts
+ ❯ tests/l1-4b-token-and-key-fix.test.ts:87:62
+     85|
+     86|   it('rejects tampered tokens and truncated tokens', async () => {
+     87|     const { mintUnsubscribeToken, verifyUnsubscribeToken } = await tok…
+       |                                                              ^
+     88|     const token = mintUnsubscribeToken('carol@example.test');
+     89|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/8]⎯
+
+ FAIL  tests/l1-4b-token-and-key-fix.test.ts > L1.4b (a) unsubscribe token is bound to the address > normalizes the address before verifying, so case/whitespace cannot forge a second identity
+Error: Cannot find module '/src/services/tokenLinks.js' imported from /home/euphoria/euphoria-v2/work/leadjin/lane-L1.4b/app/tests/l1-4b-token-and-key-fix.test.ts
+ ❯ tests/l1-4b-token-and-key-fix.test.ts:99:62
+     97|
+     98|   it('normalizes the address before verifying, so case/whitespace cann…
+     99|     const { mintUnsubscribeToken, verifyUnsubscribeToken } = await tok…
+       |                                                              ^
+    100|     const token = mintUnsubscribeToken('dave@example.test');
+    101|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/8]⎯
+
+ FAIL  tests/l1-4b-token-and-key-fix.test.ts > L1.4b (a) unsubscribe token is bound to the address > is stable for the same address (a saved link keeps working) but not across addresses
+Error: Cannot find module '/src/services/tokenLinks.js' imported from /home/euphoria/euphoria-v2/work/leadjin/lane-L1.4b/app/tests/l1-4b-token-and-key-fix.test.ts
+ ❯ tests/l1-4b-token-and-key-fix.test.ts:108:62
+    106|
+    107|   it('is stable for the same address (a saved link keeps working) but …
+    108|     const { mintUnsubscribeToken, verifyUnsubscribeToken } = await tok…
+       |                                                              ^
+    109|     const first = mintUnsubscribeToken('erin@example.test');
+    110|     const second = mintUnsubscribeToken('erin@example.test');
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/8]⎯
+
+ FAIL  tests/l1-4b-token-and-key-fix.test.ts > L1.4b (b) calendar feed token is bound to the user id > user 1 verifies for 1 and fails for 2, and the tokens differ
+Error: Cannot find module '/src/services/tokenLinks.js' imported from /home/euphoria/euphoria-v2/work/leadjin/lane-L1.4b/app/tests/l1-4b-token-and-key-fix.test.ts
+ ❯ tests/l1-4b-token-and-key-fix.test.ts:119:60
+    117| describe('L1.4b (b) calendar feed token is bound to the user id', () =…
+    118|   it('user 1 verifies for 1 and fails for 2, and the tokens differ', a…
+    119|     const { calendarFeedToken, verifyCalendarFeedToken } = await token…
+       |                                                            ^
+    120|
+    121|     const tokenForUser1 = calendarFeedToken(1);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/8]⎯
+
+ FAIL  tests/l1-4b-token-and-key-fix.test.ts > L1.4b (b) calendar feed token is bound to the user id > rejects missing/garbage tokens and non-positive user ids
+Error: Cannot find module '/src/services/tokenLinks.js' imported from /home/euphoria/euphoria-v2/work/leadjin/lane-L1.4b/app/tests/l1-4b-token-and-key-fix.test.ts
+ ❯ tests/l1-4b-token-and-key-fix.test.ts:135:60
+    133|
+    134|   it('rejects missing/garbage tokens and non-positive user ids', async…
+    135|     const { calendarFeedToken, verifyCalendarFeedToken } = await token…
+       |                                                            ^
+    136|     const token = calendarFeedToken(7);
+    137|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/8]⎯
+
+ FAIL  tests/l1-4b-token-and-key-fix.test.ts > L1.4b (c) encryption: no plaintext fallback, legacy values re-encrypted > c1) with no LEADJIN_ADMIN_SECRET the PUT raises a typed error and stores no plaintext
+AssertionError: PUT without a secret must not succeed, got 200 {"mode":"byok","provider":"openai","hasKey":true,"updatedAt":"2026-12-12T04:10:49.420Z"}: expected 200 to be 500 // Object.is equality
+
+- Expected
++ Received
+
+- 500
++ 200
+
+ ❯ tests/l1-4b-token-and-key-fix.test.ts:159:112
+    157|       .send({ mode: 'byok', provider: 'openai', apiKey: 'sk-plaintext-…
+    158|
+    159|     expect(res.status, `PUT without a secret must not succeed, got ${r…
+       |                                                                                                                ^
+    160|     expect((res.body as any)?.error, 'the failure must be typed, not a…
+    161|     expect(JSON.stringify(res.body)).not.toContain('sk-plaintext-canar…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/8]⎯
+
+ FAIL  tests/l1-4b-token-and-key-fix.test.ts > L1.4b (c) encryption: no plaintext fallback, legacy values re-encrypted > c2) a legacy plaintext stored key is re-encrypted on read and the row updated
+AssertionError: read path must not 400 on a legacy key, got 400 {"error":"apiKey is required when mode=byok (and none is stored)"}: expected 400 to be 200 // Object.is equality
+
+- Expected
++ Received
+
+- 200
++ 400
+
+ ❯ tests/l1-4b-token-and-key-fix.test.ts:196:113
+    194|       .send({ mode: 'byok', provider: 'openai', baseUrl: 'http://127.0…
+    195|
+    196|     expect(res.status, `read path must not 400 on a legacy key, got ${…
+       |                                                                                                                 ^
+    197|     expect((res.body as any)?.ok, 'the provider probe may fail, but th…
+    198|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/8]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  8 failed | 1 passed (9)
+   Start at  07:10:49
+   Duration  240ms (transform 56ms, setup 0ms, import 72ms, tests 92ms, environment 0ms)
+
