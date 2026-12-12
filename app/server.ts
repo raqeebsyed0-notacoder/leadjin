@@ -15,9 +15,10 @@ import nodemailer from "nodemailer";
 import type { Transporter } from "nodemailer";
 import { google } from "googleapis";
 import Database from "better-sqlite3";
-import { sendViaAgentMail, AgentMailError, agentMailConfigured } from "./src/services/agentmailTransport.js";
+import { sendViaAgentMail, AgentMailError, agentMailConfigured, resolveMailTransport } from "./src/services/agentmailTransport.js";
 import { assertEmailSendable, blockQueueRow, isEmailSendDenial, resolveTenantId } from "./src/services/emailSendGate.js";
 import { sendQueueRow, type QueueRow, type SendMode } from "./src/services/emailSend.js";
+import { assertSendable } from "./src/services/suppressionGate.js";
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "crypto";
 import { addUnsubscribeFooter } from "./src/services/unsubscribeFooter.js";
 import {
@@ -2052,7 +2053,7 @@ app.post("/api/auth/forgot", async (req, res) => {
   const resetUrl = `${appUrl}/api/auth/reset?reset=${token}`;
   const body = `<p>Click the link below to reset your password. It expires in 1 hour.</p><p><a href="${resetUrl}">${resetUrl}</a></p><p>If you didn't request this, ignore this email.</p>`;
 
-  if (!resolveMailTransport()) {
+  if (!resolveMailTransport(db, user.id, Boolean(transporter))) {
     // Do not answer 200 for a mail that cannot be sent. The token is still
     // issued, but the queue row is FAILED with the reason, so nothing sits
     // PENDING pretending a delivery is coming.
@@ -2624,6 +2625,8 @@ app.get("/api/admin/dashboard", (req, res) => {
   const env = {
     googleOAuth: !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
     smtp: !!process.env.SMTP_HOST,
+    // Global health endpoint: no tenant is in scope, so this reports the
+    // process default (env), not any tenant's credential.
     agentmail: agentMailConfigured(),
     mailTransport: process.env.SMTP_HOST ? 'smtp' : (agentMailConfigured() ? 'agentmail' : 'none'),
     adminSecret: !!process.env.LEADJIN_ADMIN_SECRET,
@@ -4786,19 +4789,10 @@ if (smtpHost && smtpPort && smtpUser && smtpPass) {
   console.warn('[SMTP] Set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS environment variables.');
 }
 
-type MailTransport =
-  | { kind: 'smtp'; transporter: Transporter }
-  | { kind: 'agentmail' }
-  | null;
-
-// Resolution order: SMTP when present, AgentMail as the fallback for system
-// mail, and neither only at send time. The AgentMail key is read by the
-// transport at call time; this only decides whether a transport exists.
-function resolveMailTransport(): MailTransport {
-  if (transporter) return { kind: 'smtp', transporter };
-  if (agentMailConfigured()) return { kind: 'agentmail' };
-  return null;
-}
+// System-mail transport selection is tenant-aware and lives with the mail
+// transport service: resolveMailTransport(db, tenantId, smtpConfigured) puts
+// the tenant's own AgentMail credential ahead of the process SMTP default.
+// `transporter` is the SMTP side of that choice.
 
 function noMailTransportReason(): string {
   return 'No mail transport: SMTP not configured and AgentMail not configured';
@@ -4944,8 +4938,6 @@ async function processEmailQueue() {
   `).all();
 
   const optOutKey = process.env.LEADJIN_OPT_OUT_KEY;
-  const systemMail = resolveMailTransport();
-  const smtpTransporter = systemMail?.kind === 'smtp' ? systemMail.transporter : null;
   const systemRender = (email: any) => {
     const sanitizedBody = sanitizeHtml(email.body);
     const bodyWithTracking = injectEmailTracking(sanitizedBody, email.id);
@@ -4956,7 +4948,24 @@ async function processEmailQueue() {
 
   for (const email of systemEmails as any[]) {
     try {
-      if (!systemMail) {
+      // HARD GATE: email-keyed suppression applies even without a lead row.
+      const gate = assertSendable(db, email.to_email);
+      if (!gate.ok) {
+        db.prepare("INSERT INTO email_events (email_queue_id, event_type, metadata) VALUES (?, 'suppressed', ?)").run(
+          email.id, JSON.stringify({ reason: gate.reason, to_email: email.to_email, path: 'system_smtp' })
+        );
+        db.prepare("UPDATE email_queue SET status = 'CANCELLED', last_error = ? WHERE id = ?").run(`suppressed: ${gate.reason}`, email.id);
+        console.log(`[EmailWorker] Skipping system email ${email.id} - ${gate.reason}`);
+        continue;
+      }
+
+      // Resolution order: this tenant's AgentMail credential -> SMTP -> the
+      // process env default -> no transport (FAILED row naming both). The
+      // tenant credential wins so system mail leaves from the mailbox the
+      // tenant configured, not the process SMTP default.
+      const smtp = transporter;
+      const mail = resolveMailTransport(db, Number(email.user_id), Boolean(smtp));
+      if (!mail) {
         const reason = `${noMailTransportReason()} — system email ${email.id} was not sent`;
         console.error(`[EmailWorker] Cannot send system email ${email.id}: ${reason}`);
         db.prepare("UPDATE email_queue SET status = 'FAILED', last_error = ? WHERE id = ?").run(reason, email.id);
@@ -4966,13 +4975,36 @@ async function processEmailQueue() {
       // Update last_attempt_at
       db.prepare("UPDATE email_queue SET last_attempt_at = CURRENT_TIMESTAMP WHERE id = ?").run(email.id);
 
-      // One gate: opt-out -> suppression -> PDPL (PDPL skipped only for this
-      // transactional mail, which has no outreach_basis row by design).
+      // Sanitize, add tracking, and send (system emails don't use Gmail OAuth)
+      const sanitizedBody = sanitizeHtml(email.body);
+      const bodyWithTracking = injectEmailTracking(sanitizedBody, email.id);
+      const bodyWithFooter = addUnsubscribeFooter(bodyWithTracking, email.to_email);
+      // PDPL consent gate (F7): fail closed before the send site. System mail is
+      // transactional account servicing to the address that owns the account,
+      // not outreach to a lead: there is no contact row for 'system', and
+      // requiring one would cancel every password reset. The hard suppression
+      // gate above still applies.
+      const pdpl = email.lead_id === 'system'
+        ? { allowed: true as const }
+        : assertSendAllowed(db, String(email.lead_id || email.to_email || ''), 'email');
+      if (!pdpl.allowed) {
+        const pdplReason = 'reason' in pdpl ? pdpl.reason : 'send_not_permitted';
+        db.prepare("INSERT INTO email_events (email_queue_id, event_type, metadata) VALUES (?, 'pdpl_blocked', ?)").run(
+          email.id, JSON.stringify({ reason: pdplReason, path: mail === 'smtp' ? 'system_smtp' : 'system_agentmail' })
+        );
+        db.prepare("UPDATE email_queue SET status = 'CANCELLED', last_error = ? WHERE id = ?").run(`pdpl:${pdplReason}`, email.id);
+        continue;
+      }
+
+      // Single send choke point (L2.4): dispatch exactly one transport by the
+      // tenant-resolved mode, mark SENT (with the AgentMail message id) and
+      // log the activity. PDPL is pre-checked above and skipped here so the
+      // transactional system path keeps its no-contact-row exemption.
       const outcome = await sendQueueRow(db, email, {
         transports: {
           sendSmtp: async (message) => {
-            if (!smtpTransporter) throw new Error('SMTP transport is not available for system mail');
-            await smtpTransporter.sendMail({
+            if (!smtp) throw new Error('SMTP transport is not available for system mail');
+            await smtp.sendMail({
               from: process.env.SMTP_FROM || '"LEADJIN" <outreach@leadjin.ai>',
               replyTo: process.env.MAIL_REPLY_TO?.trim() || process.env.SMTP_FROM?.trim() || undefined,
               to: message.to,
@@ -4991,7 +5023,7 @@ async function processEmailQueue() {
             throw new Error('system mail must not use Gmail');
           },
         },
-        mode: systemMail.kind === 'smtp' ? 'smtp' : 'agentmail',
+        mode: mail === 'smtp' ? 'smtp' : 'agentmail',
         optOutKey,
         pdpl: 'skip',
         resolveTenant: (userId) => resolveTenantId(db, userId),
@@ -5011,7 +5043,10 @@ async function processEmailQueue() {
             ? new AgentMailError(outcome.transportStatus, outcome.error, outcome.transportCode)
             : new Error(outcome.error),
         );
+        continue;
       }
+
+      console.log(`[EmailWorker] System email ${email.id} sent successfully via ${outcome.transport}`);
     } catch (error: any) {
       console.error(`[EmailWorker] Failed to send system email ${email.id}:`, error.message);
       recordSendFailure(email.id, error);
