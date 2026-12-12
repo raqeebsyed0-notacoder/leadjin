@@ -132,13 +132,18 @@ All commands run from `app/` in `/home/euphoria/euphoria-v2/work/leadjin/lane-L1
 | CI blocking gate | `npx tsc --noEmit -p tsconfig.json` | **0** |
 | Build | `npm run build` | **0** |
 | Lint | `npm run lint` (`tsc --noEmit`) | **0** |
-| Tests (CI `Tests` step command) | `timeout 600 npx vitest run` | **0** — 65 files, 450 passed, 3 skipped (453), 66.03s |
+| Tests (CI `Tests` step command) | `timeout 600 npx vitest run` | **0** — 65 files, 450 passed, 3 skipped (453), 70.60s |
 | Targeted (key derivation / decryption / admin) | `npx vitest run tests/reset-and-unsubscribe.test.ts tests/ai-settings-wiring.test.ts tests/error-middleware.test.ts tests/l1-2-admin-gate.test.ts tests/model-connection-test.test.ts` | **0** — 5 files, 24 passed |
 
 Notes on the test runs:
-- The full suite was first run once with a build/lint job in parallel; one enrichment test
-  (`enrichment.test.ts` 3.5, 5001 ms) failed on that load and passes in isolation
-  (6/6). The final full-suite run above is clean with no parallel load.
+- The full suite is intermittently red in this host on external-API tests — `enrichment.test.ts`
+  3.5 and `signals.test.ts` 8.3 (both 5002 ms timeouts) and once `hunt-orchestrate.test.ts`
+  (WATHQ, 15019 ms) — when leaked test servers from previous runs, a stale
+  `tests/.auth-cache.json`, or accumulated fixture-DB state were present. Those two files pass
+  alone (11/11). After killing the leaked `lane-L1.4` servers, deleting the stale auth cache and
+  WAL/SHM sidecars, restoring `app/data/test-gate1.db` to the committed blob (`ffdb0d8…`), and
+  running with no parallel load, the full suite passed: 65/65 files, 450/450 tests, exit 0
+  (70.60s).
 - Vitest prints `close timed out after 10000ms` (the Vite server does not exit) on every run;
   the process still exits 0 and the summary is green. Pre-existing harness behaviour.
 
