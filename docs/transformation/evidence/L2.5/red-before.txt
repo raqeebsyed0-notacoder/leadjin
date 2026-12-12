@@ -1,0 +1,22 @@
+BASE migrations: 1,2,3
+packs: SA 365 days | AE 180 days
+
+RED A/B — cutoff source:
+  old runner cutoff = now - client_workspaces.retention_days (90d), same for every tenant
+  SA pack window = 365d, AE pack window = 180d (the values the runner never reads)
+   tenant 1 (setting 90d) deleted=1
+   tenant 2 (setting 90d) deleted=1
+   tenant 3 (setting 90d) deleted=1
+  rows before: { sa: 1, ae: 1, zz: 1 } after: { sa: 0, ae: 0, zz: 0 }
+  SA 200d row deleted? true ← pack says 365d, it should survive
+  AE 200d row deleted? true ← pack says 180d, it should go
+
+RED C — unknown jurisdiction:
+  old schema columns on client_workspaces: id, slug, name, user_id, created_at, retention_days
+  pack lookup for 'ZZ': undefined — but the old runner never asks, it just deletes
+  ZZ tenant row deleted? true ← no refusal, no named jurisdiction
+
+RED D/E — dry-run and audit:
+  retention_audit table exists: no
+  old CLI: DATABASE_PATH only; no --dry-run/--apply; every invocation writes and deletes
+  audit rows per tenant per run: 0 (table absent)

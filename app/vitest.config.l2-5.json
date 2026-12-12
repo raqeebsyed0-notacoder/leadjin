@@ -1,0 +1,19 @@
+{
+  "resolve": {
+    "alias": {
+      "@": "."
+    }
+  },
+  "test": {
+    "globals": true,
+    "environment": "node",
+    "fileParallelism": false,
+    "include": [
+      "tests/retention-runner.test.ts",
+      "tests/l1-10-pdpl-data-model.test.ts",
+      "tests/pdpl-rule-packs.test.ts",
+      "tests/jurisdiction.test.ts",
+      "tests/purpose-gate.test.ts"
+    ]
+  }
+}
