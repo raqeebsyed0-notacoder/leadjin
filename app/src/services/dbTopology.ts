@@ -11,31 +11,20 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import Database from 'better-sqlite3';
+import {
+  PRODUCTION_DB_PATH,
+  RUNTIME_DB_PATH,
+  resolveDataDir,
+} from './appPaths.js';
 
-// Phase 3 fixed path (SHARED-RULES.md); absolute so callers cannot resolve
-// a different tree when launched from another working directory.
-const APP_DIR = '/home/euphoria/euphoria-v2/work/leadjin/app';
+// All runtime paths come from appPaths.ts (LEADJIN_DATA_DIR,
+// LEADJIN_PROD_DB_PATH, DATABASE_PATH/DB_PATH, with layout-derived defaults).
+// There is no fixed absolute path here: the same checkout resolves its own
+// data/leadjin.db from wherever it is checked out.
+export { PRODUCTION_DB_PATH, RUNTIME_DB_PATH } from './appPaths.js';
 
-/** The repaired symlink: app/data/leadjin.db -> ORIG data/leadjin.db */
-export const PRODUCTION_DB_LINK = path.join(APP_DIR, 'data', 'leadjin.db');
-
-/** Last-resort ORIG location if the symlink is ever broken again. */
-export const ORIG_DB_ABSOLUTE =
-  '/home/euphoria/LEADJIN COMPLETE FOLDER/LEADJIN SEPERATE BUSINESS MODULE/leadjin/leadjin/data/leadjin.db';
-
-function resolveProductionDbPath(): string {
-  if (process.env.LEADJIN_PROD_DB_PATH) return process.env.LEADJIN_PROD_DB_PATH;
-  try {
-    // Default: the ORIG absolute path, resolved via the repaired symlink.
-    return fs.realpathSync(PRODUCTION_DB_LINK);
-  } catch {
-    return ORIG_DB_ABSOLUTE;
-  }
-}
-
-export const PRODUCTION_DB_PATH = resolveProductionDbPath();
-export const RUNTIME_DB_PATH =
-  process.env.DATABASE_PATH || process.env.DB_PATH || './leadjin.db';
+/** The repaired symlink: <data>/leadjin.db -> ORIG data/leadjin.db */
+export const PRODUCTION_DB_LINK = path.join(resolveDataDir(), 'leadjin.db');
 
 export const PRODUCTION_ALIAS = 'prod';
 /** Provenance marker stamped on lead rows imported from ORIG history. */

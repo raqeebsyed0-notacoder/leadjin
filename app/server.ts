@@ -8,7 +8,8 @@ import express from "express";
 import { createServer as createViteServer } from "vite";
 import path from "path";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync } from "fs";
-import { fileURLToPath } from "url";
+import { fileURLToPath, pathToFileURL } from "url";
+import { createRequire } from "module";
 import dotenv from "dotenv";
 import nodemailer from "nodemailer";
 import type { Transporter } from "nodemailer";
@@ -35,6 +36,11 @@ import type { LeadjinLead } from "./src/services/geminiService.ts";
 import { getGenAI, resolveModel, LEADJIN_PROVIDER, type UserAiPreferences, runWithUserAiPreferences, clearUserAiPreferences } from "./src/services/genaiClient.js";
 import { waterfallEnrichment } from './src/services/waterfallEnrichment.js';
 import { assertDatabaseIntact } from './src/services/dbGuard.js';
+import {
+  createLivenessHandler,
+  createReadinessHandler,
+  EXPECTED_SCHEMA_VERSION,
+} from './src/services/readiness.js';
 import { enrichLead, enqueueEnrichment, enrichBatch, getQueueItem, getEnrichmentStats, type EnrichmentInput, setDatabase } from './src/services/enrichmentEngine.js';
 import {
   checkEnrichmentCredits,
@@ -151,6 +157,63 @@ import {
   getPipelineMetrics,
   type UpdateIntelligenceInput
 } from './src/services/intelligenceHub.js';
+
+// ── L2.1: Express 4 async rejection propagation (vendored express-async-errors v3.1.1, MIT) ──
+// Express 4 does not catch async handler rejections. This replicates the
+// upstream patch (same algorithm, same MIT licence) so every Layer/Router
+// handler is wrapped: the wrapper preserves fn.length and forwards a
+// rejected promise to next(err), where the global error middleware
+// answers with the stable { error, code } JSON shape.
+const nodeRequire = createRequire(import.meta.url);
+const LayerModule: any = nodeRequire("express/lib/router/layer");
+const RouterModule: any = nodeRequire("express/lib/router");
+
+const last = (arr: any[] = []) => arr[arr.length - 1];
+const noop = Function.prototype;
+
+function copyFnProps(oldFn: any, newFn: any): any {
+  Object.keys(oldFn).forEach((key: string) => {
+    newFn[key] = oldFn[key];
+  });
+  return newFn;
+}
+
+function wrapAsyncLayerHandle(fn: any): any {
+  const newFn = function newFn(this: any, ...args: any[]): any {
+    const ret = fn.apply(this, args);
+    const next = (args.length === 5 ? args[2] : last(args)) || noop;
+    if (ret && typeof ret.catch === "function") {
+      ret.catch((err: any) => next(err));
+    }
+    return ret;
+  };
+  Object.defineProperty(newFn, "length", {
+    value: fn.length,
+    writable: false,
+  });
+  return copyFnProps(fn, newFn);
+}
+
+function patchRouterParam(): void {
+  const originalParam = RouterModule.prototype.constructor.param;
+  RouterModule.prototype.constructor.param = function param(this: any, name: any, fn: any) {
+    fn = wrapAsyncLayerHandle(fn);
+    return originalParam.call(this, name, fn);
+  };
+}
+
+Object.defineProperty(LayerModule.prototype, "handle", {
+  enumerable: true,
+  get(this: any) {
+    return this.__handle;
+  },
+  set(fn: any) {
+    this.__handle = wrapAsyncLayerHandle(fn);
+  },
+});
+
+patchRouterParam();
+
 dotenv.config();
 
 // AI-backed routes must fail closed with 503 when the configured provider is
@@ -172,9 +235,9 @@ function providerErrorResponse(res: any, error: unknown, message: string) {
   // already sent by the handler or by any wrapper cannot raise ERR_HTTP_HEADERS_SENT.
   if (res.headersSent || res.writableEnded) return;
   if (isProviderUnavailable(error)) {
-    return res.status(503).json({ error: 'AI provider unavailable', message });
+    return res.status(503).json({ error: 'AI provider unavailable', code: 'provider_unavailable' });
   }
-  return res.status(500).json({ error: message });
+  return res.status(500).json({ error: 'Internal Server Error', code: 'internal_error' });
 }
 
 // --- FOUNDER MODE Configuration ---
@@ -703,21 +766,43 @@ app.use('/api/verify', writeLimiter);             // canonical name; no handler 
 app.use('/api/verify-lead', writeLimiter);
 app.use('/api/pdpl', writeLimiter);               // covers /basis and /withdraw
 
-app.get("/api/health", (req, res) => {
-  const liveProvider = getLiveProviderInfo();
-  res.json({
-    status: "ok",
-    timestamp: new Date().toISOString(),
-    uptime: Math.round(process.uptime()),       // seconds since process start
-    version: APP_VERSION,
-    provider: liveProvider.provider,
-    db: (() => {
-      if (!db) return "initializing";
-      try { db.prepare('SELECT 1').get(); return "connected"; }
-      catch { return "disconnected"; }
-    })(),
-  });
-});
+// Liveness: proves the process is up and nothing about dependencies. It must
+// stay 200 even when the database is unreachable, or an orchestrator would
+// restart a healthy process on every database blip.
+app.get("/api/health", createLivenessHandler({ version: APP_VERSION }));
+
+// Readiness: 200 only when the database is reachable AND the schema is the
+// version this build expects; otherwise 503 with a named reason. A fresh boot
+// before the schema is applied, or with the database unreachable, reports
+// ready=false here instead of a bare failure.
+app.get("/api/health/ready", createReadinessHandler([
+  {
+    name: "database",
+    check: () => {
+      if (!db) return "database_not_initialized";
+      try {
+        db.prepare("SELECT 1").get();
+        return null;
+      } catch (error) {
+        return `database_unreachable: ${(error as Error).message}`;
+      }
+    },
+  },
+  {
+    name: "schema",
+    check: () => {
+      if (!db) return "database_not_initialized";
+      try {
+        const version = db.pragma("user_version", { simple: true }) as number;
+        return version === EXPECTED_SCHEMA_VERSION
+          ? null
+          : `schema_version_mismatch: expected ${EXPECTED_SCHEMA_VERSION}, found ${version}`;
+      } catch (error) {
+        return `schema_unreadable: ${(error as Error).message}`;
+      }
+    },
+  },
+]));
 
 // ===========================================================================
 // wave2/w2-server — live provider health + scoped driver service token
@@ -1624,7 +1709,8 @@ const resetMonthlyIfNeeded = (userId: number) => {
 
 
 // --- Session Cleanup Job ---
-setInterval(() => {
+// LJ-011: the timer starts in startServer(); only the job body lives here.
+function runSessionCleanup() {
   try {
     const result = db.prepare("DELETE FROM sessions WHERE expires_at < datetime('now')").run();
     if (result.changes > 0) {
@@ -1633,7 +1719,7 @@ setInterval(() => {
   } catch (e: any) {
     console.error('[SessionCleanup] Error:', (e as Error).message);
   }
-}, 60 * 60 * 1000); // Run every hour
+}
 
 // --- API Key Encryption ---
 import { createCipheriv, createDecipheriv, scryptSync } from 'crypto';
@@ -1973,15 +2059,15 @@ const sessionCache = new Map<string, { user: any; expires: number; userId: numbe
 const sessionCacheByUser = new Map<number, Set<string>>();
 const SESSION_CACHE_TTL = 60_000; // 1 minute
 
-// Prune expired cache entries every 5 minutes
-setInterval(() => {
+// Prune expired cache entries every 5 minutes (timer starts in startServer; LJ-011)
+function pruneSessionCache() {
   const now = Date.now();
   for (const [token, entry] of sessionCache.entries()) {
     if (entry.expires < now) {
       sessionCache.delete(token);
     }
   }
-}, 5 * 60 * 1000);
+}
 
 // Enhanced getUserFromToken with caching
 const getUserFromTokenCached = (req: express.Request): any | null => {
@@ -2136,17 +2222,25 @@ app.use('/api/settings', createModelCatalogRouter());
 app.use('/api/dataset', createDatasetRouter({ getUserFromToken: getUserFromTokenCached }));
 
 // Shared admin guard helper - requires BOTH admin secret AND valid user session with is_admin flag
+const ADMIN_ERROR_CODE = "ADMIN_REQUIRED";
+const adminDenied = (res: express.Response, error: string): void => {
+  res.status(403).json({
+    error,
+    code: ADMIN_ERROR_CODE,
+    message: "This route requires the admin secret and an authenticated admin user.",
+  });
+};
 const requireAdmin = (req: express.Request, res: express.Response): boolean => {
   const adminSecret = process.env.LEADJIN_ADMIN_SECRET;
   if (!adminSecret) { res.status(503).json({ error: "admin access not configured — set LEADJIN_ADMIN_SECRET" }); return false; }
-  if (!safeSecretEqual(req.headers['x-admin-secret'], adminSecret)) { res.status(403).json({ error: "forbidden" }); return false; }
 
-  // Also require authenticated user with is_admin flag
+  // Authenticate first: an anonymous caller is 401, an authenticated
+  // non-admin is 403. The admin secret is an additional admin credential,
+  // not a substitute for a session.
   const user = getUserFromTokenCached(req);
-  if (!user || !user.is_admin) {
-    res.status(403).json({ error: "admin access requires authenticated admin user" });
-    return false;
-  }
+  if (!user) { res.status(401).json({ error: "unauthorized" }); return false; }
+  if (!user.is_admin) { adminDenied(res, "forbidden"); return false; }
+  if (!safeSecretEqual(req.headers['x-admin-secret'], adminSecret)) { adminDenied(res, "forbidden"); return false; }
 
   return true;
 };
@@ -3395,6 +3489,13 @@ app.get("/api/enrichment/status/:id", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
 
+  // LJ-042: :id is a lead id. Resolve it against the caller's own rows before
+  // touching the queue, so another tenant's status is a 404, not a leak.
+  const owner = db.prepare("SELECT user_id FROM leads WHERE lead_id = ?").get(req.params.id) as any;
+  if (!owner || owner.user_id !== user.id) {
+    return res.status(404).json({ error: "not found" });
+  }
+
   const item = getQueueItem(req.params.id);
   if (!item) return res.status(404).json({ error: "not found" });
   res.json(item);
@@ -3410,6 +3511,21 @@ app.get("/api/enrichment/stats", (req, res) => {
 // Pre-Crawl Engine — Builds lead database before users search
 // ---------------------------------------------------------------------------
 
+// LJ-042: the pre-crawl batch is the cross product of cities × industries.
+// It is capped by PRECRAWL_MAX_JOBS (default 50, the service default 5×10);
+// a larger request is refused with 400 PRECRAWL_BATCH_TOO_LARGE instead of
+// starting an uncapped crawl against the operator Gemini key.
+const PRECRAWL_MAX_JOBS = (() => {
+  const parsed = Number(process.env.PRECRAWL_MAX_JOBS);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 50;
+})();
+
+function normalizeBatchList(value: unknown): string[] | undefined {
+  if (value === undefined || value === null) return undefined;
+  const list = Array.isArray(value) ? value : [value];
+  return [...new Set(list.map((v) => String(v).trim()).filter(Boolean))];
+}
+
 app.get("/api/precrawl/stats", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
@@ -3417,12 +3533,31 @@ app.get("/api/precrawl/stats", (req, res) => {
 });
 
 app.post("/api/precrawl/start", async (req, res) => {
-  const user = requireAuth(req, res) as any;
-  if (!user) return;
+  // LJ-042: starts an operator-wide crawl; only an admin (secret header +
+  // is_admin session) may start one. A non-admin gets 403 ADMIN_REQUIRED;
+  // anonymous gets 401.
+  if (!requireAdmin(req, res)) return;
 
   const apiKey = process.env.GEMINI_API_KEY;
 
-  const { cities, industries, delay_ms } = req.body;
+  const requestedCities = normalizeBatchList(req.body?.cities);
+  const requestedIndustries = normalizeBatchList(req.body?.industries);
+  const cities = requestedCities;
+  const industries = requestedIndustries;
+  const effectiveCities = cities === undefined ? KSA_CITIES.slice(0, 5) : cities;
+  const effectiveIndustries = industries === undefined ? INDUSTRIES.slice(0, 10) : industries;
+  const jobCount = effectiveCities.length * effectiveIndustries.length;
+  if (jobCount > PRECRAWL_MAX_JOBS) {
+    return res.status(400).json({
+      error: "batch_too_large",
+      code: "PRECRAWL_BATCH_TOO_LARGE",
+      message: `Pre-crawl batch exceeds the maximum of ${PRECRAWL_MAX_JOBS} city×industry jobs`,
+      requested_jobs: jobCount,
+      max_jobs: PRECRAWL_MAX_JOBS,
+    });
+  }
+
+  const { delay_ms } = req.body;
 
   // Non-blocking — crawl runs in background
   res.json({ status: 'started', cities: cities || KSA_CITIES.slice(0, 5), industries: industries || INDUSTRIES.slice(0, 10) });
@@ -3570,13 +3705,13 @@ app.get("/api/precrawl/harvest", (req, res) => {
 // Temp storage: uploadId → { rows, expiresAt }
 const csvUploadStore = new Map<string, { rows: Record<string, string>[]; headers: string[]; expiresAt: number }>();
 
-// Auto-expire old entries every 5 minutes
-setInterval(() => {
+// Auto-expire old entries every 5 minutes (timer starts in startServer; LJ-011)
+function pruneCsvUploadStore() {
   const now = Date.now();
   for (const [id, entry] of csvUploadStore.entries()) {
     if (entry.expiresAt < now) csvUploadStore.delete(id);
   }
-}, 5 * 60 * 1000);
+}
 
 /** Minimal multipart/form-data parser — extracts the first file field as a Buffer */
 function parseMultipartFile(body: Buffer, contentType: string): { filename: string; buffer: Buffer } | null {
@@ -4755,43 +4890,8 @@ async function processEmailQueue() {
   }
 }
 
-// Run queue processor every 60 seconds (was 10s - reduced frequency)
-// Test/ops knob: default keeps the 60s production cadence.
-const emailWorkerIntervalMs = Number(process.env.EMAIL_WORKER_INTERVAL_MS);
-setInterval(processEmailQueue, Number.isFinite(emailWorkerIntervalMs) && emailWorkerIntervalMs > 0 ? emailWorkerIntervalMs : 60000);
-
-// Initial call on server startup
-processEmailQueue();
-console.log('[EmailWorker] Email queue processor started');
-
-// Inbox reply poller (F5 reply read, F6 company-wide stop). Starts only when a
-// mailbox credential exists; otherwise it reports imap_unconfigured once and
-// stays quiet. It never blocks the email worker.
-try {
-  ensurePollerTables(db);
-  const replyPoller = createInboxPoller({
-    db,
-    account: { address: process.env.MAIL_REPLY_TO || process.env.SMTP_FROM || process.env.SMTP_USER || 'outreach@leadjin.ai' },
-    imapFactory: imapReplySourceFactory,
-  });
-  const initialPoll = replyPoller.pollOnce();
-  initialPoll
-    .then((result) => console.log('[InboxPoller] first poll', JSON.stringify(result)))
-    .catch((error: any) => console.error('[InboxPoller] first poll failed:', error?.message));
-  setInterval(() => {
-    replyPoller
-      .pollOnce()
-      .then((result) => {
-        if (result.recorded > 0 || result.sequencesStopped > 0) {
-          console.log('[InboxPoller] poll', JSON.stringify(result));
-        }
-      })
-      .catch((error: any) => console.error('[InboxPoller] poll failed:', error?.message));
-  }, 5 * 60 * 1000);
-  console.log('[InboxPoller] reply poller scheduled every 5 minutes');
-} catch (error: any) {
-  console.error('[InboxPoller] not started:', error?.message);
-}
+// LJ-011: the email queue processor and the inbox reply poller used to start
+// here at module import; both now start inside startServer() on tracked timers.
 
 // --- API Routes ---
 
@@ -7420,7 +7520,8 @@ app.post("/api/classify-reply", async (req, res) => {
 });
 
 // --- Intent Signals Background Monitor (every 6 hours) ---
-setInterval(async () => {
+// LJ-011: the timer starts in startServer(); only the scan body lives here.
+async function runIntentSignalsScan() {
   console.log('[SignalsMonitor] Running scheduled intent signals scan...');
   try {
     const TARGET_NICHES = ['Oil & Gas', 'Real Estate & Property Development', 'Fintech & Banking', 'Fashion & Retail'];
@@ -7475,7 +7576,7 @@ setInterval(async () => {
   } catch (e: any) {
     console.error('[SignalsMonitor] Fatal error:', (e as Error).message);
   }
-}, 6 * 60 * 60 * 1000); // 6 hours
+}
 
 // --- WhatsApp Sequence Processor ---
 // Replaces template variables in a string: {{name}}, {{company}}, {{title}}
@@ -7670,10 +7771,7 @@ async function processWaSequences() {
   }
 }
 
-// Run WA sequence processor every 60 seconds
-setInterval(processWaSequences, 60 * 1000);
-// Initial run at startup
-processWaSequences();
+// LJ-011: the WA sequence processor timer starts in startServer().
 
 // ---------------------------------------------------------------------------
 // Email Sequence / Cadence Engine
@@ -8118,10 +8216,7 @@ async function processEmailSequences() {
   }
 }
 
-// Run email sequence processor every 60 seconds (alongside email queue processor)
-setInterval(processEmailSequences, 60000);
-processEmailSequences();
-console.log('[SequenceWorker] Email sequence processor started');
+// LJ-011: the email sequence processor timer starts in startServer().
 
 // --- Vite Integration ---
 // --- Background Workers ---
@@ -8158,7 +8253,11 @@ app.post('/api/pdpl/withdraw', (req, res) => {
     String(action ?? 'unspecified'),
     user.id,
   );
-  if (!withdrawal.ok && withdrawal.reason === 'not_found') {
+  // `!withdrawal.ok` does not narrow the WithdrawResult union under this
+  // tsconfig; the explicit literal check does (same reason the module decision
+  // guards below exist). No @ts-ignore, no exclusion: server.ts stays covered
+  // by the blocking typecheck gate (L0.6).
+  if (withdrawal.ok === false && withdrawal.reason === 'not_found') {
     return res.status(404).json({ error: 'lead_not_found' });
   }
   res.json(withdrawal);
@@ -8525,6 +8624,31 @@ app.post('/api/company/interview/card', (req, res) => {
 });
 
 
+// LJ-011: registry of every long-lived background timer this module starts.
+// startServer() is the single boot point for all of them and stopServer()
+// clears them, so importing this file starts nothing and can be torn down.
+const backgroundTimers: ReturnType<typeof setInterval>[] = [];
+let perpetualCrawlDelay: ReturnType<typeof setTimeout> | null = null;
+let verificationTimer: ReturnType<typeof setTimeout> | null = null;
+
+function startBackgroundTimer(fn: () => void, ms: number): ReturnType<typeof setInterval> {
+  const timer = setInterval(fn, ms);
+  timer.unref();
+  backgroundTimers.push(timer);
+  return timer;
+}
+
+// Stop every background timer started by startServer(). Safe to call more than
+// once; the registry empties as it clears.
+function stopServer(): void {
+  while (backgroundTimers.length > 0) {
+    const timer = backgroundTimers.pop();
+    if (timer) clearInterval(timer);
+  }
+  if (perpetualCrawlDelay) { clearTimeout(perpetualCrawlDelay); perpetualCrawlDelay = null; }
+  if (verificationTimer) { clearTimeout(verificationTimer); verificationTimer = null; }
+}
+
 async function startServer() {
   const isDev = process.env.NODE_ENV !== 'production';
   console.log(`Starting server in ${isDev ? 'development' : 'production'} mode.`);
@@ -8601,10 +8725,71 @@ async function startServer() {
   } catch (err: any) {
     console.error('[Harvest] Boot reap failed:', err?.message);
   }
-  const harvestReaper = setInterval(() => {
+  startBackgroundTimer(() => {
     try { reapStaleHarvestJobs(db); } catch (err: any) { console.error('[Harvest] Reaper failed:', err?.message); }
   }, 10 * 60 * 1000);
-  harvestReaper.unref();
+
+  // ── Background workers (LJ-011) ────────────────────────────────────────────
+  // Every worker/housekeeping timer starts here instead of at module import:
+  // importing this file starts nothing, and stopServer() clears everything.
+  startBackgroundTimer(runSessionCleanup, 60 * 60 * 1000); // session cleanup, hourly
+
+  startBackgroundTimer(pruneSessionCache, 5 * 60 * 1000); // in-memory session cache prune
+
+  startBackgroundTimer(pruneCsvUploadStore, 5 * 60 * 1000); // CSV upload store expiry
+
+  // Email queue processor (cadence knob: EMAIL_WORKER_INTERVAL_MS)
+  {
+    const emailWorkerIntervalMs = Number(process.env.EMAIL_WORKER_INTERVAL_MS);
+    startBackgroundTimer(
+      processEmailQueue,
+      Number.isFinite(emailWorkerIntervalMs) && emailWorkerIntervalMs > 0 ? emailWorkerIntervalMs : 60000,
+    );
+    // Initial call on server startup
+    processEmailQueue();
+    console.log('[EmailWorker] Email queue processor started');
+  }
+
+  // Inbox reply poller (F5 reply read, F6 company-wide stop). Starts only when a
+  // mailbox credential exists; otherwise it reports imap_unconfigured once and
+  // stays quiet. It never blocks the email worker.
+  try {
+    ensurePollerTables(db);
+    const replyPoller = createInboxPoller({
+      db,
+      account: { address: process.env.MAIL_REPLY_TO || process.env.SMTP_FROM || process.env.SMTP_USER || 'outreach@leadjin.ai' },
+      imapFactory: imapReplySourceFactory,
+    });
+    const initialPoll = replyPoller.pollOnce();
+    initialPoll
+      .then((result) => console.log('[InboxPoller] first poll', JSON.stringify(result)))
+      .catch((error: any) => console.error('[InboxPoller] first poll failed:', error?.message));
+    startBackgroundTimer(() => {
+      replyPoller
+        .pollOnce()
+        .then((result) => {
+          if (result.recorded > 0 || result.sequencesStopped > 0) {
+            console.log('[InboxPoller] poll', JSON.stringify(result));
+          }
+        })
+        .catch((error: any) => console.error('[InboxPoller] poll failed:', error?.message));
+    }, 5 * 60 * 1000);
+    console.log('[InboxPoller] reply poller scheduled every 5 minutes');
+  } catch (error: any) {
+    console.error('[InboxPoller] not started:', error?.message);
+  }
+
+  // Intent signals background monitor, 6h cadence
+  startBackgroundTimer(runIntentSignalsScan, 6 * 60 * 60 * 1000);
+
+  // WhatsApp sequence processor: every 60s, with an initial run at startup
+  startBackgroundTimer(processWaSequences, 60 * 1000);
+  processWaSequences();
+
+  // Email sequence processor: every 60s, with an initial run at startup
+  startBackgroundTimer(processEmailSequences, 60000);
+  processEmailSequences();
+  console.log('[SequenceWorker] Email sequence processor started');
 
   const server = app.listen(PORT, "0.0.0.0", () => {
     console.log(`LEADJIN Engine running at http://localhost:${PORT}`);
@@ -8673,11 +8858,12 @@ async function startServer() {
       const totalCities = CRAWL_PHASES.reduce((s, p) => s + p.cities.length, 0);
       console.log(`[PreCrawler] PERPETUAL CRAWL starting in 10s — ${CRAWL_PHASES.length} phases, ${totalCities} cities, ${INDUSTRIES.length} industries`);
 
-      setTimeout(() => {
+      perpetualCrawlDelay = setTimeout(() => {
         startPerpetualCrawl(db, '', 3000).catch(err => {
           console.error('[PreCrawler] Perpetual crawl crashed:', err.message ?? '');
         });
       }, 10000);
+      perpetualCrawlDelay.unref();
 
       // ── JIN AI EMPLOYEE INITIALIZATION ──
       console.log('[Jin] AI Employee initialized and ready');
@@ -8687,7 +8873,7 @@ async function startServer() {
     const verificationIntervalMs = parseInt(process.env.VERIFICATION_INTERVAL_MS || '', 10) || (6 * 60 * 60 * 1000); // Default: 6 hours
 
     const scheduleVerification = () => {
-      setTimeout(async () => {
+      verificationTimer = setTimeout(async () => {
         try {
           console.log('[Verify] === VERIFICATION CYCLE STARTED ===');
           await runDailyVerification(db, 50); // 50 per cycle keeps it fast
@@ -8697,6 +8883,7 @@ async function startServer() {
         }
         scheduleVerification();
       }, verificationIntervalMs);
+      verificationTimer.unref();
     };
 
     // Run first verification after one interval (not immediately)
@@ -9055,18 +9242,149 @@ app.post('/api/jin/telegram/test', async (req, res) => {
 });
 
 app.post('/api/jin/telegram/send', async (req, res) => {
-  const user = requireAuth(req, res) as any;
-  if (!user) return;
+  // LJ-038: this sends as the operator's bot to any chat id, so only an admin
+  // (secret header + is_admin session) may use it. Any other authenticated
+  // user gets 403 with code ADMIN_REQUIRED; anonymous gets 401. Nothing is sent.
+  if (!requireAdmin(req, res)) return;
   const chatId = req.body?.chat_id ?? telegramStatus(db).home_channel;
   if (!chatId) return res.status(400).json({ error: 'chat_id is required' });
   const result = await sendTelegramMessage(db, chatId, String(req.body?.text || ''));
   res.status(result.ok ? 200 : 400).json(result);
 });
 
-// Export the app for the integration test harness (which listens on its own
-// port). Production is started as `tsx server.ts`, so it always boots.
-export { app };
+// ── L2.1: JSON 404 for unmatched /api/* (LJ-045 part) ──
+// Registered after every route so unknown /api/* paths get a JSON 404
+// instead of falling through to the SPA HTML catch-all.
+app.use("/api", (req: express.Request, res: express.Response) => {
+  res.status(404).json({ error: "Not Found", code: "not_found" });
+});
 
-if (process.env.VITEST !== 'true') {
+// ── L2.1: global error middleware (one error middleware) ──
+// Express 4 does not catch async handler rejections, but every handler that
+// throws synchronously, or forwards an error via next(err), funnels here.
+// Every API failure is answered with the stable { error, code } JSON shape;
+// raw error text is never returned to clients.
+const API_ERROR_CATALOG: Record<string, { status: number; error: string }> = {
+  not_found: { status: 404, error: "Not Found" },
+  bad_request: { status: 400, error: "Bad Request" },
+  unauthorized: { status: 401, error: "Unauthorized" },
+  forbidden: { status: 403, error: "Forbidden" },
+  payload_too_large: { status: 413, error: "Payload Too Large" },
+  unsupported_media_type: { status: 415, error: "Unsupported Media Type" },
+  provider_error: { status: 502, error: "Provider Error" },
+  model_not_configured: { status: 503, error: "Model Not Configured" },
+  internal_error: { status: 500, error: "Internal Server Error" },
+};
+
+/** Typed provider/model configuration failure: a rejected provider leg
+ *  must surface as a coded error, never as success content. */
+class ProviderError extends Error {
+  readonly code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = "ProviderError";
+    this.code = code;
+  }
+}
+
+function apiErrorMeta(code: string): { status: number; error: string } {
+  return API_ERROR_CATALOG[code] ?? API_ERROR_CATALOG.internal_error;
+}
+
+function classifyApiError(err: unknown): { status: number; code: string; error: string } {
+  if (err instanceof ProviderError) {
+    return { ...apiErrorMeta(err.code), code: err.code };
+  }
+  const candidate = err as { code?: unknown; name?: unknown; message?: unknown; status?: unknown; statusCode?: unknown; type?: unknown } | null;
+  if (candidate && typeof candidate === "object") {
+    // body-parser tags its http-errors with a `type`; map the entity faults
+    // to truthful codes so e.g. a 413 is not answered as a generic bad_request.
+    const parserType = typeof candidate.type === "string" ? candidate.type : "";
+    if (parserType === "entity.too.large") {
+      return { ...apiErrorMeta("payload_too_large"), code: "payload_too_large" };
+    }
+    if (parserType === "charset.unsupported" || parserType === "encoding.unsupported") {
+      return { ...apiErrorMeta("unsupported_media_type"), code: "unsupported_media_type" };
+    }
+    if (typeof candidate.code === "string" && API_ERROR_CATALOG[candidate.code]) {
+      return { ...apiErrorMeta(candidate.code), code: candidate.code };
+    }
+    if (candidate.name === "ProviderError") {
+      return { ...apiErrorMeta("provider_error"), code: "provider_error" };
+    }
+    // http-errors (body-parser etc.) attach a numeric status/statusCode;
+    // honour it so e.g. a malformed JSON body is a 400, not a 500.
+    const numeric = typeof candidate.status === "number"
+      ? candidate.status
+      : typeof candidate.statusCode === "number"
+        ? candidate.statusCode
+        : null;
+    if (numeric !== null && numeric >= 400 && numeric <= 599) {
+      for (const [code, meta] of Object.entries(API_ERROR_CATALOG)) {
+        if (meta.status === numeric) {
+          return { ...meta, code };
+        }
+      }
+      return {
+        status: numeric,
+        error: numeric >= 500 ? "Internal Server Error" : "Bad Request",
+        code: numeric >= 500 ? "internal_error" : "bad_request",
+      };
+    }
+    const message = String(candidate.message ?? err ?? "").toLowerCase();
+    if (message.includes("model_not_configured") || message.includes("model not configured")) {
+      return { ...apiErrorMeta("model_not_configured"), code: "model_not_configured" };
+    }
+    if (/(fetch failed|econnrefused|enotfound|etimedout|connection refused|provider (unavailable|not available)|gateway)/.test(message)) {
+      return { ...apiErrorMeta("provider_error"), code: "provider_error" };
+    }
+  }
+  return { ...apiErrorMeta("internal_error"), code: "internal_error" };
+}
+
+app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (res.headersSent || res.writableEnded) return next(err);
+  const { status, code, error } = classifyApiError(err);
+  res.status(status).json({ error, code });
+});
+
+// LJ-14.1: stamp the schema version after every table and migration above has
+// run, so the readiness probe never observes a schema this build did not
+// apply. A newer version is left alone: this build must not downgrade a
+// database it does not understand. A failure here must not take the process
+// down — the readiness probe reports it as a 503 with a named reason instead.
+let appliedSchemaVersion = 0;
+try {
+  appliedSchemaVersion = db.pragma("user_version", { simple: true }) as number;
+  if (appliedSchemaVersion < EXPECTED_SCHEMA_VERSION) {
+    db.pragma(`user_version = ${EXPECTED_SCHEMA_VERSION}`);
+    console.log(`[Schema] user_version set to ${EXPECTED_SCHEMA_VERSION} (was ${appliedSchemaVersion}).`);
+  }
+} catch (error) {
+  console.error('[Schema] could not read/write user_version; readiness will report the schema as not ready:', (error as Error).message);
+}
+
+// Export the app for the integration test harness, which listens on its own
+// port or (since LJ-010) calls the exported startServer() in-process. Production
+// starts as `tsx server.ts` via the entry-module guard below.
+export { app, startServer, stopServer };
+
+// LJ-010: start only when this module is the process entry point. The old
+// `process.env.VITEST !== 'true'` guard was inherited by every throwaway server
+// the tests spawn with `...process.env`, so those children never listened and
+// the harness health wait timed out. Comparing `process.argv[1]` to this
+// module's URL starts the real entry (`tsx server.ts`) and leaves an importing
+// test harness with no listener.
+const isEntryModule = (() => {
+  try {
+    const entry = process.argv[1];
+    if (!entry) return false;
+    return import.meta.url === pathToFileURL(entry).href;
+  } catch {
+    return false;
+  }
+})();
+
+if (isEntryModule) {
   startServer();
 }

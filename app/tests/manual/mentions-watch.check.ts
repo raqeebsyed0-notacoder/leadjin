@@ -33,7 +33,7 @@ async function main() {
   const dir = mkdtempSync(join(tmpdir(), 'lj-mentions-'));
   const db = new Database(join(dir, 'check.db'));
   try {
-    const first = saveMentions(db, 'Acme Trading', matched);
+    const first = saveMentions(db, 'Acme Trading', matched) as any;
     const second = saveMentions(db, 'Acme Trading', matched);
     check('a mention is stored once and deduped by url', first.written === 1 && second.written === 0 && second.skipped === 1);
     check('listMentions returns the stored mention', (listMentions(db) as any[]).length === 1);

@@ -3,9 +3,11 @@ import { useRef, useState } from 'react';
 interface TiltCardProps {
   children: React.ReactNode;
   className?: string;
+  /** Dev-only metadata: the plan lane from landingContent.ts that delivers this item. */
+  dataLane?: string;
 }
 
-export const TiltCard: React.FC<TiltCardProps> = ({ children, className = '' }) => {
+export const TiltCard: React.FC<TiltCardProps> = ({ children, className = '', dataLane }) => {
   const ref = useRef<HTMLDivElement>(null);
   const [transform, setTransform] = useState('perspective(1000px) rotateX(0deg) rotateY(0deg)');
   const [spotlight, setSpotlight] = useState({ x: 50, y: 50, opacity: 0 });
@@ -38,6 +40,7 @@ export const TiltCard: React.FC<TiltCardProps> = ({ children, className = '' }) 
       ref={ref}
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
+      data-lane={dataLane}
       className={`relative ${className}`}
       style={{
         transform,

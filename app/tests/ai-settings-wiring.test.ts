@@ -15,27 +15,30 @@
  *       a re-paste); an explicit empty string clears it.
  *   (d) GET /api/settings/models answers 200 with a provider list.
  *
- * Run with the temporary vitest.lane-a.config.ts (port 3761, per-run DB copy in
+ * Run with the temporary vitest.lane-a.config.ts (ephemeral port, per-run DB copy in
  * /tmp). The default vitest config targets the live service and must not be used.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { cpSync, mkdtempSync, rmSync } from 'node:fs';
-import { randomBytes } from 'node:crypto';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { getUserAiPreferences, runWithUserAiPreferences } from '../src/services/genaiClient.js';
 
-const PORT = 3761; // runbook: every test server above 3760
-const FIXTURE_DB = fileURLToPath(new URL('../data/test-gate1.db', import.meta.url));
-const TMP_DIR = mkdtempSync(join(tmpdir(), 'leadjin-lane-a-'));
-const DB_PATH = join(TMP_DIR, 'test.db');
-cpSync(FIXTURE_DB, DB_PATH);
+import {
+  getFreePort,
+  createTempDir,
+  copyFixtureDb,
+  startInProcessServer,
+  cleanupTempDirs,
+} from './test-utils.js';
 
-const ADMIN_SECRET='lane-a-admin-do-not-echo';
-const KEY_A='lane-a-key-user-a-do-not-echo';
-const KEY_B='lane-a-key-user-b-do-not-echo';
+let port: number;
+const FIXTURE_DB = join(__dirname, '..', 'data', 'test-gate1.db');
+let tmpDir: string;
+let dbPath: string;
+
+const ADMIN_SECRET = 'lane-a-admin-do-not-echo';
+const KEY_A = 'lane-a-key-user-a-do-not-echo';
+const KEY_B = 'lane-a-key-user-b-do-not-echo';
 const LABELS = new Map<string, string>([
   [KEY_A, 'A'],
   [KEY_B, 'B'],
@@ -83,22 +86,23 @@ vi.stubGlobal('fetch', async (input: any, init?: any) => {
 });
 
 let serverUp = false;
+let serverModule: { app: any; stopServer: () => void } | null = null;
 
-async function waitForHealth(): Promise<void> {
+async function waitForHealth(port: number): Promise<void> {
   for (let i = 0; i < 240; i += 1) {
     try {
-      const res = await realFetch(`http://127.0.0.1:${PORT}/api/health`);
+      const res = await realFetch(`http://127.0.0.1:${port}/api/health`);
       if (res.ok) return;
     } catch {
       /* not listening yet */
     }
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
-  throw new Error(`throwaway server on :${PORT} did not become healthy`);
+  throw new Error(`throwaway server on :${port} did not become healthy`);
 }
 
 async function register(label: string): Promise<{ token: string; id: number }> {
-  const res = await realFetch(`http://127.0.0.1:${PORT}/api/auth/register`, {
+  const res = await realFetch(`http://127.0.0.1:${port}/api/auth/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email: `lane-a-${label}-${Date.now()}-${Math.random().toString(36).slice(2)}@example.test`, password: 'pw' + Date.now() }),
@@ -109,14 +113,14 @@ async function register(label: string): Promise<{ token: string; id: number }> {
 }
 
 async function api(path: string, token: string, init: RequestInit = {}): Promise<Response> {
-  return realFetch(`http://127.0.0.1:${PORT}${path}`, {
+  return realFetch(`http://127.0.0.1:${port}${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(init.headers as Record<string, string>) },
   });
 }
 
 function insertLead(userId: number): string {
-  const db = new Database(DB_PATH);
+  const db = new Database(dbPath);
   try {
     const leadId = `lane-a-lead-${userId}-${Date.now()}`;
     db.prepare(
@@ -136,24 +140,27 @@ async function saveKey(token: string, provider: string, apiKey?: string): Promis
 }
 
 beforeAll(async () => {
-  process.env.PORT = String(PORT);
-  process.env.DATABASE_PATH = DB_PATH;
-  process.env.NODE_ENV = 'test';
-  process.env.LEADJIN_ADMIN_SECRET = ADMIN_SECRET;
-  process.env.LEADJIN_PROVIDER = 'ollama'; // process default; the caller's provider must win in BYOK
-  // The real server.ts starts listening on import (startServer() is module-level).
-  await import('../server.js');
-  await waitForHealth();
+  port = await getFreePort();
+  tmpDir = createTempDir('leadjin-lane-a-');
+  dbPath = join(tmpDir, 'test.db');
+  await copyFixtureDb(dbPath);
+
+  serverModule = await startInProcessServer(port, dbPath, {
+    LEADJIN_ADMIN_SECRET: ADMIN_SECRET,
+    LEADJIN_PROVIDER: 'ollama', // process default; the caller's provider must win in BYOK
+  });
+  await waitForHealth(port);
   serverUp = true;
 }, 120_000);
 
 afterAll(() => {
   vi.unstubAllGlobals();
   if (serverUp) {
-    // The server keeps the worker's event loop alive; vitest reaps the worker
-    // after the file finishes, so nothing else to shut down here.
+    // LJ-011: stop the tracked background timers; the listener itself is reaped
+    // with the worker when the file finishes.
+    serverModule?.stopServer();
   }
-  rmSync(TMP_DIR, { recursive: true, force: true });
+  cleanupTempDirs([tmpDir]);
 });
 
 describe('saved model credential wiring', () => {

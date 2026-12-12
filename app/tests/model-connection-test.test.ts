@@ -1,10 +1,13 @@
 /**
  * model-connection-test.test.ts — POST /api/settings/model/test.
  *
- * Stub HTTP servers on ephemeral loopback ports only: good key, bad key, and
- * local mode with a model that is not pulled. No real providers, no external
- * network. The stub records what the route sent so the test can assert the
- * one-token ping body and the bearer header without echoing the key.
+ * LJ-037: the baseUrl is caller-supplied, so the outbound guard refuses
+ * loopback and link-local targets before any request is made. The stub servers
+ * below bind 127.0.0.1 — exactly the SSRF surface this lane closes — so every
+ * reachable-path assertion is now a refusal assertion with zero stub requests.
+ *
+ * The legitimate-public pass-through and the named refusal codes are covered by
+ * tests/safe-fetch-canary.test.ts, which runs without the app server.
  */
 import { describe, it, expect, afterAll, vi } from 'vitest';
 import request from 'supertest';
@@ -23,13 +26,12 @@ vi.hoisted(() => {
 });
 
 const TEST_SECRET = 'build-lane-test-secret';
-const adminKey = scryptSync(TEST_SECRET, 'salt', 32);
 
 const GOOD_KEY = 'test-key-good-do-not-echo';
 
 function encryptTestKey(plain: string): string {
   const iv = randomBytes(16);
-  const cipher = createCipheriv('aes-256-gcm', adminKey, iv);
+  const cipher = createCipheriv('aes-256-gcm', scryptSync(TEST_SECRET, 'salt', 32), iv);
   const encrypted = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
   return `${iv.toString('hex')}:${cipher.getAuthTag().toString('hex')}:${encrypted.toString('hex')}`;
 }
@@ -103,7 +105,7 @@ const completion = {
 };
 
 describe('POST /api/settings/model/test', () => {
-  it('byok: a good key returns ok with the model and latency, and never the key', async () => {
+  it('byok: a loopback baseUrl is refused with a named error and no request', async () => {
     const stub = await useStub((_req, res) => sendJson(res, 200, completion));
     const app = makeApp({ id: 1 });
 
@@ -112,85 +114,30 @@ describe('POST /api/settings/model/test', () => {
       .send({ mode: 'byok', provider: 'openai', apiKey: GOOD_KEY, baseUrl: stub.url, model: 'gpt-test' });
 
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ ok: true, status: 200, model: 'gpt-test', error: null });
-    expect(typeof res.body.latencyMs).toBe('number');
-    expect(res.body.latencyMs).toBeGreaterThanOrEqual(0);
-    expect(JSON.stringify(res.body)).not.toContain(GOOD_KEY);
-
-    expect(stub.requests).toHaveLength(1);
-    expect(stub.requests[0].method).toBe('POST');
-    expect(stub.requests[0].url).toBe('/chat/completions');
-    expect(stub.requests[0].headers.authorization).toBe(`Bearer ${GOOD_KEY}`);
-    expect(stub.requests[0].body).toMatchObject({ model: 'gpt-test', max_tokens: 1 });
-    expect(stub.requests[0].body.messages).toEqual([{ role: 'user', content: 'ping' }]);
+    expect(res.body).toMatchObject({ ok: false, status: 0, model: 'gpt-test' });
+    expect(res.body.error).toContain('outbound guard');
+    expect(res.body.error).toContain('BLOCKED_ADDRESS');
+    expect(stub.requests).toHaveLength(0);
   });
 
-  it('byok: a bad key returns the provider message (401), not a generic failure', async () => {
-    const stub = await useStub((_req, res) =>
-      sendJson(res, 401, {
-        error: {
-          message: 'Incorrect API key provided: sk-test-bad-key',
-          type: 'invalid_request_error',
-          param: 'apiKey',
-          code: 'invalid_api_key',
-        },
-      })
-    );
+  it('byok: the cloud metadata address is refused before any request', async () => {
     const app = makeApp({ id: 1 });
 
     const res = await request(app)
       .post('/api/settings/model/test')
-      .send({ mode: 'byok', provider: 'openai', apiKey: GOOD_KEY, baseUrl: stub.url, model: 'gpt-test' });
+      .send({
+        mode: 'byok',
+        provider: 'openai',
+        apiKey: GOOD_KEY,
+        baseUrl: 'http://169.254.169.254',
+        model: 'gpt-test',
+      });
 
-    expect(res.status).toBe(200); // the call itself succeeded; the result carries ok:false
-    expect(res.body).toMatchObject({ ok: false, status: 401, model: 'gpt-test' });
-    expect(res.body.error).toContain('Incorrect API key provided');
-    expect(typeof res.body.latencyMs).toBe('number');
-    expect(JSON.stringify(res.body)).not.toContain(GOOD_KEY);
+    expect(res.body).toMatchObject({ ok: false, status: 0 });
+    expect(res.body.error).toContain('BLOCKED_ADDRESS');
   });
 
-  it('byok: a 403 without a JSON error still reports 403, not a generic failure', async () => {
-    const stub = await useStub((_req, res) => sendJson(res, 403, { error: { message: 'Access denied for this project' } }));
-    const app = makeApp({ id: 1 });
-
-    const res = await request(app)
-      .post('/api/settings/model/test')
-      .send({ mode: 'byok', provider: 'openai', apiKey: GOOD_KEY, baseUrl: stub.url, model: 'gpt-test' });
-
-    expect(res.body).toMatchObject({ ok: false, status: 403 });
-    expect(res.body.error).toContain('Access denied for this project');
-  });
-
-  it('local: a model that is not pulled returns ok:false, reason model_not_pulled, with the list', async () => {
-    const stub = await useStub((_req, res) =>
-      sendJson(res, 200, {
-        models: [
-          { name: 'llama3', model: 'llama3' },
-          { name: 'gemma4:e4b:latest', model: 'gemma4:e4b:latest' },
-        ],
-      })
-    );
-    const app = makeApp({ id: 1 });
-
-    const res = await request(app)
-      .post('/api/settings/model/test')
-      .send({ mode: 'local', baseUrl: stub.url, model: 'llama3:8b' });
-
-    expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({
-      ok: false,
-      kind: 'local',
-      reason: 'model_not_pulled',
-      model: 'llama3:8b',
-      models: ['llama3', 'gemma4:e4b:latest'],
-    });
-    expect(typeof res.body.latencyMs).toBe('number');
-    expect(stub.requests[0].method).toBe('GET');
-    expect(stub.requests[0].url).toBe('/api/tags');
-    expect(JSON.stringify(res.body)).not.toContain(GOOD_KEY);
-  });
-
-  it('local: a pulled model returns ok:true with the full list', async () => {
+  it('local: a loopback baseUrl is refused before any request', async () => {
     const stub = await useStub((_req, res) => sendJson(res, 200, { models: [{ name: 'llama3' }] }));
     const app = makeApp({ id: 1 });
 
@@ -198,10 +145,13 @@ describe('POST /api/settings/model/test', () => {
       .post('/api/settings/model/test')
       .send({ mode: 'local', baseUrl: stub.url, model: 'llama3' });
 
-    expect(res.body).toMatchObject({ ok: true, kind: 'local', model: 'llama3', models: ['llama3'] });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ ok: false, kind: 'local', reason: 'blocked_target' });
+    expect(res.body.error).toContain('outbound guard');
+    expect(stub.requests).toHaveLength(0);
   });
 
-  it('uses the stored key when the request omits apiKey, and never returns it', async () => {
+  it('uses the stored key but still refuses a loopback baseUrl without returning it', async () => {
     const stub = await useStub((_req, res) => sendJson(res, 200, completion));
     const app = makeApp({ id: 1 }, { mode: 'byok', provider: 'openai', apiKey: encryptTestKey(GOOD_KEY) });
 
@@ -209,9 +159,10 @@ describe('POST /api/settings/model/test', () => {
       .post('/api/settings/model/test')
       .send({ mode: 'byok', provider: 'openai', baseUrl: stub.url, model: 'gpt-test' });
 
-    expect(res.body).toMatchObject({ ok: true, status: 200 });
-    expect(stub.requests[0].headers.authorization).toBe(`Bearer ${GOOD_KEY}`);
+    expect(res.body).toMatchObject({ ok: false, status: 0 });
+    expect(res.body.error).toContain('BLOCKED_ADDRESS');
     expect(JSON.stringify(res.body)).not.toContain(GOOD_KEY);
+    expect(stub.requests).toHaveLength(0);
   });
 
   it('rejects a non-http(s) baseUrl with 400 before calling anything', async () => {

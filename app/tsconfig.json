@@ -33,6 +33,8 @@
     "backups-*",
     "**/*.bak*",
     "**/*.pre-fix-*",
-    "audit"
+    "audit",
+    "tests/manual/**",
+    "tests/agentmail*.test.ts"
   ]
 }

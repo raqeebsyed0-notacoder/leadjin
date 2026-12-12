@@ -1,4 +1,7 @@
-import { runLeadDiscovery } from "/home/euphoria/euphoria-v2/work/leadjin/fix-phase2/app/src/services/leadDiscoveryPipeline.ts";
+// Re-pointed in L0.6: the absolute import into the sibling fix-phase2 worktree
+// dragged that tree's server.ts copy into this repo's typecheck, and cannot
+// resolve on CI at all. Use this repo's own pipeline.
+import { runLeadDiscovery } from "../src/services/leadDiscoveryPipeline.js";
 import Database from "better-sqlite3";
 
 async function main() {

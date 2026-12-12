@@ -41,26 +41,13 @@
  * a typed `LayaUnavailableError` naming the missing piece.
  */
 import { readFileSync, existsSync } from 'node:fs';
-import { resolve, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolveHarnessConfigPath } from './appPaths.js';
 
-// The `laya_decision` block lives in the harness config next to the repo root.
-// The tree can be checked out flat (repo root = app) or one-repo (app/ under
-// the repo root), so search the nearest candidates and let an explicit
-// LEADJIN_HARNESS_CONFIG override win. Same config in every layout, no
-// hard-coded absolute path.
-function resolveHarnessConfigPath(): string {
-  const explicit = process.env.LEADJIN_HARNESS_CONFIG;
-  if (explicit && existsSync(explicit)) return explicit;
-  const here = dirname(fileURLToPath(import.meta.url));
-  const candidates = [
-    resolve(here, '..', '..', '.hermes', 'config.yaml'),
-    resolve(here, '..', '..', '..', '.hermes', 'config.yaml'),
-    resolve(here, '..', '..', '..', '..', '.hermes', 'config.yaml'),
-  ];
-  return candidates.find((candidate) => existsSync(candidate)) ?? candidates[0];
-}
-
+// The `laya_decision` block lives in the harness config. Its path is resolved
+// by appPaths.resolveHarnessConfigPath(): LEADJIN_HARNESS_CONFIG when set and
+// present, else the nearest .hermes/config.yaml walking up from this module
+// (<app>/.hermes, <repo>/.hermes, <repo parent>/.hermes). Same candidate order
+// as before; one module owns every runtime path.
 const _CONFIG_PATH = resolveHarnessConfigPath();
 
 export type LayaDecision = {

@@ -16,6 +16,6 @@
     "declaration": false,
     "noEmit": false
   },
-  "include": ["server.ts", "src/services/**/*", "src/types/**/*"],
-  "exclude": ["node_modules", "dist", "android", "ios", "workers/whatsapp-bridge"]
+  "include": ["server.ts", "src/services/**/*", "src/types/**/*", "src/db/**/*"],
+  "exclude": ["node_modules", "dist", "android", "ios", "workers/whatsapp-bridge", "src/db/migrations.test.ts"]
 }

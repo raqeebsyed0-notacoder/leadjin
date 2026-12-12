@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { Menu, X, Sun, Moon } from 'lucide-react';
 
 interface LandingNavProps {
@@ -8,23 +8,20 @@ interface LandingNavProps {
   darkMode: boolean;
   setDarkMode: (dark: boolean) => void;
   t: any;
+  onEnterApp: () => void;
 }
 
-export const LandingNav: React.FC<LandingNavProps> = ({ 
-  language, 
-  setLanguage, 
-  darkMode, 
+export const LandingNav: React.FC<LandingNavProps> = ({
+  language,
+  setLanguage,
+  darkMode,
   setDarkMode,
-  t 
+  t,
+  onEnterApp,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  
-  const navLinks = [
-    { href: '#why', label: t.nav.why },
-    { href: '#features', label: t.nav.features },
-    { href: '#pricing', label: t.nav.pricing },
-    { href: '#market', label: t.nav.market },
-  ];
+
+  const navLinks = t.nav.links as { id: string; label: string }[];
 
   const scrollToSection = (href: string) => {
     const element = document.querySelector(href);
@@ -36,17 +33,15 @@ export const LandingNav: React.FC<LandingNavProps> = ({
 
   return (
     <nav className="fixed top-0 left-0 right-0 z-50 h-[60px] flex items-center px-4 md:px-10 glass border-b border-app-border/50">
-      {/* Logo */}
-      <a href="#" className="text-sm font-medium tracking-[0.35em] uppercase text-app-text no-underline shrink-0">
+      <a href="#top" className="text-sm font-medium tracking-[0.35em] uppercase text-app-text no-underline shrink-0">
         L E A D J I N
       </a>
 
-      {/* Desktop Nav Links */}
-      <div className="hidden md:flex items-center gap-7 ml-auto rtl:ml-0 rtl:mr-auto">
+      <div className="hidden md:flex items-center gap-7 mx-auto">
         {navLinks.map((link) => (
           <button
-            key={link.href}
-            onClick={() => scrollToSection(link.href)}
+            key={link.id}
+            onClick={() => scrollToSection(`#${link.id}`)}
             className="type-caption font-bold tracking-[0.12em] uppercase text-app-text/40 hover:text-app-text transition-opacity no-underline"
           >
             {link.label}
@@ -54,81 +49,78 @@ export const LandingNav: React.FC<LandingNavProps> = ({
         ))}
       </div>
 
-      {/* Actions */}
-      <div className="flex items-center gap-2 ml-auto md:ml-6 rtl:ml-0 rtl:md:ml-0 rtl:mr-auto rtl:md:mr-6">
-        {/* Language Toggle */}
-        <button 
+      <div className="flex items-center gap-2">
+        <button
           onClick={() => setLanguage(language === 'en' ? 'ar' : 'en')}
           className="w-9 h-9 rounded-lg border border-app-border bg-app-surface text-app-text text-sm hover:border-app-text/30 transition-all"
+          aria-label={language === 'en' ? 'Switch to Arabic' : 'Switch to English'}
         >
-          {language === 'en' ? 'ع' : 'EN'}
+          {t.nav.languageSwitch}
         </button>
-        
-        {/* Theme Toggle */}
-        <button 
+
+        <button
           onClick={() => setDarkMode(!darkMode)}
           className="w-9 h-9 rounded-lg border border-app-border bg-app-surface text-app-text hover:border-app-text/30 transition-all flex items-center justify-center"
+          aria-label="Toggle theme"
         >
           {darkMode ? <Sun size={14} /> : <Moon size={14} />}
         </button>
-        
-        {/* Desktop CTAs */}
-        <div className="hidden md:flex gap-2 ml-2 rtl:ml-0 rtl:mr-2">
-          <button 
-            onClick={() => scrollToSection('#pricing')}
-            className="px-4 py-2 rounded-lg border border-app-border text-app-text text-xs font-medium uppercase tracking-wide hover:bg-app-surface transition-all"
+
+        <div className="hidden md:flex gap-2 mr-2">
+          <button
+            onClick={onEnterApp}
+            className="px-4 py-2 rounded-lg border border-app-border text-app-text text-xs font-medium hover:bg-app-surface transition-all"
           >
-            {t.nav.bookCall}
+            {t.nav.signIn}
           </button>
-          <button 
-            onClick={() => scrollToSection('#pricing')}
-            className="px-4 py-2 rounded-lg bg-app-accent text-app-bg text-xs font-medium uppercase tracking-wide hover:opacity-80 transition-all"
+          <button
+            onClick={onEnterApp}
+            className="px-4 py-2 rounded-lg bg-app-accent text-app-bg text-xs font-medium hover:opacity-80 transition-all"
           >
-            {t.nav.freeTrial}
+            {t.nav.start}
           </button>
         </div>
 
-        {/* Mobile Menu Toggle */}
-        <button 
+        <button
           onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
           className="md:hidden w-9 h-9 rounded-lg border border-app-border bg-app-surface text-app-text flex items-center justify-center"
+          aria-label="Menu"
         >
           {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
         </button>
       </div>
 
-      {/* Mobile Menu Overlay */}
       <AnimatePresence>
         {mobileMenuOpen && (
           <motion.div
-            initial={{ opacity: 0, x: language === 'ar' ? '100%' : '-100%' }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: language === 'ar' ? '100%' : '-100%' }}
-            transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-            className="fixed inset-0 top-[60px] z-40 bg-app-bg/95 backdrop-blur-xl md:hidden"
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.2 }}
+            className="fixed inset-0 top-[60px] z-40 bg-app-bg/95 backdrop-blur-xl md:hidden overflow-y-auto"
           >
-            <div className="flex flex-col p-6 gap-4">
+            <div className="flex flex-col p-6 gap-1">
               {navLinks.map((link) => (
                 <button
-                  key={link.href}
-                  onClick={() => scrollToSection(link.href)}
-                  className="text-left text-lg font-medium text-app-text py-3 border-b border-app-border/20"
+                  key={link.id}
+                  onClick={() => scrollToSection(`#${link.id}`)}
+                  className="text-start text-lg font-medium text-app-text py-3 border-b border-app-border/20"
                 >
                   {link.label}
                 </button>
               ))}
-              <div className="flex flex-col gap-3 mt-4">
-                <button 
-                  onClick={() => scrollToSection('#pricing')}
-                  className="w-full py-3 rounded-lg border border-app-border text-app-text text-sm font-medium uppercase tracking-wide"
+              <div className="flex flex-col gap-3 mt-6">
+                <button
+                  onClick={onEnterApp}
+                  className="w-full py-3 rounded-lg border border-app-border text-app-text text-sm font-medium"
                 >
-                  {t.nav.bookCall}
+                  {t.nav.signIn}
                 </button>
-                <button 
-                  onClick={() => scrollToSection('#pricing')}
-                  className="w-full py-3 rounded-lg bg-app-accent text-app-bg text-sm font-medium uppercase tracking-wide"
+                <button
+                  onClick={onEnterApp}
+                  className="w-full py-3 rounded-lg bg-app-accent text-app-bg text-sm font-medium"
                 >
-                  {t.nav.freeTrial}
+                  {t.nav.start}
                 </button>
               </div>
             </div>

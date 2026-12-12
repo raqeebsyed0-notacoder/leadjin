@@ -25,21 +25,40 @@ Run state: W0 in progress. **No owner contact until the final report (19.1.2).**
 | Store accounts / signing | Not needed during the run — store lanes stop at package-ready | L0.8, L9.3, L10.2, L12.3 |
 | Outside parties (counsel, security reviewer, 2nd installer, Nous email) | Prepare handover files under `docs/transformation/handover/`; mark lanes external | L14.4, L14.5, L14.7, L12.4, L5.3 |
 
-## Lanes — status
-| Lane | Wave | Status | PR | Evidence |
+## Lanes — status (re-verified 2026-12-10 03:40 +03)
+
+| Lane | Wave | Branch | CI | Evidence |
 |---|---|---|---|---|
-| L0.1 custody receipt + restore drill | W0 | done (owner countersign pending) | — (ops only, no branch) | `docs/transformation/evidence/L0.1/custody-receipt.md` |
-| L0.2 server lifecycle | W0 | in progress | — | — |
-| L1.8 LinkedIn cookie removal | W0 | in progress | — | — |
-| L15.5 licences page | W0 | todo | — | — |
+| L0.1 custody + restore drill | W0 | — (ops) | n/a | `evidence/L0.1/custody-receipt.md` (owner countersign pending) |
+| L0.2 server lifecycle (LJ-010/011) | W0 | `transform/L0.2` | **green 48403173230**, merged `e85e576` | `evidence/L0.2/change.md` |
+| L15.5 licences page | W0 | `transform/L15.5` | **green 48404104861**, merged | `evidence/L15.5/change.md` |
+| L-landing content swap | W0 | `transform/L-landing` | **green 48404116324**, merged `99ade06` | `evidence/L-landing/integration-spec.md` |
+| L0.6 honest blocking typecheck | W1 | `transform/L0.6` | **green** | `evidence/L0.6/change.md` — server.ts stays covered, tripwire added |
+| L0.5 versioned migrations | W1 | `transform/L0.5` | **green** | `evidence/L0.5/change.md` |
+| L0.4 data-dir config | W1 | `transform/L0.4` | **green** | `evidence/L0.4/change.md` — `/home/euphoria` grep 9 → 0 |
+| L1.1 outbound-fetch guard | W2 | `transform/L1.1` | **green** | `evidence/L1.1/change.md` — canary 7/7, fetch 40 → 35 |
+| L2.1 error middleware | W1 | `transform/L2.1` | **green** | `evidence/L2.1/change.md` — 413/415 truthful |
+| L2.2 Jin chat provider | W2 | `transform/L2.2` | **green** | `evidence/L2.2/change.md` — red 3/4 → green 4/4 |
+| L6.1 local model detection | W4 | `transform/L6.1` | **green** | `evidence/L6.1/change.md` |
+| L1.8 LinkedIn cookie removal | W0 | `transform/L1.8` | **red** — diagnosing | `evidence/L1.8/change.md` — `SESSION_COOKIE_REJECTED` added |
+| L0.3 test isolation | W1 | `transform/L0.3` | **red** — diagnosing | `evidence/L0.3/change.md` |
+| L7.1 SPA API client | W2 | `transform/L7.1` | **red** — diagnosing | `evidence/L7.1/change.md` — fetch 99 → 51 |
+| L0.7 route authorisation | W2 | `transform/L0.7` | **red** — diagnosing | `evidence/L0.7/change.md` |
+| L1.2 admin gates | W3 | `transform/L1.2` | pushed, CI pending | `evidence/L1.2/change.md` |
+| L14.1 liveness vs readiness | W2 | `transform/L14.1` | pushed, CI pending | `evidence/L14.1/change.md` — caveat: fresh writable boot is 200 |
+| L1.3 founder elevation | W3 | `transform/L1.3` | in flight | — |
+| L1.6 preferences + redirects | W3 | `transform/L1.6` | in flight | — |
+| L1.9 id-stable upserts | W3 | `transform/L1.9` | in flight | — |
+| Integration of the 7 greens | — | `transform/main` | in flight | — |
+| Red-branch diagnosis | — | — | in flight | `docs/transformation/ci-red-20261210.md` |
 
 ## Waves (plan 19.2)
 | Wave | Lanes | Status |
 |---|---|---|
-| W0 | L0.1, L0.2, L0.8, L1.8, L5.3, L14.5, L15.4, L15.5 | in progress |
-| W1 | L0.3, L0.4, L0.6, L0.9 (prepare only), L2.1 | todo |
-| W2 | L0.5, L0.7, L1.1, L2.2, L2.3, L7.1, L14.1 | todo |
-| W3 | L1.2, L1.3, L1.4, L1.5, L1.6, L1.7, L1.9, L1.10, L3.1, L4.1, L7.6, L8.1, L14.2, L14.3 | todo |
+| W0 | L0.1, L0.2, L0.8, L1.8, L5.3, L14.5, L15.4, L15.5 | **done** — L0.2/L15.5/L-landing green and merged; L0.8/L14.5/L5.3 receipts on disk; L1.8 delivered but CI red |
+| W1 | L0.3, L0.4, L0.6, L0.9 (prepare only), L2.1 | **delivered** — L0.4/L0.6/L2.1 green, L0.3 red; L0.9 stays prepare-only until Checkpoint F |
+| W2 | L0.5, L0.7, L1.1, L2.2, L2.3, L7.1, L14.1 | **delivered** — L0.5/L1.1/L2.2 green, L14.1 pushed; L0.7/L7.1 red; L2.3 not started |
+| W3 | L1.2, L1.3, L1.4, L1.5, L1.6, L1.7, L1.9, L1.10, L3.1, L4.1, L7.6, L8.1, L14.2, L14.3 | **in progress** — L1.2 pushed, L1.3/L1.6/L1.9 in flight; the rest queued |
 | W4 | L1.11, L3.2, L4.2, L4.5, L5.1, L6.1, L7.2, L7.5, L8.3, L8.5 | todo |
 | W5 | L3.3, L4.3, L4.6, L6.2, L6.3, L7.3, L8.4, L14.7 | todo |
 | W6 | L3.4, L4.4, L8.2, L10.1 | todo |
@@ -60,6 +79,14 @@ Run state: W0 in progress. **No owner contact until the final report (19.1.2).**
 - 2026-12-09: **L0.1 done** — both DBs located, checksummed, restore-drilled, receipt written (`evidence/L0.1/custody-receipt.md`).
 - 2026-12-09: W0 baseline captured (`evidence/W0-baseline/baseline.md`): 218 routes, 9060 lines, 57 tests, landing sha 0399c68d.
 - 2026-12-09: Committed run scaffolding to `transform/main` (`63cfa7d`) and pushed; CI queued (run 48372935458). Prior CI runs on `fix/p0-tenancy` all failed — the baseline red that L0.2 fixes.
+- 2026-12-09: CI on `transform/L0.2` (run 48373667652): **56/57 test files, 394 tests pass** — the LJ-010 entry-module fix works. One file fails: `ai-settings-wiring.test.ts` ("throwaway server on :3761 did not become healthy"), because it imports `server.js` in-process and relied on the old import-time start. Steered the lane owner with the fix: export `startServer` and call it in the test.
+- 2026-12-09: L1.8 recon evidence landed (`evidence/L1.8/recon.md`). W0 lanes still in flight; all five children running on pool solar-mini-4-5.
+- 2026-12-09: **Delegation watchdog live.** `work/ops/guards/delegation_watchdog.py` (stdlib, read-only) flags STALL (no bytes for 300s) and LOOP (same tool call 3x, or the same error twice in 600s); wrapper `.hermes/scripts/delegation-watchdog-cron.sh` prints only on STALL; cron `delegation-watchdog` (`164d3fdf4e07`, every 5m, no_agent) delivers to bot-chat. Verified by read (617-line script + README); R0 blocks running it from the terminal lane, so its execution evidence is the child's plus the cron tick.
+- 2026-12-09: L0.2 lane converging (not looping): it applied the `startBackgroundTimer` registry + unref'd timers (LJ-011) **and** the steered `ai-settings-wiring` fix (exported `startServer`, test calls it); `tsc --noEmit -p tsconfig.server.json` → `TSC_EXIT=0`.
+- 2026-12-10: **L0.2 ACCEPTED — CI green.** `transform/L0.2` run `48403173230` concluded **success**, the first green CI run of this transformation (every prior run on `fix/p0-tenancy` and `transform/main` was red). Merged into `transform/main` as `e85e576` and pushed.
+- 2026-12-10: `transform/L15.5` and `transform/L-landing` were pushed before L0.2 landed, so their red runs (`48403178884`, landing in progress) carry the same five "server never healthy" failures — the missing base, not their own defect. Both merged `transform/main` (clean, no conflicts with L0.2) and were re-pushed (`27ebd1a`, `7daf8d9`) so CI judges them on a green base.
+- 2026-12-10: W1 dispatched off `e85e576`: **L0.3** (test isolation: testing-mode throwaways, kill children, no hardcoded ports), **L0.6** (honest blocking typecheck), **L2.1** (one error middleware, JSON `{error, code}` shape). Worktrees `lane-L0.3`, `lane-L0.6`, `lane-L2.1`.
+- 2026-12-10: **Route change.** Nous daily quota is spent (402, resets 14:05 UTC), so all six delegation routes and all 53 auxiliary routes moved to OpenRouter `:free` models (`work/ops/guards/rebalance_delegation_routes.py`, `rebalance_auxiliary_routes.py`). Applied to root, `leadjin`, `mbb` and `dialectai`; verified 0 auxiliary entries left off the OpenRouter route. Audit: `work/ops/guards/openrouter-free-model-audit-20261209.md`. A subagent then ran to completion in 106 s, proving the route.
 
 ## Foreman second-model review (2026-12-09)
 Reviewer: nous / upstage/solar-mini-4-5 (different model from author). Verdict: PASS WITH NOTES. No BLOCKING findings.
@@ -106,3 +133,13 @@ Same target (branch vs `origin/main`), same class of findings.
 | `vitest.config.ts` async test uses fixed port 3791 | MEDIUM | Pre-existing; directly in scope for L0.3 (tests own server, random port). |
 
 Reviewer model: nous / upstage/solar-mini-4-5 (different from the author). No finding is in this run's change. The two genuinely new items (harvest crash window, fixed port 3791) are added to L2.1 and L0.3.
+
+## Run log — 2026-12-10 (W1/W2 delivery)
+
+- **W1/W2 lanes delivered and judged by CI, not by their own reports.** Seven green: L0.6 (blocking typecheck, `server.ts` kept inside the program and its two errors fixed rather than excluded, coverage tripwire added), L0.5 (migrations), L0.4 (`/home/euphoria` grep 9 → 0), L1.1 (safeFetch canary 7/7, `fetch(` 40 → 35), L2.1 (413/415 truthful codes), L2.2 (Jin chat provider, test proven red 3/4 then green 4/4), L6.1 (local model detection).
+- **Four red and being diagnosed:** L1.8 (cookie path removed, `SESSION_COOKIE_REJECTED` present, acceptance grep 0), L0.3 (test isolation), L7.1 (SPA client, `fetch(` 99 → 51), L0.7 (route authorisation). A diagnosis lane is pulling each verbatim failure — none is re-pushed blind.
+- **Two pushed, CI pending:** L1.2 (admin gate on Telegram send and precrawl, batch cap, status scoping; test red 4/4 without the fix) and L14.1 (liveness vs readiness, 3/3). L14.1 carries a recorded caveat: a fresh boot against a writable DB migrates before listening, so it answers 200 — the plan's literal "fresh boot ready=false" is met only by the stubbed-dependency cases, and that is recorded as an open point rather than claimed.
+- **Integrity incident, fixed:** `transform/L1.1`'s worktree already existed, so the lane's `worktree add` failed and it committed **onto `transform/main`**. Detected with `git worktree list`, corrected by moving the commit onto `transform/L1.1` and resetting `integ` to `origin/transform/main` (`99ade06`); the commit was on no remote branch, so nothing was lost. Every brief now requires `git rev-parse --abbrev-ref HEAD` before commit.
+- **Routing, after two Founder corrections.** The first sweep moved `provider:` only, leaving Nous model ids in `delegation.model`, `free_model_pool`, `moa` and `model.aliases`; five lanes died on 402 after it was reported fixed. Corrected at cause: whole-YAML walk, then a second pass for model ids, then a dead `nvidia/z-ai/glm-5.3-flash` fallback leg found by the orchestrator's own read *after* the sweep lane reported zero. Free tiers are daily-capped with different reset times (Nous 14:05 UTC, OpenRouter ~03:00 local); paid `upstage/solar-mini-4-5` ($0.01/M in) is the proven bridge while a free tier is capped.
+- **Observability.** Research over 155 live lanes: 17 did not complete — 7 provider quota (4×402, 3×429), 10 parent interruptions, **0 real task failures**; three of the seven were one job dispatched three times. Mean 8.70 turns / 80.4 tool calls per lane, 697 errors across 129 lanes. Plan at `docs/transformation/plan-observability.md`; lane-brief contract at `docs/transformation/lane-brief-contract.md`.
+- **Langfuse, measured.** Plugin cannot emit (needs a `pk-lf-` public key; refuses anything else on a `*.langfuse.com` host); v3 ingestion is **410** since 2026-11-16; OTLP `/api/public/otel/v1/traces` answers **403 `traces:create`**. The working path is the AI gateway at `gateway.hipaa.cloud.langfuse.com/openai/v1` (415 models, `openrouter:<model>` ids, returns `langfuse-trace-id` per call). `sub6` now runs on that gateway with a **free** model id in root, `leadjin` and `mbb`, and all four route-sweep scripts skip any option on that provider so a tier sweep cannot clobber the tracing route.
