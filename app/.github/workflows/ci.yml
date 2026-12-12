@@ -36,6 +36,12 @@ jobs:
       - name: Build app
         run: npm run build
       - name: Start service
+        env:
+          # The harness owns the rate-limit ceiling explicitly. This service is
+          # the CI test target, so it raises the ceiling above the production
+          # default of 100; the flag is read once at module load and cannot be
+          # set by a request. Leave it unset in production.
+          LEADJIN_RATE_LIMIT_MAX: "100000"
         run: |
           npm run start > /tmp/leadjin-ci.log 2>&1 &
           for i in $(seq 1 40); do
