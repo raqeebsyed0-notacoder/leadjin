@@ -1,0 +1,50 @@
+
+ RUN  v4.1.2 /home/euphoria/euphoria-v2/work/leadjin/lane-L2.10/app
+
+ ❯ tests/tenant-isolation-b.test.ts (10 tests | 1 failed) 962ms
+     × 8. POST /api/privacy/requests cannot be opened on another tenant's lead 100ms
+ ❯ tests/l1-5-token-hashing.test.ts (6 tests | 1 failed) 6663ms
+     × d) access-log surface writes no raw token 3105ms
+[CONFIG] Missing MAIL_CRED_KEY — Email credential encryption will be disabled without MAIL_CRED_KEY
+[CONFIG] Missing GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET — Gmail integration disabled
+[CONFIG] 1 env var(s) missing. Check your .env file.
+[SMTP] Missing SMTP configuration. System emails (password reset) will not work.
+[SMTP] Set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS environment variables.
+WebSocket server error: Port 24678 is already in use
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/l1-5-token-hashing.test.ts > L1.5 hashed tokens > d) access-log surface writes no raw token
+AssertionError: the log surface must have produced a line for this request: expected 0 to be greater than 0
+ ❯ tests/l1-5-token-hashing.test.ts:398:86
+    396|     expect(existsSync(logPath), `log file must exist at ${logPath}`).t…
+    397|     const log = readFileSync(logPath, 'utf8').slice(logOffset);
+    398|     expect(log.length, 'the log surface must have produced a line for …
+       |                                                                                      ^
+    399|     expect(log.includes(user.token), 'raw session token must not appea…
+    400|     expect(log.includes(ticket), 'raw stream ticket must not appear in…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  tests/tenant-isolation-b.test.ts > R-12b tenant isolation: the routes part A did not close > 8. POST /api/privacy/requests cannot be opened on another tenant's lead
+SqliteError: no such table: privacy_requests
+ ❯ Database.prepare ../../lane-L7.5/app/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21
+ ❯ tests/tenant-isolation-b.test.ts:389:23
+    387|     const db = openDb();
+    388|     try {
+    389|       const rows = db.prepare('SELECT * FROM privacy_requests WHERE le…
+       |                       ^
+    390|       expect(rows, `B's privacy request on A's lead was stored: ${JSON…
+    391|     } finally {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  2 failed | 76 passed | 1 skipped (79)
+      Tests  2 failed | 522 passed | 4 skipped (528)
+   Start at  11:51:12
+   Duration  108.29s (transform 1.58s, setup 0ms, import 4.91s, tests 94.88s, environment 779ms)
+
+close timed out after 10000ms
+Tests closed successfully but something prevents Vite server from exiting
+You can try to identify the cause by enabling "hanging-process" reporter. See https://vitest.dev/guide/reporters.html#hanging-process-reporter
