@@ -1,0 +1,58 @@
+L2.5 green-after — captured 2026-12-12 (Asia/Riyadh)
+Host rule: no app server, no public port, no live DB. All databases are throwaway
+files under /tmp; the timer unit was written but not installed or enabled.
+
+=== 1) npx tsc --noEmit (app tsconfig.json) ===
+exit 0; output empty (0 bytes)
+
+=== 2) npx tsc --noEmit -p tsconfig.server.json ===
+exit 0; output empty (0 bytes)
+
+=== 3) vitest run --config vitest.config.l2-5.json --reporter=verbose ===
+ ✓ tests/retention-runner.test.ts > L2.5 retention runner — proofs > a: deletes a row older than its country pack and keeps one inside it 171ms
+ ✓ tests/retention-runner.test.ts > L2.5 retention runner — proofs > b: two tenants on different countries get different cutoffs from the same clock 96ms
+ ✓ tests/retention-runner.test.ts > L2.5 retention runner — proofs > c: an unknown-jurisdiction tenant refuses the run and nothing is written 54ms
+ ✓ tests/retention-runner.test.ts > L2.5 retention runner — proofs > d: a dry run leaves the database byte-identical and writes no audit row 29ms
+ ✓ tests/retention-runner.test.ts > L2.5 retention runner — proofs > e: apply writes exactly one audit row per tenant and the counts match 49ms
+ ✓ tests/retention-runner.test.ts > L2.5 retention CLI > defaults to a dry run and writes nothing 218ms
+ ✓ tests/retention-runner.test.ts > L2.5 retention CLI > --apply deletes and writes exactly one audit row per tenant 219ms
+ ✓ tests/retention-runner.test.ts > L2.5 retention CLI > refuses an unknown-jurisdiction tenant, exits 1, and writes nothing 457ms
+ ✓ tests/retention-runner.test.ts > L2.5 retention CLI > rejects --apply together with --dry-run with exit code 2 164ms
+ Test Files  5 passed (5)
+      Tests  57 passed (57)
+
+=== 4) CLI transcript (throwaway DBs, no server) ===
+=== L2.5 CLI transcript (throwaway DBs under /tmp/l25-cli.iJvnxz) ===
+
+--- clean DB (sa+ae), dry run with no flag ---
+41bc3269dd59c01b1fb96e92b1d1e5f96d377ed30ec9325d00ac964cabd43c03  /tmp/l25-cli.iJvnxz/clean2.db
+tenant 1 sa: jurisdiction=SA pack=sa-1 window=365d considered=2 would delete=1
+tenant 2 ae: jurisdiction=AE pack=ae-1 window=180d considered=2 would delete=1
+retention dry run (no writes): 2 tenant(s), 2 row(s) would be deleted
+exit=0
+sha256 after dry run:
+41bc3269dd59c01b1fb96e92b1d1e5f96d377ed30ec9325d00ac964cabd43c03  /tmp/l25-cli.iJvnxz/clean2.db
+
+--- clean DB: apply ---
+tenant 1 sa: jurisdiction=SA pack=sa-1 window=365d considered=2 deleted=1 audit=1
+tenant 2 ae: jurisdiction=AE pack=ae-1 window=180d considered=2 deleted=1 audit=2
+retention apply complete: 2 tenant(s), 2 row(s) deleted
+exit=0
+audit rows:
+┌─────────┬───────────┬─────────────┬──────────────┬──────────────┬────────────────┬─────────────────┬───────────────┬─────────┬────────────────────────────────────────┐
+│ (index) │ tenant_id │ tenant_slug │ jurisdiction │ pack_version │ retention_days │ rows_considered │ rows_acted_on │ dry_run │ run_id                                 │
+├─────────┼───────────┼─────────────┼──────────────┼──────────────┼────────────────┼─────────────────┼───────────────┼─────────┼────────────────────────────────────────┤
+│ 0       │ 1         │ 'sa'        │ 'SA'         │ 'sa-1'       │ 365            │ 2               │ 1             │ 0       │ 'b8310dc8-fe29-4d01-a7d6-b479b0f2dd15' │
+│ 1       │ 2         │ 'ae'        │ 'AE'         │ 'ae-1'       │ 180            │ 2               │ 1             │ 0       │ 'b8310dc8-fe29-4d01-a7d6-b479b0f2dd15' │
+└─────────┴───────────┴─────────────┴──────────────┴──────────────┴────────────────┴─────────────────┴───────────────┴─────────┴────────────────────────────────────────┘
+people left: { c: 2 }
+
+--- DB with a ZZ tenant: --apply must refuse and write nothing ---
+retention refused: no rule pack for tenant zz (id 3, jurisdiction ZZ); no row was deleted and no audit row was written
+  tenant zz (id 3): jurisdiction ZZ — No rule pack for jurisdiction "ZZ"; refusing to process or send
+no rows were deleted and no audit row was written
+exit=1
+sha256 before: aeeee10f4cd040bfa0b3eef3ee8f6a2ea11b025e5a7c44ab8f3bdd5a8ecc1db2
+sha256 after : aeeee10f4cd040bfa0b3eef3ee8f6a2ea11b025e5a7c44ab8f3bdd5a8ecc1db2
+people: { c: 5 }
+audit rows: { c: 0 }

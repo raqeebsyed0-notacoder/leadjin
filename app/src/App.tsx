@@ -8,6 +8,8 @@ import AdminDashboard from './AdminDashboard';
 import { JinWorkingPane } from './components/JinWorkingPane';
 import JinTelegramPanel from './components/JinTelegramPanel';
 import { CampaignBoard } from './components/CampaignBoard';
+import ComposerView from './components/ComposerView';
+import CalendarView from './components/CalendarView';
 // Autopilot v1 (wiring lane): default home view + persistent Ask Jin dock.
 import { AutopilotHome, type DecisionItem, type ReportSummary } from './components/autopilot/AutopilotHome';
 import { AskJinDock, type AskJinMessage } from './components/autopilot/AskJinDock';
@@ -78,6 +80,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Send,
+  CalendarDays,
   Sun,
   Moon,
   Twitter,
@@ -1162,7 +1165,7 @@ function AppContent() {
   const [authInitialMode, setAuthInitialMode] = useState<AuthMode>('login');
   const [authResetToken, setAuthResetToken] = useState('');
   const [showSettings, setShowSettings] = useState(false);
-  const [currentView, setCurrentView] = useState<'autopilot' | 'harvest' | 'advanced' | 'crm' | 'analytics' | 'settings'>('autopilot');
+  const [currentView, setCurrentView] = useState<'autopilot' | 'harvest' | 'advanced' | 'crm' | 'analytics' | 'settings' | 'composer' | 'calendar'>('autopilot');
   const [askJinOpen, setAskJinOpen] = useState(false);
   const [askJinMessages, setAskJinMessages] = useState<AskJinMessage[]>([]);
   // G9: one Jin dock, live autopilot data, no invented numbers.
@@ -1648,6 +1651,11 @@ function AppContent() {
     }
     if (currentView === 'analytics') {
       fetchAnalytics(analyticsDateRange);
+    }
+    // Composer and Calendar need the lead list for picks and names; load it
+    // when the view opens so the surfaces are reachable without visiting CRM first.
+    if ((currentView === 'composer' || currentView === 'calendar') && crmLeads.length === 0) {
+      fetchCRMLeads();
     }
   }, [currentView]);
 
@@ -2661,6 +2669,20 @@ const canvas = await html2canvas(element, {
                 <button
                   type="button"
                   onClick={() => {
+                    setCurrentView('settings');
+                    setSelectedLead(null);
+                    setShowSidebar(false);
+                  }}
+                  aria-label={t.settingsTitle}
+                  aria-current={currentView === 'settings' ? 'page' : undefined}
+                  className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent ${currentView === 'settings' ? 'bg-app-accent-strong text-app-bg shadow-lg shadow-app-accent/20' : 'opacity-40 hover:opacity-100 hover:bg-app-accent/5'}`}
+                >
+                  <Settings size={20} className="shrink-0" aria-hidden="true" />
+                  <span className="md:hidden lg:block text-xs font-bold uppercase tracking-widest text-start">{t.settingsTitle}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
                     setCurrentView('autopilot');
                     setSelectedLead(null);
                     setShowSidebar(false);
@@ -2731,6 +2753,35 @@ const canvas = await html2canvas(element, {
                   <span className="md:hidden lg:block text-xs font-bold uppercase tracking-widest text-start">{t.analytics}</span>
                 </button>
 
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCurrentView('composer');
+                    setSelectedLead(null);
+                    setShowSidebar(false);
+                  }}
+                  aria-label={language === 'ar' ? 'محرر البريد' : 'Email composer'}
+                  aria-current={currentView === 'composer' ? 'page' : undefined}
+                  className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent ${currentView === 'composer' ? 'bg-app-accent-strong text-app-bg shadow-lg shadow-app-accent/20' : 'opacity-40 hover:opacity-100 hover:bg-app-accent/5'}`}
+                >
+                  <Send size={20} className="shrink-0" aria-hidden="true" />
+                  <span className="md:hidden lg:block text-xs font-bold uppercase tracking-widest text-start">{language === 'ar' ? 'محرر البريد' : 'Email composer'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCurrentView('calendar');
+                    setSelectedLead(null);
+                    setShowSidebar(false);
+                  }}
+                  aria-label={language === 'ar' ? 'التقويم' : 'Calendar'}
+                  aria-current={currentView === 'calendar' ? 'page' : undefined}
+                  className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent ${currentView === 'calendar' ? 'bg-app-accent-strong text-app-bg shadow-lg shadow-app-accent/20' : 'opacity-40 hover:opacity-100 hover:bg-app-accent/5'}`}
+                >
+                  <CalendarDays size={20} className="shrink-0" aria-hidden="true" />
+                  <span className="md:hidden lg:block text-xs font-bold uppercase tracking-widest text-start">{language === 'ar' ? 'التقويم' : 'Calendar'}</span>
+                </button>
+
                 <div className="pt-10 space-y-2">
                   <p className="px-4 type-caption font-bold uppercase tracking-[0.3em] opacity-20 mb-4 hidden lg:block">{language === 'ar' ? 'الذكاء الاصطناعي' : 'Intelligence'}</p>
                   <button
@@ -2751,20 +2802,6 @@ const canvas = await html2canvas(element, {
               </nav>
 
               <div className="p-4 space-y-2 border-t border-app-border/10">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCurrentView('settings');
-                    setSelectedLead(null);
-                    setShowSidebar(false);
-                  }}
-                  aria-label={t.settingsTitle}
-                  aria-current={currentView === 'settings' ? 'page' : undefined}
-                  className={`w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent ${currentView === 'settings' ? 'bg-app-accent-strong text-app-bg shadow-lg shadow-app-accent/20' : 'opacity-40 hover:opacity-100 hover:bg-app-accent/5'}`}
-                >
-                  <Settings size={20} className="shrink-0" aria-hidden="true" />
-                  <span className="md:hidden lg:block text-xs font-bold uppercase tracking-widest text-start">{t.settingsTitle}</span>
-                </button>
                 <button 
                   onClick={() => setDarkMode(!darkMode)}
                   className="w-full flex items-center justify-start md:justify-center lg:justify-start gap-4 p-4 rounded-2xl opacity-40 hover:opacity-100 hover:bg-app-accent/5 transition-all"
@@ -3553,7 +3590,7 @@ const canvas = await html2canvas(element, {
                     {['NEW', 'CONTACTED', 'REPLIED', 'MEETING', 'PROPOSAL', 'CLOSED'].map(stage => {
                       const filteredLeads = crmLeads.filter(l => {
                         const matchesStage = l.status === stage;
-                        const matchesSearch = l.name.toLowerCase().includes(pipelineSearch.toLowerCase()) || l.company.toLowerCase().includes(pipelineSearch.toLowerCase());
+                        const matchesSearch = (l.name || '').toLowerCase().includes(pipelineSearch.toLowerCase()) || (l.company || '').toLowerCase().includes(pipelineSearch.toLowerCase());
                         const matchesFilter = pipelineFilter === 'all' || 
                           (pipelineFilter === 'hot' && l.lead_score >= 90) ||
                           (pipelineFilter === 'warm' && l.lead_score >= 80 && l.lead_score < 90) ||
@@ -3809,6 +3846,14 @@ const canvas = await html2canvas(element, {
             <p className="text-sm opacity-40">Loading analytics...</p>
           </div>
         ))}
+
+          {currentView === 'composer' && (
+            <ComposerView authToken={authToken} leads={crmLeads} />
+          )}
+
+          {currentView === 'calendar' && (
+            <CalendarView authToken={authToken} leads={crmLeads} />
+          )}
 
           {currentView === 'settings' && (
             <div className="flex-1 p-6 md:p-10 lg:p-20">

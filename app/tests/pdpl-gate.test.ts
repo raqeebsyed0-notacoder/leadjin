@@ -203,7 +203,15 @@ describe('sendSiteInventory', () => {
     const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
     const sites = sendSiteInventory(appRoot);
     const keys = sites.map((site) => `${site.file}:${site.line}`);
-    expect(keys).toContain('src/services/artisanRoutes.ts:215');
+    // The outreach_messages insert line shifts whenever the gate above the
+    // send site changes, so assert the site itself (file + insert text)
+    // rather than a brittle absolute line; the server sites below use the
+    // same file-and-count form.
+    const artisanSites = sites.filter((site) => site.file === 'src/services/artisanRoutes.ts');
+    expect(
+      artisanSites.some((site) => /\bINSERT\s+INTO\s+outreach_messages\b/i.test(site.text)),
+      `sites found: ${keys.join(', ')}`,
+    ).toBe(true);
     // Line numbers shift whenever server.ts above the send sites changes; the
     // inventory must still find both nodemailer send sites, so assert on the
     // file and the count rather than on a brittle absolute line.

@@ -25,6 +25,14 @@ import net from 'net';
 
 import { getGenAI } from './genaiClient.js';
 import { normalizeDomain } from './enrichmentCache.js';
+import {
+  currentItemDeadline,
+  currentItemSignal,
+  DeadlineExceeded,
+  runWithItemDeadline,
+  withStep,
+  type StepContext,
+} from './itemDeadline.js';
 
 // ---------------------------------------------------------------------------
 // Shared types
@@ -53,6 +61,15 @@ export interface FullEnrichmentResult {
   phone: EnrichmentResult | null;
   verification: VerificationResult | null;
   providersAttempted: string[];
+  /**
+   * L4.7: 'ok' for a completed item, 'timed_out' when the item's shared budget
+   * expired. A timed-out item claims no email and no verification.
+   */
+  status: 'ok' | 'timed_out';
+  /** The step that could not complete when status === 'timed_out'. */
+  timedOutStep?: string;
+  budgetMs?: number;
+  elapsedMs?: number;
 }
 
 export interface ContactInput {
@@ -119,12 +136,15 @@ export function syntaxCheck(email: string): boolean {
   return /^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$/.test(email.trim());
 }
 
-/** DNS MX check — returns true if the domain has at least one MX record */
+/** DNS MX check — returns true if the domain has at least one MX record (L4.7: bounded by the item deadline) */
 export async function mxCheck(domain: string): Promise<boolean> {
   try {
-    const records = await dns.resolveMx(domain);
+    const records = await withStep('mx_lookup', async (ctx) =>
+      dns.resolveMx(domain),
+    );
     return Array.isArray(records) && records.length > 0;
-  } catch {
+  } catch (err) {
+    if (err instanceof DeadlineExceeded) throw err;
     return false;
   }
 }
@@ -201,6 +221,57 @@ function canSmtpProbe(): boolean {
   return smtpProbeTimestamps.length < MAX_SMTP_PROBES_PER_MINUTE;
 }
 
+/**
+ * L4.7: one SMTP conversation (connect → EHLO → MAIL FROM → RCPT) bounded by
+ * the step's remaining budget. The socket is tracked so the item deadline can
+ * destroy it; a silent or blackholed server rejects DeadlineExceeded(step).
+ */
+function smtpSession(mxHost: string, email: string, ctx: StepContext): Promise<boolean> {
+  return new Promise<boolean>((resolve, reject) => {
+    const socket = net.createConnection(25, mxHost);
+    ctx.trackSocket(socket);
+
+    let stage = 0;
+    let resolved = false;
+
+    const done = (err: Error | null, result?: boolean) => {
+      if (resolved) return;
+      resolved = true;
+      socket.destroy();
+      if (err) reject(err);
+      else resolve(result ?? false);
+    };
+
+    socket.setTimeout(ctx.remainingMs);
+    socket.on('timeout', () =>
+      done(new DeadlineExceeded(ctx.step, ctx.deadline.budgetMs, ctx.deadline.elapsedMs)),
+    );
+    socket.on('error', (err: Error) => done(err));
+
+    socket.on('data', (data: Buffer) => {
+      const line = data.toString();
+      if (stage === 0 && line.startsWith('220')) {
+        socket.write('EHLO leadjin.app\r\n');
+        stage = 1;
+      } else if (stage === 1 && (line.includes('250') || line.includes('220'))) {
+        socket.write('MAIL FROM:<verify@leadjin.app>\r\n');
+        stage = 2;
+      } else if (stage === 2 && line.startsWith('250')) {
+        socket.write(`RCPT TO:<${email}>\r\n`);
+        stage = 3;
+      } else if (stage === 3) {
+        const code = parseInt(line.slice(0, 3), 10);
+        done(null, code === 250 || code === 251);
+      }
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Provider: SMTP Built-in
+// ---------------------------------------------------------------------------
+
+/** Bounded MX + SMTP probe (L4.7): a stall aborts the item, never the batch. */
 async function smtpProbe(email: string): Promise<boolean> {
   const domain = email.split('@')[1];
   if (!domain) return false;
@@ -214,53 +285,19 @@ async function smtpProbe(email: string): Promise<boolean> {
   console.log(`[Waterfall][SMTP] Probing ${email}`);
 
   try {
-    const mxRecords = await dns.resolveMx(domain);
+    const mxRecords = await withStep('mx_lookup', async (ctx) =>
+      dns.resolveMx(domain),
+    );
     if (!mxRecords || mxRecords.length === 0) return false;
     mxRecords.sort((a, b) => a.priority - b.priority);
     const mxHost = mxRecords[0].exchange;
 
-    return await new Promise<boolean>((resolve) => {
-      const socket = net.createConnection(25, mxHost);
-      let stage = 0;
-      let resolved = false;
-
-      const done = (result: boolean) => {
-        if (!resolved) {
-          resolved = true;
-          socket.destroy();
-          resolve(result);
-        }
-      };
-
-      socket.setTimeout(5000);
-      socket.on('timeout', () => done(false));
-      socket.on('error', () => done(false));
-
-      socket.on('data', (data: Buffer) => {
-        const line = data.toString();
-        if (stage === 0 && line.startsWith('220')) {
-          socket.write('EHLO leadjin.app\r\n');
-          stage = 1;
-        } else if (stage === 1 && (line.includes('250') || line.includes('220'))) {
-          socket.write('MAIL FROM:<verify@leadjin.app>\r\n');
-          stage = 2;
-        } else if (stage === 2 && line.startsWith('250')) {
-          socket.write(`RCPT TO:<${email}>\r\n`);
-          stage = 3;
-        } else if (stage === 3) {
-          const code = parseInt(line.slice(0, 3), 10);
-          done(code === 250 || code === 251);
-        }
-      });
-    });
-  } catch {
+    return await withStep('smtp_connect', (ctx) => smtpSession(mxHost, email, ctx));
+  } catch (err) {
+    if (err instanceof DeadlineExceeded) throw err;
     return false;
   }
 }
-
-// ---------------------------------------------------------------------------
-// Provider: SMTP Built-in
-// ---------------------------------------------------------------------------
 
 class SmtpBuiltinProvider implements EnrichmentProvider {
   name = 'smtp_builtin';
@@ -720,6 +757,7 @@ export class WaterfallEnrichment {
         }
         console.log(`[Waterfall] findEmail — ${provider.name}: not-found`);
       } catch (e: any) {
+        if (e instanceof DeadlineExceeded) throw e;
         console.warn(`[Waterfall] findEmail — ${provider.name} threw: ${e.message}`);
       }
     }
@@ -748,6 +786,7 @@ export class WaterfallEnrichment {
         }
         console.log(`[Waterfall] findPhone — ${provider.name}: not-found`);
       } catch (e: any) {
+        if (e instanceof DeadlineExceeded) throw e;
         console.warn(`[Waterfall] findPhone — ${provider.name} threw: ${e.message}`);
       }
     }
@@ -765,6 +804,12 @@ export class WaterfallEnrichment {
    *      sole verifier in both prod and testing paths)
    */
   async verifyEmail(email: string): Promise<VerificationResult> {
+    // L4.7: outside an item, one budget for the whole verification; inside an
+    // item (bulk), the item budget governs and a stall aborts the item.
+    if (!currentItemDeadline()) {
+      return runWithItemDeadline('verify_email', () => this.verifyEmail(email));
+    }
+
     // Step 1: syntax
     if (!syntaxCheck(email)) {
       console.log(`[Waterfall] verifyEmail — syntax fail: ${email}`);
@@ -793,24 +838,47 @@ export class WaterfallEnrichment {
    *   - Verify found email
    */
   async enrichContact(params: ContactInput, context?: Record<string, unknown>): Promise<FullEnrichmentResult> {
+    // L4.7: the item is the unit of budget. Outside a batch this opens one;
+    // inside a batch the ambient item budget already governs.
+    if (!currentItemDeadline()) {
+      return runWithItemDeadline('enrich_contact', () => this.enrichContact(params, context));
+    }
+
     const providersAttempted: string[] = [];
 
     const active = this.getActiveProviders();
     active.forEach(p => providersAttempted.push(p.name));
 
-    const [email, phone] = await Promise.all([
-      this.findEmail(params, context),
-      this.findPhone(params),
-    ]);
+    try {
+      const [email, phone] = await Promise.all([
+        this.findEmail(params, context),
+        this.findPhone(params),
+      ]);
 
-    let verification: VerificationResult | null = null;
-    if (email) {
-      verification = await this.verifyEmail(email.value);
-      // Upgrade the result's verified flag based on the deep verification
-      email.verified = verification.deliverable;
+      let verification: VerificationResult | null = null;
+      if (email) {
+        verification = await this.verifyEmail(email.value);
+        // Upgrade the result's verified flag based on the deep verification
+        email.verified = verification.deliverable;
+      }
+
+      return { email, phone, verification, providersAttempted, status: 'ok' };
+    } catch (err) {
+      if (err instanceof DeadlineExceeded) {
+        // Honest timeout: no email, no verification, and the step that stalled.
+        return {
+          email: null,
+          phone: null,
+          verification: null,
+          providersAttempted,
+          status: 'timed_out',
+          timedOutStep: err.step,
+          budgetMs: err.budgetMs,
+          elapsedMs: err.elapsedMs,
+        };
+      }
+      throw err;
     }
-
-    return { email, phone, verification, providersAttempted };
   }
 
   /**

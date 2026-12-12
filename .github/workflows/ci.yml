@@ -27,6 +27,12 @@ jobs:
       # Mirrors tests/global-setup.ts, which starts the isolated service with
       # this value so the security-hardening proxy tests see a trusted hop.
       LEADJIN_TRUSTED_PROXIES: 127.0.0.2
+      # Mirrors tests/global-setup.ts and tests/test-utils.ts: the email send
+      # gate (assertEmailSendable) fails closed with gate_opt_out_key_missing
+      # -> 403 when LEADJIN_OPT_OUT_KEY is unset. The service started in the
+      # Start-service step inherits this job env, so artisan outreach send
+      # (artisanRoutes.ts) can pass the gate; production keeps its own key.
+      LEADJIN_OPT_OUT_KEY: ci-test-opt-out-key-not-real-0123456789
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -130,3 +136,11 @@ jobs:
             exit 124
           fi
           exit "$rc"
+      - name: Guard suites (separate configs)
+        # L9.12: suites that deliberately stay out of the default include
+        # because they need their own setupFiles/globalSetup or hermetic DB
+        # fixture (mcp, l4.2 usage ledger, l4.3 HTTP tenancy, jin-grounding,
+        # contact-email-leg, retention-runner via l2-5, localmodel).
+        # They run on every push via this named script; a guard that only
+        # runs when someone remembers --config is not a guard.
+        run: npm run test:separate

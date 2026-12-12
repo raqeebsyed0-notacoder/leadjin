@@ -15,7 +15,10 @@ import nodemailer from "nodemailer";
 import type { Transporter } from "nodemailer";
 import { google } from "googleapis";
 import Database from "better-sqlite3";
-import { sendViaAgentMail, AgentMailError, agentMailConfigured } from "./src/services/agentmailTransport.js";
+import { sendViaAgentMail, AgentMailError, agentMailConfigured, resolveMailTransport } from "./src/services/agentmailTransport.js";
+import { assertEmailSendable, blockQueueRow, isEmailSendDenial, resolveTenantId } from "./src/services/emailSendGate.js";
+import { sendQueueRow, type QueueRow, type SendMode } from "./src/services/emailSend.js";
+import { assertSendable } from "./src/services/suppressionGate.js";
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "crypto";
 import { addUnsubscribeFooter } from "./src/services/unsubscribeFooter.js";
 import {
@@ -41,21 +44,35 @@ import {
 } from "./src/services/harvestJobs.js";
 import type { LeadjinLead } from "./src/services/geminiService.ts";
 import { getGenAI, resolveModel, LEADJIN_PROVIDER, type UserAiPreferences, runWithUserAiPreferences, clearUserAiPreferences, runWithCallerContext, clearCallerContext } from "./src/services/genaiClient.js";
-import { installModelUsage } from "./src/services/modelUsage.js";
+import {
+  installModelUsage,
+  UsageError,
+  UnattributedCallError,
+  getModelUsageTracker,
+} from "./src/services/modelUsage.js";
+import { runBulkItems, IdempotencyConflictError } from './src/services/bulkEnrichment.js';
 import { waterfallEnrichment } from './src/services/waterfallEnrichment.js';
 import { assertDatabaseIntact } from './src/services/dbGuard.js';
 import {
+  createDbReadinessChecks,
   createLivenessHandler,
   createReadinessHandler,
   evaluateReadiness,
   EXPECTED_SCHEMA_VERSION,
   type ReadinessCheck,
 } from './src/services/readiness.js';
+import {
+  createProviderHealthHandler,
+  sanitizeErrorClass,
+  type ProviderHealthInput,
+  type ProviderProbeResult,
+} from './src/services/providerHealth.js';
 import { metrics } from './src/services/metrics.js';
 import {
   REQUEST_STARTED_AT,
   correlationIdFromHeaders,
   durationSince,
+  logEvent,
   logHttpError,
 } from './src/services/structuredLog.js';
 import { enrichLead, enqueueEnrichment, enrichBatch, getQueueItem, getEnrichmentStats, type EnrichmentInput, setDatabase } from './src/services/enrichmentEngine.js';
@@ -68,18 +85,25 @@ import {
   InsufficientEnrichmentCreditsError,
   refundEnrichmentCredits,
 } from './src/enrichmentCredits.js';
-import { initPreCrawlTables, runPreCrawlBatch, getPreCrawlStats, lookupCompany, lookupPerson, searchPeople, startPerpetualCrawl, runDailyVerification, KSA_CITIES, INDUSTRIES, CRAWL_PHASES } from './src/services/preCrawler.js';
+import { initPreCrawlTables, runPreCrawlBatch, getPreCrawlStats, lookupCompany, lookupPerson, searchPeople, startPerpetualCrawl, runDailyVerification, ownedCrawlJob, tenantDailyUnits, tenantRunningOps, beginPreCrawlOp, finishPreCrawlOp, precrawlDayKey, KSA_CITIES, INDUSTRIES, CRAWL_PHASES } from './src/services/preCrawler.js';
 import { initEnrichmentTables } from './src/services/enrichmentCache.js';
 import { formatPhone } from "./src/services/whatsappService.js";
 import { intentSignalService } from './src/services/intentSignals.js';
 import { createCompleteJinRouter } from './src/services/jinCompleteRoutes.js';
 import { createJinHuntStreamRouter } from './src/services/jinHuntStream.js';
 import { hashToken, newRawToken, findByRawToken, ensureHashedTokenSchema, issueStreamTicket, resolveStreamTicket, isExpired } from './src/services/tokenHash.js';
-import { ensureRotatingAuthSchema, mountRotatingAuth, issueSessionBundle } from './src/services/rotatingAuth.js';
+// L10.1: additive boot guard for the columns current code reads but an existing
+// database may not have. Runs before the routes serve; no-op when present.
+import { ensureBootColumns } from './src/db/bootColumns.js';
+import { ensureRotatingAuthSchema, mountRotatingAuth, issueSessionBundle, signOutEverywhere } from './src/services/rotatingAuth.js';
 import { createArtisanRouter } from './src/services/artisanRoutes.js';
-import { assertSendable, ensureSuppressionSchema, suppress } from './src/services/suppressionGate.js';
+import { ensureSuppressionSchema, suppress } from './src/services/suppressionGate.js';
+import { buildOutreachMail, buildTransactionalMail } from "./src/services/outreachMail.js";
+import { handleEmailEventIdempotent, verifyWebhookSecret, EmailWebhookError } from "./src/services/emailWebhook.js";
+import { pruneWebhookEvents } from "./src/services/webhookDedupe.js";
 // Autopilot v1 producers (wiring lane). All routes below use the existing requireAuth helper.
 import { assertSendAllowed, checkSendAllowed, releaseReach, ensureConsentSchema, recordBasis, withdrawConsent, sendSiteInventory } from './src/services/pdplGate.js';
+import { buildComplianceLead } from './src/services/pdplCompliance.js';
 // 20-feature wiring (2026-12-03): send guard, approval ladder, reply poller, inbound, signals, discovery.
 import { evaluateSendGate, officeHoursState } from './src/services/sendGuard.js';
 import { approvalGate, ensureApprovalTable, createDraft, listPendingApprovals, approveDraft, rejectDraft } from './src/services/draftApproval.js';
@@ -95,8 +119,10 @@ import { scanMentions, listMentions } from './src/services/mentionsWatch.js';
 import { crmStatus, pushDeal, crmHistory } from './src/services/crmSync.js';
 import { publisherStatus, createPost, listPosts, publishPost } from './src/services/socialPosting.js';
 import { answerTurn as voiceTurn, listCalls } from './src/services/voiceAnswering.js';
-import { createWorkspace, resolveWorkspace, listWorkspaceLeads, workspaceSummary } from './src/services/tenantContext.js';
+import { createWorkspace, resolveWorkspace, ensureTenantSchema, listWorkspaceLeads, workspaceSummary, tenantIdForUser } from './src/services/tenantContext.js';
 import { ownedLead, ownedPost, ownedPrivacyRequest } from './src/services/tenantScope.js';
+// MCP credential helpers: safeEqualHex is the module's timing-safe hex compare.
+import { safeEqualHex } from './src/mcp/credentials.js';
 // Jin's Telegram channel (settings > integrations).
 import { saveConfig as saveTelegramConfig, status as telegramStatus, testConnection as testTelegram, sendMessage as sendTelegramMessage, SETUP_STEPS as TELEGRAM_SETUP_STEPS } from './src/services/jinTelegram.js';
 import { ensureAutopilotRunsSchema, ensureDecisionInboxSchema, startRun, finishRun, listRuns, getRun, pendingDecisions, resolveDecision } from './src/services/runHistory.js';
@@ -155,6 +181,8 @@ import { createModelSettingsRouter, decryptApiKey as decryptStoredApiKey } from 
 import { createModelCatalogRouter } from './src/services/modelCatalogRoutes.js';
 import { createDatasetRouter } from './src/services/datasetRoutes.js';
 import { createMcpRouter } from './src/mcp/router.js'; // L3.2: MCP tool surface (LJ-044)
+import { ensureMcpSchema } from './src/mcp/credentials.js'; // L3.3: MCP credential + audit tables (idempotent)
+import { ensureMcpAuditSchema, runAudited, recordRefusal } from './src/mcp/audit.js'; // L9.15: single audit mechanism
 import { craftOutreach, type LeadProfile, type OutreachContext } from './src/services/visionStrategist.js';
 import { ProtocolManager, type ClassifyOptions } from './src/services/protocolManager.js';
 import { verifyEmailSMTP, verifyPhoneHLR, verifyRegionalHQ } from './src/services/jinHandsVerifier.js';
@@ -234,7 +262,13 @@ Object.defineProperty(LayerModule.prototype, "handle", {
 
 patchRouterParam();
 
-dotenv.config();
+// Honour DOTENV_CONFIG_PATH when set: throwaway test servers point it at a
+// nonexistent file so no real .env (and therefore no real mail credential)
+// is read. Plain dotenv.config() ignores that variable — it is only honoured
+// by the dotenv/config preload entry — so without this the child servers
+// silently reloaded app/.env and inherited its SMTP/AgentMail configuration.
+// Unset (production) keeps the default .env behaviour unchanged.
+dotenv.config(process.env.DOTENV_CONFIG_PATH ? { path: process.env.DOTENV_CONFIG_PATH } : undefined);
 
 // AI-backed routes must fail closed with 503 when the configured provider is
 // missing/unreachable (CI has no model key). Do not report that as a 500 server
@@ -254,6 +288,10 @@ function providerErrorResponse(res: any, error: unknown, message: string) {
   // an argument at :4668/:5440 and used bare at :6520. Guard it here so a reply
   // already sent by the handler or by any wrapper cannot raise ERR_HTTP_HEADERS_SENT.
   if (res.headersSent || res.writableEnded) return;
+  // L4.3: a budget/attribution refusal is a 402 with the typed code, not a 500.
+  if (error instanceof UsageError) {
+    return res.status(402).json({ error: error.message, code: error.code });
+  }
   if (isProviderUnavailable(error)) {
     return res.status(503).json({ error: 'AI provider unavailable', code: 'provider_unavailable' });
   }
@@ -262,6 +300,13 @@ function providerErrorResponse(res: any, error: unknown, message: string) {
 
 // --- FOUNDER MODE Configuration ---
 const FOUNDER_EMAIL = process.env.FOUNDER_EMAIL || '';
+// Honest founder check in every mode. This previously returned true for
+// everyone under NODE_ENV=test (e32781f) to make the auth limiter skip the
+// suite — but that also registered every test user as founder/admin with no
+// trial-credit grant and bypassed every credit/admin gate, breaking the
+// credit-integrity and admin-gate suites. The limiter no longer needs it:
+// it is not applied at all in test mode, and its skip predicate already
+// returns true there directly.
 const isFounder = (email?: string | null) =>
   !!FOUNDER_EMAIL && typeof email === 'string' && email.toLowerCase() === FOUNDER_EMAIL.toLowerCase();
 
@@ -403,6 +448,13 @@ function safeSecretEqual(provided: unknown, expected: string): boolean {
   const a = createHash('sha256').update(provided, 'utf8').digest();
   const b = createHash('sha256').update(expected, 'utf8').digest();
   return timingSafeEqual(a, b);
+}
+
+// Constant-time compare of two secrets: SHA-256 both to fixed-length
+// buffers and hand them to the MCP module's safeEqualHex (timingSafeEqual),
+// so no string equality and no length short-circuit on the token.
+function sha256Hex(value: string): string {
+  return createHash('sha256').update(value, 'utf8').digest('hex');
 }
 
 // --- Subscription Status Helper ---
@@ -851,6 +903,37 @@ app.use('/api/verify', writeLimiter);             // canonical name; no handler 
 app.use('/api/verify-lead', writeLimiter);
 app.use('/api/pdpl', writeLimiter);               // covers /basis and /withdraw
 
+// L4.5: the public booking route is rate-bound per client IP. Same library and
+// same app.use(prefix, limiter) shape as authLimiter/writeLimiter; a dedicated
+// instance so a booking flood cannot spend the CRM write budget or exhaust the
+// auth budget. Test builds keep a small, explicit ceiling so a burst is provable.
+const bookingLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: process.env.NODE_ENV === 'test' ? 10 : 20,
+  message: { error: 'Too many booking requests. Please wait a few minutes and try again.' },
+});
+// --- Rate limiting for the bounce/complaint webhook (L2.10) -------------------
+// Providers retry a webhook when a delivery is slow or failed, and anyone
+// holding the shared secret can replay it deliberately. Without a bound, a
+// retry storm or a replay loop drives the soft-bounce counter and the queue
+// cancellations again. Same pattern as the auth and write limiters above:
+// express-rate-limit, one instance per route so the webhook budget is
+// independent of authenticated writes. The ceiling is per IP per minute — wide
+// enough for a single provider's retry burst, and a 429 makes the provider
+// resend later rather than lose the event.
+const WEBHOOK_RATE_LIMIT_MAX = 120;
+const webhookLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: WEBHOOK_RATE_LIMIT_MAX,
+  message: {
+    error: 'webhook_rate_limited',
+    message: 'Too many webhook events. Retry shortly; the provider will resend.',
+  },
+});
+// Mounted before the route: a rejection never reaches the handler, so a 429
+// neither consumes nor writes a dedupe/event record.
+app.use("/api/webhooks/email-events", webhookLimiter);
+
 // Liveness: proves the process is up and nothing about dependencies. It must
 // stay 200 even when the database is unreachable, or an orchestrator would
 // restart a healthy process on every database blip.
@@ -860,34 +943,13 @@ app.get("/api/health", createLivenessHandler({ version: APP_VERSION }));
 // version this build expects; otherwise 503 with a named reason. A fresh boot
 // before the schema is applied, or with the database unreachable, reports
 // ready=false here instead of a bare failure.
-const readinessChecks: ReadinessCheck[] = [
-  {
-    name: "database",
-    check: () => {
-      if (!db) return "database_not_initialized";
-      try {
-        db.prepare("SELECT 1").get();
-        return null;
-      } catch (error) {
-        return `database_unreachable: ${(error as Error).message}`;
-      }
-    },
-  },
-  {
-    name: "schema",
-    check: () => {
-      if (!db) return "database_not_initialized";
-      try {
-        const version = db.pragma("user_version", { simple: true }) as number;
-        return version === EXPECTED_SCHEMA_VERSION
-          ? null
-          : `schema_version_mismatch: expected ${EXPECTED_SCHEMA_VERSION}, found ${version}`;
-      } catch (error) {
-        return `schema_unreadable: ${(error as Error).message}`;
-      }
-    },
-  },
-];
+// Readiness: 200 only when the database answers SELECT 1 AND carries every
+// table/column this build requires at the expected schema version; otherwise
+// 503 with the failing dependency named. Checks are built from the live `db`
+// handle via a getter (the handle is assigned during init below, after this
+// route is registered). user_version alone is not enough — a wrong or
+// half-migrated file can carry version 1 with a column dropped (L10.6).
+const readinessChecks: ReadinessCheck[] = createDbReadinessChecks(() => db);
 
 // LJ-14.2: keep the readiness gauge in step with the probe that just ran, so
 // the not_ready alert evaluates live state, not a stale setter.
@@ -938,42 +1000,93 @@ function healthGatewayKey(): string {
   return _healthGatewayKey;
 }
 
-function getLiveProviderInfo() {
+function resolveProviderHealthInput(): ProviderHealthInput {
   const configuredProvider = (process.env.LEADJIN_PROVIDER || 'ollama').toLowerCase();
-  const keyEnv = HEALTH_PROVIDER_KEY_ENV[configuredProvider];
-  const keyRequired = configuredProvider !== 'ollama' && !!keyEnv;
-  const keyFound = configuredProvider === 'ollama'
-    ? true
-    : (keyEnv === '__gateway__' ? !!healthGatewayKey() : !!(process.env[keyEnv!] || '').trim());
-  // getGenAI() falls back to local Ollama when a keyed provider has no key.
-  const provider = (keyRequired && !keyFound) ? 'ollama' : configuredProvider;
-  const model = HEALTH_PROVIDER_MODEL[provider] || HEALTH_PROVIDER_MODEL.ollama;
-  // The local model is opt-in since the 2026-12-09 ruling: the AI call path
-  // throws model_not_configured for Ollama in production unless
-  // LEADJIN_LOCAL_MODEL=on. Health must report that, not claim it is operational.
+  const localModelSetting = process.env.LEADJIN_LOCAL_MODEL || '';
   const localAllowed =
-    (process.env.LEADJIN_LOCAL_MODEL || '').trim().toLowerCase() === 'on' ||
-    process.env.NODE_ENV === 'test';
-  const localBlocked = provider === 'ollama' && !localAllowed;
+    localModelSetting.trim().toLowerCase() === 'on' || process.env.NODE_ENV === 'test';
+  const keyEnvName =
+    configuredProvider === 'gateway'
+      ? 'API_SERVER_KEY'
+      : (HEALTH_PROVIDER_KEY_ENV[configuredProvider] ?? null);
+  const keyFound =
+    configuredProvider === 'ollama'
+      ? true
+      : configuredProvider === 'gateway'
+        ? !!healthGatewayKey()
+        : !!(keyEnvName && (process.env[keyEnvName] || '').trim());
+  // Mirror genaiClient.createGenAIClient: a keyed free provider with no key
+  // falls back to local Ollama only when local models are allowed; the
+  // gateway never silently downgrades. Otherwise the configured provider
+  // stands and the health report names the missing key env var.
+  let provider = configuredProvider;
+  if (
+    configuredProvider !== 'ollama' &&
+    configuredProvider !== 'gateway' &&
+    !keyFound &&
+    localAllowed &&
+    keyEnvName
+  ) {
+    provider = 'ollama';
+  }
   return {
-    configuredProvider,                  // raw LEADJIN_PROVIDER value
-    provider,                            // provider actually serving AI calls
-    model,                               // default model for the live provider
-    // "credential satisfied": Ollama needs no key, so it is never 'not configured'.
+    configuredProvider,
+    provider,
+    model: HEALTH_PROVIDER_MODEL[provider] || HEALTH_PROVIDER_MODEL.ollama,
     keyPresent: provider === 'ollama' ? true : keyFound,
     keyRequired: provider !== 'ollama',
-    configured: !localBlocked,           // a provider that cannot answer is not configured
-    ready: !localBlocked,
-    ...(localBlocked
-      ? { reason: 'local_model_disabled: connect your own model in Settings → AI connection' }
-      : {}),
-    fallback: provider !== configuredProvider,
+    keyEnvName: provider === 'ollama' ? null : keyEnvName,
+    localModelSetting,
+    nodeEnv: process.env.NODE_ENV,
   };
 }
 
-app.get("/api/health/provider", (req, res) => {
-  res.json({ status: "ok", ...getLiveProviderInfo(), timestamp: new Date().toISOString() });
-});
+// Bounded provider probe: one cheap GET (model list / ollama tags), 750 ms
+// timeout, result cached 5 s so polling the endpoint stays cheap. Only the
+// error class can reach the response body — never a message or a key.
+const PROVIDER_PROBE_URL: Record<string, string> = {
+  ollama: 'http://localhost:11434/api/tags',
+  gateway: 'http://127.0.0.1:8645/v1/models',
+  openrouter: 'https://openrouter.ai/api/v1/models',
+  together: 'https://api.together.xyz/v1/models',
+  nvidia: 'https://integrate.api.nvidia.com/v1/models',
+  nous: 'https://inference-api.nousresearch.com/v1/models',
+};
+const providerProbeCache = new Map<string, { at: number; result: ProviderProbeResult }>();
+
+async function probeLiveProvider(input: ProviderHealthInput): Promise<ProviderProbeResult> {
+  const cacheKey = `${input.configuredProvider}->${input.provider}`;
+  const cached = providerProbeCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < 5000) return cached.result;
+  const url = PROVIDER_PROBE_URL[input.provider];
+  let result: ProviderProbeResult;
+  if (!url) {
+    result = { ok: false, errorClass: 'unknown_provider' };
+  } else {
+    const headers: Record<string, string> = {};
+    const key =
+      input.provider === 'gateway'
+        ? healthGatewayKey()
+        : input.keyEnvName
+          ? (process.env[input.keyEnvName] || '').trim()
+          : '';
+    if (key) headers.Authorization = `Bearer ${key}`;
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(750), headers });
+      await res.body?.cancel().catch(() => undefined);
+      result = res.ok ? { ok: true } : { ok: false, errorClass: `HTTP_${res.status}` };
+    } catch (error) {
+      result = { ok: false, errorClass: sanitizeErrorClass(error) };
+    }
+  }
+  providerProbeCache.set(cacheKey, { at: Date.now(), result });
+  return result;
+}
+
+app.get("/api/health/provider", createProviderHealthHandler({
+  resolveInput: resolveProviderHealthInput,
+  probe: probeLiveProvider,
+}));
 
 // --- Scoped driver service token ------------------------------------------
 // The app ISSUES a short-lived, HMAC-signed token to a trusted agent (Jin) and
@@ -1252,6 +1365,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS leads (
     lead_id TEXT PRIMARY KEY,
     user_id INTEGER,
+    tenant_id INTEGER NOT NULL,
     name TEXT,
     title TEXT,
     company TEXT,
@@ -1398,6 +1512,20 @@ db.exec(`
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
 
+  -- Mail account storage (L9.15): the mail routes write/read this table, but
+  -- no schema path created it, so create/delete returned 500. Idempotent, same
+  -- boot DDL as every other table.
+  CREATE TABLE IF NOT EXISTS mail_accounts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    address TEXT NOT NULL,
+    smtp_host TEXT NOT NULL,
+    smtp_pass_enc TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (user_id, address)
+  );
+  CREATE INDEX IF NOT EXISTS idx_mail_accounts_user ON mail_accounts (user_id);
+
   -- Harvest job ledger for the asynchronous hunt. One row per POST; the row
   -- moves running -> done | failed and is reaped if a process dies mid-flight.
   CREATE TABLE IF NOT EXISTS harvest_jobs (
@@ -1520,6 +1648,30 @@ ensureSuppressionSchema(db);
 // without one is rehashed on first use (see findByRawToken). Plaintext is
 // cleared by the writers below; legacy reads clear it on rehash.
 ensureHashedTokenSchema(db);
+// L10.1: additive, idempotent boot guard. Adds any required column an existing
+// database lacks (PRAGMA table_info then ALTER TABLE ADD COLUMN, one
+// transaction). Never drops, renames or rewrites data; a complete no-op when
+// every column is present. Logs the exact outcome for the evidence report.
+{
+  const bootColumns = ensureBootColumns(db);
+  const added = bootColumns.filter((row) => row.action === 'added');
+  const skipped = bootColumns.filter((row) => row.action === 'skipped-table-absent');
+  const present = bootColumns.filter((row) => row.action === 'present');
+  if (added.length > 0) {
+    console.log(`[BootColumns] added: ${added.map((row) => `${row.table}.${row.column}`).join(', ')}`);
+  }
+  if (added.length === 0) {
+    console.log(
+      `[BootColumns] no-op: nothing to add (${present.length} present, ${skipped.length} table(s) absent)`,
+    );
+  } else if (skipped.length > 0) {
+    console.log(
+      `[BootColumns] skipped (table absent, created by migration/boot DDL): ${skipped
+        .map((row) => row.table)
+        .join(', ')}`,
+    );
+  }
+}
 // Autopilot v1 schema boot — idempotent CREATE TABLE IF NOT EXISTS, same DB handle.
 ensureConsentSchema(db);
 ensureAutopilotRunsSchema(db);
@@ -2045,7 +2197,7 @@ app.post("/api/auth/forgot", async (req, res) => {
   const resetUrl = `${appUrl}/api/auth/reset?reset=${token}`;
   const body = `<p>Click the link below to reset your password. It expires in 1 hour.</p><p><a href="${resetUrl}">${resetUrl}</a></p><p>If you didn't request this, ignore this email.</p>`;
 
-  if (!resolveMailTransport()) {
+  if (!resolveMailTransport(db, user.id, Boolean(transporter))) {
     // Do not answer 200 for a mail that cannot be sent. The token is still
     // issued, but the queue row is FAILED with the reason, so nothing sits
     // PENDING pretending a delivery is coming.
@@ -2083,17 +2235,53 @@ app.post("/api/auth/reset", async (req, res) => {
   if (password.length < 8) return res.status(400).json({ error: "password must be at least 8 characters" });
 
   const row = findByRawToken(db, 'password_reset_tokens', token) as any;
-  if (!row || Number(row.used) !== 0 || isExpired(row.expires_at)) return res.status(400).json({ error: "invalid or expired token" });
+  if (!row || Number(row.used) !== 0 || isExpired(row.expires_at)) {
+    // L9.15: a refused reset is audited without the token or the new password.
+    try {
+      recordRefusal(db, {
+        actorType: 'user',
+        actorId: 'unknown',
+        action: 'auth.password.reset',
+        targetType: 'user',
+        targetId: 'unknown',
+        refusalReason: 'invalid_or_expired_reset_token',
+      });
+    } catch {
+      return res.status(500).json({ error: "internal server error" });
+    }
+    return res.status(400).json({ error: "invalid or expired token" });
+  }
 
   const password_hash = await hashPassword(password);
-  db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(password_hash, row.user_id);
-  // Delete used token instead of just marking as used
-  db.prepare("DELETE FROM password_reset_tokens WHERE id = ?").run(row.id);
-  // Invalidate all existing sessions for security
-  db.prepare("DELETE FROM sessions WHERE user_id = ?").run(row.user_id);
-  // The 60 s session cache would otherwise keep those tokens usable: drop the
-  // cached entries for this user as well as the rows.
-  revokeCachedSessions(row.user_id);
+
+  // L9.15: the password change, the token destruction and the session
+  // invalidation commit with the audit row in one transaction. The new
+  // password is never read into the row.
+  const result = runAudited(
+    db,
+    {
+      actorType: 'user',
+      actorId: String(row.user_id),
+      action: 'auth.password.reset',
+      targetType: 'user',
+      targetId: String(row.user_id),
+    },
+    () => {
+      db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(password_hash, row.user_id);
+      // Delete used token instead of just marking as used
+      db.prepare("DELETE FROM password_reset_tokens WHERE id = ?").run(row.id);
+      // Invalidate all existing sessions for security
+      db.prepare("DELETE FROM sessions WHERE user_id = ?").run(row.user_id);
+      // The 60 s session cache would otherwise keep those tokens usable: drop the
+      // cached entries for this user as well as the rows.
+      revokeCachedSessions(row.user_id);
+      return { ok: true as const, value: { userId: row.user_id } };
+    },
+  );
+
+  if (result.ok === false) {
+    return res.status(400).json({ error: "reset refused" });
+  }
 
   res.json({ status: "ok" });
 });
@@ -2156,8 +2344,28 @@ app.get("/api/user/api-key", (req, res) => {
 app.delete("/api/user/api-key", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
-  db.prepare("UPDATE users SET api_key = NULL WHERE id = ?").run(user.id);
-  res.json({ status: "ok", message: "API key removed" });
+
+  // L9.15: revoking the stored API key (a credential) and its audit row
+  // commit in one transaction.
+  const result = runAudited(
+    db,
+    {
+      actorType: 'user',
+      actorId: String(user.id),
+      action: 'api_key.revoke',
+      targetType: 'api_key',
+      targetId: String(user.id),
+    },
+    () => {
+      const row = db.prepare("SELECT api_key FROM users WHERE id = ?").get(user.id) as { api_key: string | null } | undefined;
+      if (!row) return { ok: false as const, reason: 'user_not_found' };
+      db.prepare("UPDATE users SET api_key = NULL WHERE id = ?").run(user.id);
+      return { ok: true as const, value: { userId: user.id, already_absent: row.api_key === null } };
+    },
+  );
+
+  if (result.ok === false) return res.status(404).json({ error: "user not found" });
+  res.json({ status: "ok", message: "API key removed", already_absent: result.value.already_absent });
 });
 
 // --- Gemini API Key Management ---
@@ -2384,22 +2592,57 @@ app.use((req, res, next) => {
 app.use((req, res, next) => {
   const user = getUserFromTokenCached(req);
   // Plain SELECT of the caller's workspace — never created as a side effect.
-  // If the table is missing on a pre-migration-2 database the tenant is null
-  // and model calls still attribute by user id; the boot migrator owns the
-  // schema, so this is only a safety net for a stale handle.
+  // Two distinct "no tenant" cases must not be conflated (they were, and the
+  // conflation broke every authenticated model call on a pre-tenancy DB):
+  //   - the client_workspaces table does not exist yet (a database that
+  //     predates migration 0002): tenancy is not modelled there, so the call
+  //     attributes by user id with a null tenant — the original L4.2 safety
+  //     net. Per-user isolation (the BYOK key, the budget) is unaffected.
+  //   - the table exists but the caller has no workspace row: the tenant is
+  //     genuinely unresolvable on a tenancy-modelled deployment, so the
+  //     caller context is published as anonymous and the call is refused
+  //     (L4.3 proof (c)).
+  let tenantSchemaPresent = false;
+  try {
+    tenantSchemaPresent = Boolean(
+      db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'client_workspaces'")
+        .get(),
+    );
+  } catch {
+    tenantSchemaPresent = false;
+  }
   let tenantId: string | null = null;
-  if (user?.id) {
+  let tenantResolvable = false;
+  if (user?.id && tenantSchemaPresent) {
     try {
       const tenantRow = db
         .prepare('SELECT id FROM client_workspaces WHERE user_id = ? ORDER BY id LIMIT 1')
         .get(user.id) as { id: number } | undefined;
-      tenantId = tenantRow ? String(tenantRow.id) : null;
+      if (tenantRow) {
+        tenantId = String(tenantRow.id);
+        tenantResolvable = true;
+      }
     } catch {
-      tenantId = null;
+      // A failed lookup on a tenancy-modelled DB leaves the tenant
+      // unresolvable: refuse rather than attribute with a null tenant.
+      tenantResolvable = false;
     }
   }
+  // A ledger row must carry the caller's tenant. With no resolvable tenant
+  // on a tenancy-modelled deployment the caller context is published as
+  // anonymous, so requireCallerIdentity() throws UnattributedCallError and
+  // the call is refused — never attributed to a default user or plan.
+  // (L4.3 proof (c).) On a pre-tenancy DB (no client_workspaces table) the
+  // authenticated user id still attributes the call, with a null tenant.
+  const context =
+    user?.id && tenantResolvable
+      ? { userId: user.id, tenantId }
+      : user?.id && !tenantSchemaPresent
+        ? { userId: user.id, tenantId: null }
+        : { userId: null, tenantId: null };
   runWithCallerContext(
-    user?.id ? { userId: user.id, tenantId } : { userId: null, tenantId: null },
+    context,
     () => {
       res.on('finish', () => clearCallerContext());
       next();
@@ -2475,6 +2718,13 @@ app.use('/api/dataset', createDatasetRouter({ getUserFromToken: getUserFromToken
 // Declarative tools (list_leads, get_lead, search_leads) served over
 // authenticated Streamable HTTP. Credentials are bound to one user + one
 // client workspace, stored hashed, and revoked with no cache in the path.
+// ensureMcpSchema is idempotent and creates mcp_credentials plus the L3.3
+// mcp_admin_audit table before the router can write an audit row.
+// The audit table is also created here (L9.15), before the MCP admin route and
+// every destructive product route can run, so an action can never commit
+// without its row (src/mcp/audit.ts — the single audit mechanism).
+ensureMcpSchema(db);
+ensureMcpAuditSchema(db);
 app.use('/api/mcp', createMcpRouter({ db, adminSecret: process.env.LEADJIN_ADMIN_SECRET }));
 
 // Shared admin guard helper - requires BOTH admin secret AND valid user session with is_admin flag
@@ -2497,9 +2747,41 @@ const requireAdmin = (req: express.Request, res: express.Response): boolean => {
   if (!user) { res.status(401).json({ error: "unauthorized" }); return false; }
   if (!user.is_admin) { adminDenied(res, "forbidden"); return false; }
   if (!safeSecretEqual(req.headers['x-admin-secret'], adminSecret)) { adminDenied(res, "forbidden"); return false; }
-
+  // Attach the acting administrator so audit rows carry the real user id.
+  res.locals.adminUser = user;
   return true;
 };
+
+// Admin: end every session a named user holds, across all devices, in one
+// transaction. Gated by the same requireAdmin as the rest of /api/admin
+// (admin secret + authenticated admin session). The audit row is written
+// inside the revocation transaction, so the count and the revocation agree.
+app.post("/api/admin/users/:userId/signout-everywhere", (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const userId = Number(req.params.userId);
+  if (!Number.isInteger(userId) || userId <= 0) {
+    return res.status(400).json({ error: "invalid_request", message: "userId must be a positive integer" });
+  }
+  const admin = getUserFromTokenCached(req);
+  const target = db.prepare("SELECT id, email FROM users WHERE id = ?").get(userId) as
+    | { id: number; email: string }
+    | undefined;
+  if (!target) return res.status(404).json({ error: "user_not_found" });
+  const result = signOutEverywhere(db, userId, {
+    actorType: "admin",
+    actorId: admin?.id ?? null,
+    actorEmail: admin?.email ?? null,
+    eventReason: "admin_sign_out_everywhere",
+  });
+  res.json({
+    status: "ok",
+    ended: result.ended,
+    sessions_terminated: result.sessionsTerminated,
+    audit_event_id: result.auditEventId,
+    target_user_id: target.id,
+    target_email: target.email,
+  });
+});
 
 // Admin: set subscription plan (protected by LEADJIN_ADMIN_SECRET)
 app.post("/api/admin/set-plan", (req, res) => {
@@ -2508,11 +2790,33 @@ app.post("/api/admin/set-plan", (req, res) => {
   if (!email || !plan) return res.status(400).json({ error: "email and plan required" });
   if (!['free', 'basic', 'pro', 'trial'].includes(plan)) return res.status(400).json({ error: "plan must be free, basic, pro, or trial" });
   const limit = (plan === 'pro' || plan === 'trial') ? -1 : plan === 'basic' ? 100 : 10;
-  db.prepare("UPDATE users SET subscription_plan = ?, monthly_searches_limit = ?, subscription_expires_at = ?, upgraded_at = CURRENT_TIMESTAMP WHERE email = ?")
-    .run(plan, limit, expires_at || null, email);
-  const user = db.prepare("SELECT id, email, subscription_plan, monthly_searches_limit FROM users WHERE email = ?").get(email);
-  if (!user) return res.status(404).json({ error: "user not found" });
-  res.json({ status: "updated", user });
+  const admin = res.locals.adminUser as { id: number };
+
+  // L9.15: the plan change and its audit row commit in one transaction. A
+  // refused target writes a refusal row and no change.
+  const result = runAudited(
+    db,
+    {
+      actorType: 'admin',
+      actorId: String(admin.id),
+      action: 'admin.plan.set',
+      targetType: 'user',
+      targetId: String(email),
+    },
+    () => {
+      const existing = db.prepare("SELECT id FROM users WHERE email = ?").get(email);
+      if (!existing) return { ok: false as const, reason: 'user_not_found' };
+      db.prepare("UPDATE users SET subscription_plan = ?, monthly_searches_limit = ?, subscription_expires_at = ?, upgraded_at = CURRENT_TIMESTAMP WHERE email = ?")
+        .run(plan, limit, expires_at || null, email);
+      const user = db.prepare("SELECT id, email, subscription_plan, monthly_searches_limit FROM users WHERE email = ?").get(email);
+      return { ok: true as const, value: user };
+    },
+  );
+
+  if (result.ok === false) {
+    return res.status(404).json({ error: "user not found" });
+  }
+  res.json({ status: "updated", user: result.value });
 });
 
 // Admin: legacy set-tier (kept for backwards compat)
@@ -2522,11 +2826,33 @@ app.post("/api/admin/set-tier", (req, res) => {
   if (!email || !tier) return res.status(400).json({ error: "email and tier required" });
   const plan = tier === 'pro' ? 'pro' : 'basic';
   const limit = plan === 'pro' ? -1 : 100;
-  db.prepare("UPDATE users SET subscription_plan = ?, monthly_searches_limit = ?, upgraded_at = CURRENT_TIMESTAMP WHERE email = ?")
-    .run(plan, limit, email);
-  const user = db.prepare("SELECT id, email, subscription_plan FROM users WHERE email = ?").get(email);
-  if (!user) return res.status(404).json({ error: "user not found" });
-  res.json({ status: "updated", user });
+  const admin = res.locals.adminUser as { id: number };
+
+  // L9.15: same atomic guarantee as set-plan; the legacy path is audited
+  // under its own stable action name so the two are distinguishable.
+  const result = runAudited(
+    db,
+    {
+      actorType: 'admin',
+      actorId: String(admin.id),
+      action: 'admin.tier.set',
+      targetType: 'user',
+      targetId: String(email),
+    },
+    () => {
+      const existing = db.prepare("SELECT id FROM users WHERE email = ?").get(email);
+      if (!existing) return { ok: false as const, reason: 'user_not_found' };
+      db.prepare("UPDATE users SET subscription_plan = ?, monthly_searches_limit = ?, upgraded_at = CURRENT_TIMESTAMP WHERE email = ?")
+        .run(plan, limit, email);
+      const user = db.prepare("SELECT id, email, subscription_plan FROM users WHERE email = ?").get(email);
+      return { ok: true as const, value: user };
+    },
+  );
+
+  if (result.ok === false) {
+    return res.status(404).json({ error: "user not found" });
+  }
+  res.json({ status: "updated", user: result.value });
 });
 
 // Admin: list all users
@@ -2570,6 +2896,8 @@ app.get("/api/admin/dashboard", (req, res) => {
   const env = {
     googleOAuth: !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
     smtp: !!process.env.SMTP_HOST,
+    // Global health endpoint: no tenant is in scope, so this reports the
+    // process default (env), not any tenant's credential.
     agentmail: agentMailConfigured(),
     mailTransport: process.env.SMTP_HOST ? 'smtp' : (agentMailConfigured() ? 'agentmail' : 'none'),
     adminSecret: !!process.env.LEADJIN_ADMIN_SECRET,
@@ -2671,8 +2999,17 @@ async function enrichWithConcurrencyLimit<T>(
 // --- Self-Reliant Email Enrichment Pipeline ---
 async function enrichLeadEmail(
   lead: any,
-  apiKey: string
-): Promise<{ email: string | null; verified: boolean; source: string }> {
+  apiKey: string,
+): Promise<{ email: string | null; verified: boolean; source: string; providerError?: string }> {
+  // L9.13: the model legs used to swallow provider failures entirely, so the
+  // caller could not tell "provider answered, found nothing" from "provider
+  // failed (502)" — and billed the resulting pattern guess either way. The
+  // first provider failure is now carried back on the result so the caller can
+  // answer honestly (502, nothing billed) instead of guessing-and-billing.
+  let providerError: string | null = null;
+  const noteProviderError = (e: any): void => {
+    if (!providerError) providerError = String((e as Error)?.message ?? e).slice(0, 300);
+  };
 
   // ── STEP 1: Google Search for public email ──────────────────────────────────
   try {
@@ -2703,6 +3040,7 @@ You have NO live web access in this environment — do not claim to have searche
       return { email: emailMatch[0], verified: false, source: 'google_search_ungrounded' };
     }
   } catch (e: any) {
+    noteProviderError(e);
     console.warn('[Enrichment] Gemini search failed:', (e as Error).message);
   }
 
@@ -2732,6 +3070,7 @@ You have NO live web access in this environment — do not claim to have searche
         domain = domainMatch[1];
       }
     } catch (e: any) {
+      noteProviderError(e);
       console.warn('[Enrichment] Domain lookup failed:', (e as Error).message);
     }
   }
@@ -2814,10 +3153,10 @@ You have NO live web access in this environment — do not claim to have searche
     const last = nameParts[nameParts.length - 1] || '';
     if (first && last) {
       const bestGuess = `${first}.${last}@${domain}`;
-      return { email: bestGuess, verified: false, source: 'pattern_guess' };
+      return { email: bestGuess, verified: false, source: 'pattern_guess', ...(providerError ? { providerError } : {}) };
     }
   }
-  return { email: null, verified: false, source: 'not_found' };
+  return { email: null, verified: false, source: 'not_found', ...(providerError ? { providerError } : {}) };
 }
 
 async function smtpVerify(email: string, domain: string): Promise<boolean> {
@@ -2967,6 +3306,10 @@ If no LinkedIn profile found, return NULL. You have NO live web access here — 
 
     return null;
   } catch (e: any) {
+    // A budget/attribution refusal is a product outcome, never a "no LinkedIn
+    // found": rethrow it so the route can answer 402 with the typed code
+    // (L4.3 proof (b)). Provider failures still fall through to null.
+    if (e instanceof UsageError) throw e;
     console.warn('[LinkedIn Discovery] Failed:', (e as Error).message);
     return null;
   }
@@ -3381,15 +3724,38 @@ app.post("/api/leads/enrich", async (req, res) => {
   if (!founderUser) {
     const creditCheck = checkEnrichmentCredits(user.id, 1);
     if (!creditCheck.hasCredits) {
-      return res.status(402).json({ error: "Insufficient enrichment credits", balance: creditCheck.balance, needed: 1 });
+      return res.status(402).json({ error: "Insufficient enrichment credits", code: "budget_exceeded", balance: creditCheck.balance, needed: 1 });
     }
   }
 
-  // Track whether THIS run debited a credit, so refunds only reverse a real charge.
+  // L9.13 settle-exactly-once: this handler used to debit inside the nested
+  // waterfall try (whose catch only logged and fell through to a SECOND debit
+  // path), so a throw there left the first debit posted with no refund. Now
+  // the waterfall and the fallback only PRODUCE a candidate — neither debits,
+  // responds, nor settles. Exactly one debit site sits below, guarded by
+  // `settled`, and the outer catch refunds it iff this request actually posted
+  // it (`debited`, set only from debitEnrichmentCredits' posted result).
+  // debitEnrichmentCredits is idempotent per reference inside its transaction,
+  // so a concurrent duplicate for the same lead cannot post a second debit.
   let debited = false;
+  let settled = false;
+  // Stable idempotency reference: the caller's lead_id when supplied, else a
+  // deterministic per-user/per-lead key so duplicates settle once either way.
+  const debitReference: string =
+    lead.lead_id != null && String(lead.lead_id) !== ''
+      ? String(lead.lead_id)
+      : `enrich:${user.id}:${String(lead.name).toLowerCase()}|${String(lead.company).toLowerCase()}|${String(lead.domain ?? lead.website ?? '').toLowerCase()}`;
 
   try {
-    // Try waterfall enrichment first (if any providers are configured)
+    type Candidate = { email: string; verified: boolean; source: string };
+    let candidate: Candidate | null = null;
+    let guess: Candidate | null = null;
+    let waterfallError: string | null = null;
+    let fallbackProviderError: string | null = null;
+
+    // Try waterfall enrichment first (if any providers are configured). No
+    // debit and no response inside this try: a throw here records the failure
+    // and falls through to the fallback with nothing posted to settle.
     const activeProviders = waterfallEnrichment.getActiveProviders();
     if (activeProviders.length > 0) {
       try {
@@ -3398,38 +3764,114 @@ app.post("/api/leads/enrich", async (req, res) => {
           company: lead.company,
           domain: lead.domain,
         });
-        if (waterfallResult && waterfallResult.email) {
-          // Debit 1 credit on email found (no charge for misses)
-          if (!founderUser) {
-            debitEnrichmentCredits(user.id, 1, 'email_enrichment', `Email enrichment for ${lead.name} at ${lead.company}`, lead.lead_id);
-          }
-          return replyOnce(res)(200, {
-            lead_id: lead.lead_id,
+        if (waterfallResult?.email?.value) {
+          const wf: Candidate = {
             email: waterfallResult.email.value,
-            email_verified: waterfallResult.email.verified,
-            email_source: waterfallResult.email.source,
-          });
+            verified: waterfallResult.email.verified,
+            source: waterfallResult.email.source,
+          };
+          if (wf.source === 'pattern_guess') guess = wf;
+          else candidate = wf;
         }
       } catch (waterfallErr: any) {
-        console.warn('[Enrichment] Waterfall failed, falling back to Gemini:', waterfallErr.message);
+        waterfallError = String(waterfallErr?.message ?? waterfallErr).slice(0, 300);
+        console.warn('[Enrichment] Waterfall failed, falling back to Gemini:', waterfallError);
       }
     }
 
-    // Fall back to existing Gemini pipeline
-    const result = await enrichLeadEmail(lead, apiKey ?? '');
-    // Debit 1 credit only if email was found (no charge for misses)
-    if (result.email && !founderUser) {
-      debitEnrichmentCredits(user.id, 1, 'email_enrichment', `Email enrichment for ${lead.name} at ${lead.company}`, lead.lead_id);
-      debited = true;
+    // Fall back to existing Gemini pipeline only when nothing billable arrived.
+    if (!candidate) {
+      const result = await enrichLeadEmail(lead, apiKey ?? '');
+      if (result.providerError) fallbackProviderError = result.providerError;
+      if (result.email && result.source !== 'pattern_guess') {
+        candidate = { email: result.email, verified: result.verified, source: result.source };
+      } else if (result.email) {
+        guess ??= { email: result.email, verified: result.verified, source: result.source };
+      }
     }
-    replyOnce(res)(200, { lead_id: lead.lead_id, email: result.email, email_verified: result.verified, email_source: result.source });
+
+    const notBilled = { billed: false, charged: false } as const;
+
+    // Billable delivery: settle exactly once, then answer 200.
+    if (candidate) {
+      let charged = false;
+      if (!founderUser && !settled) {
+        settled = true;
+        charged = debitEnrichmentCredits(user.id, 1, 'email_enrichment', `Email enrichment for ${lead.name} at ${lead.company}`, debitReference);
+        debited = charged;
+      } else {
+        settled = true;
+      }
+      return replyOnce(res)(200, {
+        lead_id: lead.lead_id,
+        email: candidate.email,
+        email_verified: candidate.verified,
+        email_source: candidate.source,
+        billed: charged,
+        charged,
+        ...(founderUser ? { founder_bypass: true } : {}),
+        ...(!founderUser && !charged ? { duplicate: true, billing_reason: 'already_billed_for_this_lead' } : {}),
+      });
+    }
+
+    // Pattern guess: NEVER billed (L9.13). A guess is not a delivered
+    // enrichment, so it must not debit a credit on either provider path.
+    if (guess) {
+      if (fallbackProviderError) {
+        // Provider failed and nothing verified was delivered: honest non-2xx
+        // naming the failure and that nothing was billed. The guess itself is
+        // returned under `guess` (not `email`) so no client can mistake it
+        // for a delivered address.
+        return replyOnce(res)(502, {
+          lead_id: lead.lead_id,
+          email: null,
+          email_verified: false,
+          email_source: 'pattern_guess',
+          guess: guess.email,
+          guess_not_billed: true,
+          ...notBilled,
+          error: `Enrichment provider failed (${fallbackProviderError}); no verified email was delivered and nothing was billed.`,
+        });
+      }
+      // Providers answered but produced only a guess: 200 is honest only with
+      // the explicit not-billed marker.
+      return replyOnce(res)(200, {
+        lead_id: lead.lead_id,
+        email: guess.email,
+        email_verified: false,
+        email_source: 'pattern_guess',
+        guess_not_billed: true,
+        ...notBilled,
+        billing_reason: 'pattern_guess_not_delivered',
+        ...(waterfallError ? { waterfall_error: waterfallError } : {}),
+      });
+    }
+
+    // Nothing delivered. Provider failure -> 502 (nothing billed); a clean
+    // miss stays the existing 200-with-null contract, also unbilled.
+    if (fallbackProviderError) {
+      return replyOnce(res)(502, {
+        lead_id: lead.lead_id,
+        email: null,
+        email_verified: false,
+        email_source: 'error',
+        ...notBilled,
+        error: `Enrichment provider failed (${fallbackProviderError}); nothing was delivered and nothing was billed.`,
+      });
+    }
+    return replyOnce(res)(200, { lead_id: lead.lead_id, email: null, email_verified: false, email_source: 'not_found', ...notBilled });
   } catch (err: any) {
-    // Refund any credits debited during this failed enrichment run; a run that
-    // charged nothing (founder or miss) must never be reversed.
+    // Refund any credit THIS request actually posted; a run that charged
+    // nothing (founder, miss, duplicate no-op, or a debit that threw before
+    // posting) must never be reversed.
     if (debited) {
-      refundEnrichmentCredits(user.id, 1, 'email_enrichment', `Email enrichment for ${lead.name} at ${lead.company}`, lead.lead_id);
+      refundEnrichmentCredits(user.id, 1, 'email_enrichment', `Email enrichment for ${lead.name} at ${lead.company}`, debitReference);
+      debited = false;
     }
-    replyOnce(res)(500, { lead_id: lead.lead_id, email: null, email_verified: false, email_source: 'error' });
+    if (err instanceof InsufficientEnrichmentCreditsError) {
+      return replyOnce(res)(402, { error: "Insufficient enrichment credits", balance: err.balance, needed: err.needed, billed: false, charged: false });
+    }
+    return replyOnce(res)(500, { lead_id: lead.lead_id, email: null, email_verified: false, email_source: 'error', billed: false, charged: false, error: 'enrichment failed; nothing was billed (any charge posted by this request was refunded)' });
   }
 });
 
@@ -3495,7 +3937,12 @@ app.post("/api/leads/enrich-waterfall", async (req, res) => {
   }
 });
 
-// --- Waterfall: Bulk enrichment ---
+// --- Waterfall: Bulk enrichment ---------------------------------------------
+// L4.4: the batch is admitted per item through the same ledger the single path
+// uses (src/services/bulkEnrichment.ts). Items are admitted in order and each
+// one reserves before its work; a cap denial denies that item and every item
+// after it, rolls the denied item's rows back, and the response is 402 with
+// the budget error plus the per-item outcomes.
 app.post("/api/leads/enrich-bulk", async (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
@@ -3504,7 +3951,9 @@ app.post("/api/leads/enrich-bulk", async (req, res) => {
   if (!Array.isArray(leads) || leads.length === 0) {
     return res.status(400).json({ error: "leads array required" });
   }
-  // Clamp the worker pool to a fixed ceiling regardless of client input.
+  // Accepted for response compatibility. Admission is ordered per item so the
+  // cap admits exactly the items it can pay for; the pool size no longer
+  // changes which items run.
   const requestedConcurrency = Number(concurrency);
   const poolSize = Number.isFinite(requestedConcurrency) && requestedConcurrency > 0
     ? Math.min(Math.floor(requestedConcurrency), BULK_ENRICH_MAX_CONCURRENCY)
@@ -3517,52 +3966,44 @@ app.post("/api/leads/enrich-bulk", async (req, res) => {
   if (!founderUser) {
     const creditCheck = checkEnrichmentCredits(user.id, 1);
     if (!creditCheck.hasCredits) {
-      return res.status(402).json({ error: "Insufficient enrichment credits", balance: creditCheck.balance, needed: 1 });
+      return res.status(402).json({ error: "Insufficient enrichment credits", code: "budget_exceeded", balance: creditCheck.balance, needed: 1 });
     }
   }
 
   try {
-    const batchResults = await waterfallEnrichment.enrichBatch(leads, poolSize);
-    let enriched = 0;
-    let failed = 0;
-    // Collect what was actually delivered, then charge the whole batch in one
-    // transaction: a batch that cannot be fully covered is refused with 402 and
-    // nothing is debited, instead of paying for some items and driving the
-    // balance negative for the rest.
-    const delivered: Array<{ index: number; email: boolean; phone: boolean; description: string }> = [];
-    const results = batchResults.map((result, i) => {
-      const lead = leads[i];
-      if (result && result.email) {
-        enriched++;
-        if (!founderUser) {
-          delivered.push({ index: i, email: true, phone: false, description: `Bulk email enrichment for ${lead.name} at ${lead.company}` });
-        }
-        if (result.phone?.value && !founderUser) {
-          delivered.push({ index: i, email: false, phone: true, description: `Bulk phone enrichment for ${lead.name} at ${lead.company}` });
-        }
-        return {
-          name: lead.name,
-          company: lead.company,
-          email: result.email.value,
-          phone: result.phone?.value ?? null,
-          source: result.email.source,
-          verified: result.email.verified,
-        };
-      } else {
-        failed++;
-        return {
-          name: lead.name,
-          company: lead.company,
-          email: null,
-          phone: result?.phone?.value ?? null,
-          source: result?.phone?.source ?? null,
-          verified: false,
-        };
-      }
+    const run = await runBulkItems({
+      items: leads,
+      db,
+      idempotencyKey: req.get('Idempotency-Key') || (req.body as any)?.idempotency_key,
+      runItem: (lead: any) => waterfallEnrichment.enrichContact(lead),
     });
-    if (!founderUser && delivered.length > 0) {
+
+    const toResult = (lead: any, result: any) => ({
+      name: lead.name,
+      company: lead.company,
+      email: result?.email?.value ?? null,
+      phone: result?.phone?.value ?? null,
+      source: result?.email?.source ?? result?.phone?.source ?? null,
+      verified: result?.email?.verified ?? false,
+    });
+
+    // Charge what actually ran and delivered, under the batch's stable key so a
+    // retried batch cannot charge the same item twice. Denied items are not
+    // charged and were rolled back to no ledger rows.
+    const delivered: Array<{ index: number; email: boolean; phone: boolean; description: string }> = [];
+    for (const outcome of run.outcomes) {
+      if (outcome.status !== 'allowed') continue;
+      const lead = leads[outcome.index] as any;
+      const result: any = outcome.result;
+      if (!founderUser) {
+        if (result?.email) delivered.push({ index: outcome.index, email: true, phone: false, description: `Bulk email enrichment for ${lead.name} at ${lead.company}` });
+        if (result?.phone?.value) delivered.push({ index: outcome.index, email: false, phone: true, description: `Bulk phone enrichment for ${lead.name} at ${lead.company}` });
+      }
+    }
+    // A batch refused with a denial debits nothing, as on enrich-v2/bulk.
+    if (!founderUser && delivered.length > 0 && !(run.summary.denied > 0 && run.budgetError)) {
       try {
-        debitEnrichmentBatch(user.id, delivered, `enrich_bulk_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
+        debitEnrichmentBatch(user.id, delivered, run.idempotencyKey);
       } catch (err: any) {
         if (err instanceof InsufficientEnrichmentCreditsError) {
           return replyOnce(res)(402, { error: 'Insufficient enrichment credits', balance: err.balance, needed: err.needed });
@@ -3570,8 +4011,50 @@ app.post("/api/leads/enrich-bulk", async (req, res) => {
         throw err;
       }
     }
-    replyOnce(res)(200, { results, stats: { total: leads.length, enriched, failed, concurrency: poolSize, maxConcurrency: BULK_ENRICH_MAX_CONCURRENCY } });
+
+    const body = {
+      results: run.outcomes.map((outcome) => (outcome.status === 'allowed' ? toResult(leads[outcome.index], outcome.result) : null)),
+      outcomes: run.outcomes,
+      summary: run.summary,
+      stats: {
+        total: leads.length,
+        enriched: run.summary.allowed,
+        failed: run.summary.failed,
+        denied: run.summary.denied,
+        concurrency: poolSize,
+        maxConcurrency: BULK_ENRICH_MAX_CONCURRENCY,
+      },
+      replayed: run.replayed,
+    };
+
+    if (run.summary.denied > 0 && run.budgetError) {
+      return replyOnce(res)(402, {
+        error: run.budgetError.message,
+        code: 'budget_exceeded',
+        scope: run.budgetError.scope,
+        period: run.budgetError.period,
+        capMicroUsd: run.budgetError.capMicroUsd,
+        spentMicroUsd: run.budgetError.spentMicroUsd,
+        reservedMicroUsd: run.budgetError.reservedMicroUsd,
+        requestedMicroUsd: run.budgetError.requestedMicroUsd,
+        ...(run.budgetError.creditsAvailable === undefined
+          ? {}
+          : {
+              creditsAvailable: run.budgetError.creditsAvailable,
+              creditsSpent: run.budgetError.creditsSpent,
+              creditsNeeded: run.budgetError.creditsNeeded,
+            }),
+        ...body,
+      });
+    }
+    replyOnce(res)(200, body);
   } catch (err: any) {
+    if (err instanceof UnattributedCallError) {
+      return replyOnce(res)(402, { error: err.message, code: 'unattributed_call' });
+    }
+    if (err instanceof IdempotencyConflictError) {
+      return replyOnce(res)(409, { error: err.message, code: 'idempotency_conflict' });
+    }
     console.error('[enrich-bulk]', err.message);
     replyOnce(res)(500, { error: "internal server error" });
   }
@@ -3597,13 +4080,24 @@ app.post("/api/leads/enrich-v2", async (req, res) => {
   if (!founderUser) {
     const creditCheck = checkEnrichmentCredits(user.id, 1);
     if (!creditCheck.hasCredits) {
-      return res.status(402).json({ error: "Insufficient enrichment credits", balance: creditCheck.balance, needed: 1 });
+      return res.status(402).json({ error: "Insufficient enrichment credits", code: "budget_exceeded", balance: creditCheck.balance, needed: 1 });
     }
   }
 
   try {
     const input: EnrichmentInput = { name, company, domain, leadId: lead_id };
     const result = await enrichLead(input);
+
+    // L4.7: a timed-out item is not an enrichment. Do not persist it (a
+    // timeout must not clear a previously verified email) and do not charge
+    // it; the caller gets the honest timed_out shape with the stalled step.
+    if (result.status === 'timed_out') {
+      return replyOnce(res)(200, {
+        ...result,
+        timed_out: true,
+        note: 'item deadline exceeded; no enrichment stored and no credits charged',
+      });
+    }
 
     // Charge the single delivered item in one atomic transaction before the
     // enriched values are persisted: a refused charge must not write data for
@@ -3667,6 +4161,7 @@ app.post("/api/leads/enrich-v2", async (req, res) => {
 });
 
 app.post("/api/leads/enrich-v2/bulk", async (req, res) => {
+  console.error("ROUTE-ENTER-BULK");
   const user = requireAuth(req, res) as any;
   if (!user) return;
 
@@ -3681,45 +4176,62 @@ app.post("/api/leads/enrich-v2/bulk", async (req, res) => {
   const freshUser = db.prepare("SELECT email, is_founder FROM users WHERE id = ?").get(user.id) as any;
   const founderUser = freshUser?.is_founder || isFounder(freshUser?.email || '');
 
-  // A zero (or exhausted) balance must never reach enrichment: same 402 as the
-  // sibling enrich-bulk route. The full batch is re-checked atomically below,
-  // because only the delivered items are known to cost credits.
+  // R-11 credits contract for this route (restored after the L4.4 merge): a
+  // batch the caller's balance cannot cover at 1 credit per item is refused
+  // up front with 402 and writes no ledger row. L4.4's per-item admission
+  // below still governs the model budget when credits cover the batch, and
+  // the service-side per-item credits gate remains the backstop for spend
+  // racing between this check and dispatch.
   if (!founderUser) {
-    const creditCheck = checkEnrichmentCredits(user.id, 1);
+    const creditCheck = checkEnrichmentCredits(user.id, leads.length);
     if (!creditCheck.hasCredits) {
-      return res.status(402).json({ error: "Insufficient enrichment credits", balance: creditCheck.balance, needed: 1 });
+      return replyOnce(res)(402, { error: "Insufficient enrichment credits", balance: creditCheck.balance, needed: leads.length });
     }
   }
 
   try {
-    const inputs: EnrichmentInput[] = leads.map((l: any) => ({
-      name: l.name,
-      company: l.company,
-      domain: l.domain,
-      leadId: l.lead_id,
-    }));
-
-    const results = await enrichBatch(inputs, 3);
+    // L4.4: admit each item through the ledger before its work, so a cap
+    // denial denies the item and every item after it with the same 402 the
+    // single path produces, and writes no ledger row for a denied item.
+    const run = await runBulkItems({
+      items: leads,
+      db,
+      idempotencyKey: req.get('Idempotency-Key') || (req.body as any)?.idempotency_key,
+      runItem: (l: any) =>
+        enrichLead({
+          name: l.name,
+          company: l.company,
+          domain: l.domain,
+          leadId: l.lead_id,
+        }),
+      // L4.7: an item that hit its budget is reported as timed_out with the
+      // step, never as a normal enrichment.
+      isTimedOut: (r: any) =>
+        r?.status === 'timed_out'
+          ? { step: r.timedOutStep ?? 'unknown', budgetMs: r.budgetMs ?? 0, elapsedMs: r.durationMs ?? 0 }
+          : undefined,
+    });
 
     if (!founderUser) {
-      const delivered = results
-        .map((result, index) => ({
-          index,
-          email: Boolean(result?.email),
-          phone: Boolean(result?.phone),
-        }))
-        .filter((item) => item.email || item.phone)
-        .map((item) => ({
-          ...item,
-          description: `Bulk enrichment for ${inputs[item.index].name} at ${inputs[item.index].company}`,
+      const delivered = run.outcomes
+        .filter((outcome) => outcome.status === 'allowed' && (outcome.result?.email || outcome.result?.phone))
+        .map((outcome) => ({
+          index: outcome.index,
+          email: Boolean(outcome.result?.email),
+          phone: Boolean(outcome.result?.phone),
+          description: `Bulk enrichment for ${leads[outcome.index]?.name} at ${leads[outcome.index]?.company}`,
         }));
-      if (delivered.length > 0) {
-        const batchId = `enrich_v2_bulk_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+      // A batch refused with a denial debits nothing: charging the items that
+      // ran before the denial would debit a batch answered 402 below.
+      const batchRefused = run.summary.denied > 0 && run.budgetError;
+      if (!batchRefused && delivered.length > 0) {
+        // The batch's stable key, not a fresh random id: a retried batch is a
+        // replay and charges nothing twice.
         try {
           debitEnrichmentBatch(
             user.id,
             delivered.map(({ index, email, phone, description }) => ({ index, email, phone, description })),
-            batchId,
+            run.idempotencyKey,
           );
         } catch (err: any) {
           if (err instanceof InsufficientEnrichmentCreditsError) {
@@ -3727,6 +4239,8 @@ app.post("/api/leads/enrich-v2/bulk", async (req, res) => {
               error: "Insufficient enrichment credits",
               balance: err.balance,
               needed: err.needed,
+              outcomes: run.outcomes,
+              summary: run.summary,
             });
           }
           throw err;
@@ -3734,8 +4248,43 @@ app.post("/api/leads/enrich-v2/bulk", async (req, res) => {
       }
     }
 
-    replyOnce(res)(200, { results, total: results.length });
+    const body = {
+      results: run.outcomes.map((outcome) => (outcome.status === 'allowed' ? outcome.result : null)),
+      total: leads.length,
+      outcomes: run.outcomes,
+      summary: run.summary,
+      replayed: run.replayed,
+      idempotencyKey: run.idempotencyKey,
+    };
+
+    if (run.summary.denied > 0 && run.budgetError) {
+      return replyOnce(res)(402, {
+        error: run.budgetError.message,
+        code: 'budget_exceeded',
+        scope: run.budgetError.scope,
+        period: run.budgetError.period,
+        capMicroUsd: run.budgetError.capMicroUsd,
+        spentMicroUsd: run.budgetError.spentMicroUsd,
+        reservedMicroUsd: run.budgetError.reservedMicroUsd,
+        requestedMicroUsd: run.budgetError.requestedMicroUsd,
+        ...(run.budgetError.creditsAvailable === undefined
+          ? {}
+          : {
+              creditsAvailable: run.budgetError.creditsAvailable,
+              creditsSpent: run.budgetError.creditsSpent,
+              creditsNeeded: run.budgetError.creditsNeeded,
+            }),
+        ...body,
+      });
+    }
+    replyOnce(res)(200, body);
   } catch (err: any) {
+    if (err instanceof UnattributedCallError) {
+      return replyOnce(res)(402, { error: err.message, code: 'unattributed_call' });
+    }
+    if (err instanceof IdempotencyConflictError) {
+      return replyOnce(res)(409, { error: err.message, code: 'idempotency_conflict' });
+    }
     console.error('[enrich-v2/bulk]', err.message);
     replyOnce(res)(500, { error: "internal server error" });
   }
@@ -3776,6 +4325,101 @@ const PRECRAWL_MAX_JOBS = (() => {
   return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 50;
 })();
 
+// L4.6: per-tenant caps for caller-facing pre-crawl operations, read from
+// config with documented defaults. The daily ceiling counts admitted units
+// per tenant per UTC day in precrawl_ops (crawl jobs for a start, 1 per
+// verify); the concurrency cap counts admitted-but-unfinished ops. Every
+// refusal below happens before any ops/crawl row is written and before any
+// provider call, and answers with the product quota shape (429
+// { error, used, limit }, as at the monthly-search quota) — never a 500
+// and never a silent skip.
+const PRECRAWL_DAILY_TENANT_JOB_CEILING = (() => {
+  const parsed = Number(process.env.PRECRAWL_DAILY_TENANT_JOB_CEILING);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 10;
+})();
+const PRECRAWL_MAX_CONCURRENT_PER_TENANT = (() => {
+  const parsed = Number(process.env.PRECRAWL_MAX_CONCURRENT_PER_TENANT);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 1;
+})();
+const PRECRAWL_MAX_VERIFY_BATCH_SIZE = (() => {
+  const parsed = Number(process.env.PRECRAWL_MAX_VERIFY_BATCH_SIZE);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 100;
+})();
+
+/** The caller's tenant (their workspace). The tenant always comes from the
+ *  session user, never from the request body/query. resolveWorkspace is not
+ *  used here: its shared 'default' slug would put every user who has no
+ *  workspace yet into the first creator's workspace (slug is UNIQUE), which
+ *  would merge distinct callers into one tenant. A caller with no workspace
+ *  gets a per-user default workspace instead. */
+function precrawlCallerTenantId(userId: number): number {
+  ensureTenantSchema(db);
+  const existing = db
+    .prepare('SELECT id FROM client_workspaces WHERE user_id = ? ORDER BY id LIMIT 1')
+    .get(userId) as { id: number } | undefined;
+  if (existing) return existing.id;
+  return createWorkspace(db, { slug: `u${userId}-default`, name: 'Default workspace', userId }).id;
+}
+
+function precrawlConcurrencyRefusal(res: any, used: number) {
+  return res.status(429).json({
+    error: "precrawl concurrency limit exceeded",
+    code: "PRECRAWL_CONCURRENCY_EXCEEDED",
+    used,
+    limit: PRECRAWL_MAX_CONCURRENT_PER_TENANT,
+  });
+}
+
+function precrawlQuotaRefusal(res: any, used: number, requestedUnits: number) {
+  return res.status(429).json({
+    error: "precrawl quota exceeded",
+    code: "PRECRAWL_QUOTA_EXCEEDED",
+    used,
+    limit: PRECRAWL_DAILY_TENANT_JOB_CEILING,
+    requested_units: requestedUnits,
+  });
+}
+
+/**
+ * L4.6 server-key entitlement: pre-crawl model calls spend the server's
+ * provider key, so they are routed through the L4.2 budget path (the
+ * tracker reserves and settles every genaiClient call against the caller's
+ * plan) AND gated to admin callers by requireAdmin at the route. Here we
+ * pre-flight that same ledger: an exhausted daily/monthly plan budget is
+ * refused with the budget_exceeded quota shape before anything is written
+ * or dispatched; an unknown user/plan is refused explicitly. Returns true
+ * when the request was refused (response already sent). Read-only: this
+ * writes no usage row.
+ */
+function precrawlBudgetRefusal(res: any, userId: number): boolean {
+  const tracker = getModelUsageTracker();
+  if (!tracker) {
+    res.status(503).json({ error: "budget_unavailable", code: "budget_unavailable" });
+    return true;
+  }
+  let status: ReturnType<typeof tracker.getBudgetStatus>;
+  try {
+    status = tracker.getBudgetStatus(userId);
+  } catch (err: any) {
+    const code = err?.code === 'unknown_user' || err?.code === 'unknown_plan' ? err.code : 'budget_unavailable';
+    res.status(code === 'budget_unavailable' ? 503 : 403).json({ error: code, code });
+    return true;
+  }
+  for (const [scope, period] of [['daily', status.daily], ['monthly', status.monthly]] as const) {
+    if (period.capMicroUsd > 0 && period.remainingMicroUsd <= 0) {
+      res.status(429).json({
+        error: "budget_exceeded",
+        code: "budget_exceeded",
+        detail: `plan ${scope} budget exhausted for ${period.period}`,
+        used: period.spentMicroUsd + period.reservedMicroUsd,
+        limit: period.capMicroUsd,
+      });
+      return true;
+    }
+  }
+  return false;
+}
+
 function normalizeBatchList(value: unknown): string[] | undefined {
   if (value === undefined || value === null) return undefined;
   const list = Array.isArray(value) ? value : [value];
@@ -3791,8 +4435,14 @@ app.get("/api/precrawl/stats", (req, res) => {
 app.post("/api/precrawl/start", async (req, res) => {
   // LJ-042: starts an operator-wide crawl; only an admin (secret header +
   // is_admin session) may start one. A non-admin gets 403 ADMIN_REQUIRED;
-  // anonymous gets 401.
+  // anonymous gets 401. L4.6: the admin gate is also the server-key
+  // entitlement — a caller who is not entitled to spend the server's
+  // provider key is refused here, before any tenant/counter work.
   if (!requireAdmin(req, res)) return;
+
+  const caller = getUserFromTokenCached(req) as any;
+  if (!caller) return;
+  const tenantId = precrawlCallerTenantId(caller.id);
 
   const apiKey = process.env.GEMINI_API_KEY;
 
@@ -3815,12 +4465,53 @@ app.post("/api/precrawl/start", async (req, res) => {
 
   const { delay_ms } = req.body;
 
-  // Non-blocking — crawl runs in background
-  res.json({ status: 'started', cities: cities || KSA_CITIES.slice(0, 5), industries: industries || INDUSTRIES.slice(0, 10) });
+  // L4.6 admission, in order, all before any row is written or any provider
+  // call is dispatched: per-tenant concurrency, per-tenant daily ceiling
+  // (precrawl_ops units today + this batch), then the L4.2 ledger budget
+  // pre-flight. The ops row is inserted synchronously at admission, so a
+  // concurrent burst cannot both observe headroom and both spend it.
+  const runningOps = tenantRunningOps(db, tenantId);
+  if (runningOps >= PRECRAWL_MAX_CONCURRENT_PER_TENANT) {
+    return precrawlConcurrencyRefusal(res, runningOps);
+  }
+  const usedToday = tenantDailyUnits(db, tenantId, precrawlDayKey());
+  if (usedToday + jobCount > PRECRAWL_DAILY_TENANT_JOB_CEILING) {
+    return precrawlQuotaRefusal(res, usedToday, jobCount);
+  }
+  if (precrawlBudgetRefusal(res, caller.id)) return;
 
+  const opId = beginPreCrawlOp(db, {
+    tenantId,
+    userId: caller.id,
+    kind: 'start',
+    units: jobCount,
+  });
+
+  // Non-blocking — crawl runs in background. The background batch re-enters
+  // the caller's L4.2 identity explicitly, so every model call reserves and
+  // settles against this caller's plan budget and tenant — the server key
+  // is spent through the same budget path as any other call, never around it.
+  res.json({
+    status: 'started',
+    cities: cities || KSA_CITIES.slice(0, 5),
+    industries: industries || INDUSTRIES.slice(0, 10),
+    jobs_requested: jobCount,
+    tenant_id: tenantId,
+  });
+
+  const callerIdentity = { userId: caller.id, tenantId: String(tenantId) };
   setImmediate(() => {
-    runPreCrawlBatch(db, apiKey ?? '', cities, industries, delay_ms || 3000).catch(err => {
-      console.error('[PreCrawl] Batch failed:', err.message);
+    runWithCallerContext(callerIdentity, async () => {
+      try {
+        await runPreCrawlBatch(db, apiKey ?? '', cities, industries, delay_ms || 3000, undefined, {
+          tenantId,
+          userId: caller.id,
+        });
+        finishPreCrawlOp(db, opId, 'done');
+      } catch (err: any) {
+        console.error('[PreCrawl] Batch failed:', err.message);
+        finishPreCrawlOp(db, opId, 'failed');
+      }
     });
   });
 });
@@ -3847,11 +4538,63 @@ app.get("/api/precrawl/company/:domain", (req, res) => {
 app.post("/api/precrawl/verify", async (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
-  const { batch_size } = req.body;
-  res.json({ status: 'started', batch_size: batch_size || 100 });
+
+  // L4.6: verify is job-scoped. The tenant comes from the session; a job id
+  // the caller does not own is indistinguishable from a missing one (404),
+  // and nothing is started, written, or spent for it.
+  const tenantId = precrawlCallerTenantId(user.id);
+  const jobId = req.body?.job_id ?? req.body?.jobId;
+  if (jobId === undefined || jobId === null || jobId === '') {
+    return res.status(400).json({ error: "job_id required", code: "PRECRAWL_JOB_ID_REQUIRED" });
+  }
+  const job = ownedCrawlJob(db, jobId, tenantId);
+  if (!job) return res.status(404).json({ error: "not found" });
+
+  const batchSize = Number(req.body?.batch_size ?? 100);
+  if (!Number.isFinite(batchSize) || batchSize <= 0) {
+    return res.status(400).json({ error: "batch_size must be a positive number", code: "PRECRAWL_BATCH_INVALID" });
+  }
+  if (batchSize > PRECRAWL_MAX_VERIFY_BATCH_SIZE) {
+    return res.status(400).json({
+      error: "batch_too_large",
+      code: "PRECRAWL_BATCH_TOO_LARGE",
+      message: `Verify batch exceeds the maximum of ${PRECRAWL_MAX_VERIFY_BATCH_SIZE}`,
+      requested_batch_size: batchSize,
+      max_batch_size: PRECRAWL_MAX_VERIFY_BATCH_SIZE,
+    });
+  }
+
+  // Same per-tenant admission as start: concurrency, then the daily
+  // ceiling (a verify counts as one unit). All refusals precede any write.
+  const runningOps = tenantRunningOps(db, tenantId);
+  if (runningOps >= PRECRAWL_MAX_CONCURRENT_PER_TENANT) {
+    return precrawlConcurrencyRefusal(res, runningOps);
+  }
+  const usedToday = tenantDailyUnits(db, tenantId, precrawlDayKey());
+  if (usedToday + 1 > PRECRAWL_DAILY_TENANT_JOB_CEILING) {
+    return precrawlQuotaRefusal(res, usedToday, 1);
+  }
+
+  const opId = beginPreCrawlOp(db, {
+    tenantId,
+    userId: user.id,
+    kind: 'verify',
+    jobId: job.id,
+    units: 1,
+  });
+
+  res.json({ status: 'started', batch_size: batchSize, job_id: job.id });
   setImmediate(() => {
-    runDailyVerification(db, batch_size || 100).catch(err => {
-      console.error('[Verify] Manual verification failed:', err.message);
+    runWithCallerContext({ userId: user.id, tenantId: String(tenantId) }, async () => {
+      try {
+        await runDailyVerification(db, batchSize, undefined, {
+          job: { city: job.city, industry: job.industry },
+        });
+        finishPreCrawlOp(db, opId, 'done');
+      } catch (err: any) {
+        console.error('[Verify] Manual verification failed:', err.message);
+        finishPreCrawlOp(db, opId, 'failed');
+      }
     });
   });
 });
@@ -3863,6 +4606,17 @@ app.post("/api/precrawl/verify", async (req, res) => {
 app.get("/api/precrawl/harvest", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
+
+  // L4.6: harvest is job-scoped — it only ever returns rows for a crawl job
+  // the caller's tenant owns. A foreign job id reads exactly like a missing
+  // one (404), and a jobless harvest is refused rather than global.
+  const tenantId = precrawlCallerTenantId(user.id);
+  const jobId = req.query.job_id;
+  if (jobId === undefined || jobId === null || jobId === '') {
+    return res.status(400).json({ error: "job_id required", code: "PRECRAWL_JOB_ID_REQUIRED" });
+  }
+  const job = ownedCrawlJob(db, jobId, tenantId);
+  if (!job) return res.status(404).json({ error: "not found" });
 
   const industry = (req.query.industry as string) || '';
   const city = (req.query.city as string) || '';
@@ -3892,7 +4646,7 @@ app.get("/api/precrawl/harvest", (req, res) => {
     // Query people joined with companies
     const baseArgs: any[] = [];
     if (industry.trim()) { baseArgs.push(industryPattern, industryPattern); }
-    baseArgs.push(...geoParams, limit * 2);
+    baseArgs.push(...geoParams, job.city, job.industry, limit * 2);
 
     const sql = `
       SELECT p.name, p.title, p.company_name, p.domain, p.email, p.email_verified,
@@ -3906,6 +4660,7 @@ app.get("/api/precrawl/harvest", (req, res) => {
       WHERE p.name IS NOT NULL AND p.name != ''
       ${industryFilter}
       ${geoFilter}
+      AND p.city = ? AND p.industry = ?
       ORDER BY p.email_verified DESC, p.crawled_at DESC
       LIMIT ?
     `;
@@ -3922,7 +4677,7 @@ app.get("/api/precrawl/harvest", (req, res) => {
       geoParamsC.push(`%${term}%`);
       geoParamsC.push(`%${term}%`);
     }
-    companyArgs.push(...geoParamsC, limit);
+    companyArgs.push(...geoParamsC, job.city, job.industry, limit);
 
     const companySql = `
       SELECT c.domain, c.company_name, c.city as company_city, c.industry as company_industry,
@@ -3934,6 +4689,7 @@ app.get("/api/precrawl/harvest", (req, res) => {
       FROM company_cache c
       WHERE c.industry LIKE ?
       ${geoFilterC}
+      AND c.city = ? AND c.industry = ?
       ORDER BY c.crawled_at DESC
       LIMIT ?
     `;
@@ -3947,7 +4703,7 @@ app.get("/api/precrawl/harvest", (req, res) => {
       no_email: rows.filter((r: any) => !r.email).length,
     };
 
-    replyOnce(res)(200, { people: rows.slice(0, limit), companies: companyRows, stats, filters: { industry, city, country, limit } });
+    replyOnce(res)(200, { people: rows.slice(0, limit), companies: companyRows, stats, filters: { industry, city, country, limit, job_id: job.id } });
   } catch (err: any) {
     console.error('[PreCrawl Harvest] Query error:', err.message);
     replyOnce(res)(500, { error: 'Query failed' });
@@ -4204,7 +4960,7 @@ app.post("/api/leads/upload-csv/confirm", async (req, res) => {
     if (!csvFounder) {
       const creditCheck = checkEnrichmentCredits(user.id, 1);
       if (!creditCheck.hasCredits) {
-        return res.status(402).json({ error: "Insufficient enrichment credits", balance: creditCheck.balance, needed: 1 });
+        return res.status(402).json({ error: "Insufficient enrichment credits", code: "budget_exceeded", balance: creditCheck.balance, needed: 1 });
       }
     }
 
@@ -4275,8 +5031,8 @@ app.post("/api/leads/upload-csv/confirm", async (req, res) => {
 
   // Insert leads using same pattern as /api/leads/sync
   const insert = db.prepare(`
-    INSERT INTO leads (lead_id, name, title, company, email, linkedin, industry, lead_score, vision_2030_score, vision_2030_program, vision_2030_alignment, user_id, stage_entered_at, email_verified, email_source)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT stage_entered_at FROM leads WHERE lead_id = ?), CURRENT_TIMESTAMP), ?, ?)
+    INSERT INTO leads (lead_id, name, title, company, email, linkedin, industry, lead_score, vision_2030_score, vision_2030_program, vision_2030_alignment, user_id, tenant_id, stage_entered_at, email_verified, email_source)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT stage_entered_at FROM leads WHERE lead_id = ?), CURRENT_TIMESTAMP), ?, ?)
   `);
 
   const checkDuplicate = db.prepare(`
@@ -4310,6 +5066,7 @@ app.post("/api/leads/upload-csv/confirm", async (req, res) => {
           '',     // vision_2030_program
           JSON.stringify({}), // vision_2030_alignment
           user.id,
+          tenantIdForUser(db, user.id),
           leadId,
           lead.email ? 1 : 0,
           'csv_upload',
@@ -4425,6 +5182,10 @@ app.post("/api/leads/enrich-linkedin", async (req, res) => {
       linkedin: linkedinUrl
     });
   } catch (err: any) {
+    if (err instanceof UsageError) {
+      // Denied before dispatch: 402 with the typed code, no ledger row written.
+      return replyOnce(res)(402, { error: err.message, code: err.code });
+    }
     replyOnce(res)(500, { error: "internal server error" });
   }
 });
@@ -4688,8 +5449,24 @@ app.delete("/api/templates/:id", (req, res) => {
   const user = requireAuth(req, res);
   if (!user) return;
   try {
-    const result = db.prepare("DELETE FROM email_templates WHERE id = ? AND user_id = ?").run(req.params.id, user.id);
-    if (result.changes === 0) return replyOnce(res)(404, { error: "Template not found" });
+    // L9.15: delete + audit row in one transaction; a missing/foreign
+    // template writes a refusal row and changes nothing.
+    const result = runAudited(
+      db,
+      {
+        actorType: 'user',
+        actorId: String(user.id),
+        action: 'template.delete',
+        targetType: 'template',
+        targetId: String(req.params.id),
+      },
+      () => {
+        const deleted = db.prepare("DELETE FROM email_templates WHERE id = ? AND user_id = ?").run(req.params.id, user.id);
+        if (deleted.changes === 0) return { ok: false as const, reason: 'template_not_found' };
+        return { ok: true as const, value: { id: req.params.id } };
+      },
+    );
+    if (result.ok === false) return replyOnce(res)(404, { error: "Template not found" });
     replyOnce(res)(200, { success: true });
   } catch (error) {
     replyOnce(res)(500, { error: "Failed to delete template" });
@@ -4724,19 +5501,10 @@ if (smtpHost && smtpPort && smtpUser && smtpPass) {
   console.warn('[SMTP] Set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS environment variables.');
 }
 
-type MailTransport =
-  | { kind: 'smtp'; transporter: Transporter }
-  | { kind: 'agentmail' }
-  | null;
-
-// Resolution order: SMTP when present, AgentMail as the fallback for system
-// mail, and neither only at send time. The AgentMail key is read by the
-// transport at call time; this only decides whether a transport exists.
-function resolveMailTransport(): MailTransport {
-  if (transporter) return { kind: 'smtp', transporter };
-  if (agentMailConfigured()) return { kind: 'agentmail' };
-  return null;
-}
+// System-mail transport selection is tenant-aware and lives with the mail
+// transport service: resolveMailTransport(db, tenantId, smtpConfigured) puts
+// the tenant's own AgentMail credential ahead of the process SMTP default.
+// `transporter` is the SMTP side of that choice.
 
 function noMailTransportReason(): string {
   return 'No mail transport: SMTP not configured and AgentMail not configured';
@@ -4851,7 +5619,27 @@ app.delete("/api/mail/accounts/:id", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
   const accountId = parseInt(req.params.id as string);
-  db.prepare("DELETE FROM mail_accounts WHERE id = ? AND user_id = ?").run(accountId, user.id);
+
+  // L9.15: delete + audit row in one transaction. Deleting a missing or
+  // foreign account is a refusal (404), not a silent 200 no-op, so every
+  // success row names a row that actually changed.
+  const result = runAudited(
+    db,
+    {
+      actorType: 'user',
+      actorId: String(user.id),
+      action: 'mail_account.delete',
+      targetType: 'mail_account',
+      targetId: String(accountId),
+    },
+    () => {
+      const deleted = db.prepare("DELETE FROM mail_accounts WHERE id = ? AND user_id = ?").run(accountId, user.id);
+      if (deleted.changes === 0) return { ok: false as const, reason: 'mail_account_not_found' };
+      return { ok: true as const, value: { id: accountId } };
+    },
+  );
+
+  if (result.ok === false) return res.status(404).json({ error: "Mail account not found" });
   res.json({ status: "deleted" });
 });
 
@@ -4878,9 +5666,17 @@ async function processEmailQueue() {
     AND eq.lead_id = 'system'
     AND eq.attempt_count < 3
     AND (eq.scheduled_at IS NULL OR eq.scheduled_at <= datetime('now'))
-    AND NOT EXISTS (SELECT 1 FROM suppression_list s WHERE s.email = eq.to_email COLLATE NOCASE)
     LIMIT 5
   `).all();
+
+  const optOutKey = process.env.LEADJIN_OPT_OUT_KEY;
+  const systemRender = (email: any) => {
+    const sanitizedBody = sanitizeHtml(email.body);
+    const bodyWithTracking = injectEmailTracking(sanitizedBody, email.id);
+    const bodyWithFooter = addUnsubscribeFooter(bodyWithTracking, email.to_email);
+    const plainText = email.body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    return { text: plainText, html: bodyWithFooter };
+  };
 
   for (const email of systemEmails as any[]) {
     try {
@@ -4895,8 +5691,12 @@ async function processEmailQueue() {
         continue;
       }
 
-      // Resolution order: SMTP -> AgentMail -> a clear FAILED row naming both.
-      const mail = resolveMailTransport();
+      // Resolution order: this tenant's AgentMail credential -> SMTP -> the
+      // process env default -> no transport (FAILED row naming both). The
+      // tenant credential wins so system mail leaves from the mailbox the
+      // tenant configured, not the process SMTP default.
+      const smtp = transporter;
+      const mail = resolveMailTransport(db, Number(email.user_id), Boolean(smtp));
       if (!mail) {
         const reason = `${noMailTransportReason()} — system email ${email.id} was not sent`;
         console.error(`[EmailWorker] Cannot send system email ${email.id}: ${reason}`);
@@ -4922,37 +5722,75 @@ async function processEmailQueue() {
       if (!pdpl.allowed) {
         const pdplReason = 'reason' in pdpl ? pdpl.reason : 'send_not_permitted';
         db.prepare("INSERT INTO email_events (email_queue_id, event_type, metadata) VALUES (?, 'pdpl_blocked', ?)").run(
-          email.id, JSON.stringify({ reason: pdplReason, path: mail.kind === 'smtp' ? 'system_smtp' : 'system_agentmail' })
+          email.id, JSON.stringify({ reason: pdplReason, path: mail === 'smtp' ? 'system_smtp' : 'system_agentmail' })
         );
         db.prepare("UPDATE email_queue SET status = 'CANCELLED', last_error = ? WHERE id = ?").run(`pdpl:${pdplReason}`, email.id);
         continue;
       }
 
-      if (mail.kind === 'smtp') {
-        await mail.transporter.sendMail({
-          from: process.env.SMTP_FROM || '"LEADJIN" <outreach@leadjin.ai>',
-          replyTo: process.env.MAIL_REPLY_TO?.trim() || process.env.SMTP_FROM?.trim() || undefined,
-          to: email.to_email,
-          subject: email.subject,
-          html: bodyWithFooter,
-        });
-        db.prepare("UPDATE email_queue SET status = 'SENT', sent_at = CURRENT_TIMESTAMP WHERE id = ?").run(email.id);
-        console.log(`[EmailWorker] System email ${email.id} sent successfully via SMTP`);
-      } else {
-        // The stored system body is HTML; AgentMail requires a text part, so
-        // send a tag-stripped fallback plus the full HTML body.
-        const plainText = email.body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-        const sent = await sendViaAgentMail(db, Number(email.user_id), {
-          to: email.to_email,
-          subject: email.subject,
-          text: plainText,
-          html: bodyWithFooter,
-        });
-        db.prepare("UPDATE email_queue SET status = 'SENT', sent_at = CURRENT_TIMESTAMP, agentmail_message_id = ? WHERE id = ?").run(
-          sent.message_id, email.id,
-        );
-        console.log(`[EmailWorker] System email ${email.id} sent successfully via AgentMail message_id=${sent.message_id}`);
+      // Single send choke point (L2.4): dispatch exactly one transport by the
+      // tenant-resolved mode, mark SENT (with the AgentMail message id) and
+      // log the activity. PDPL is pre-checked above and skipped here so the
+      // transactional system path keeps its no-contact-row exemption.
+      // L2.7: system mail is built by buildTransactionalMail — SMTP html-only,
+      // AgentMail with a text part, and no List-Unsubscribe headers.
+      const outcome = await sendQueueRow(db, email, {
+        transports: {
+          sendSmtp: async (message) => {
+            if (!smtp) throw new Error('SMTP transport is not available for system mail');
+            const transactional = buildTransactionalMail({ html: message.html ?? '', transport: 'smtp' });
+            await smtp.sendMail({
+              from: process.env.SMTP_FROM || '"LEADJIN" <outreach@leadjin.ai>',
+              replyTo: process.env.MAIL_REPLY_TO?.trim() || process.env.SMTP_FROM?.trim() || undefined,
+              to: message.to,
+              subject: message.subject,
+              html: transactional.html,
+            });
+          },
+          sendAgentMail: (dbHandle, _tenantId, message) =>
+            // L7.5b: the worker resolves the AgentMail mail credential by the
+            // account user id (the queue row's owner), which is the tenant the
+            // credential is keyed to. L2.4's gate above still runs on the
+            // workspace tenant; only the transport recipient tenant is the
+            // account owner.
+            sendViaAgentMail(dbHandle, Number(email.user_id), {
+              to: message.to,
+              subject: message.subject,
+              text: buildTransactionalMail({
+                html: message.html ?? '',
+                transport: 'agentmail',
+                plainText: message.text,
+              }).text ?? '',
+              html: message.html,
+            }),
+          sendGmail: async () => {
+            throw new Error('system mail must not use Gmail');
+          },
+        },
+        mode: mail === 'smtp' ? 'smtp' : 'agentmail',
+        optOutKey,
+        pdpl: 'skip',
+        resolveTenant: (userId) => resolveTenantId(db, userId),
+        render: systemRender,
+        logActivity: (leadId, userId, type, description) => logActivity(db, leadId, userId, type, description),
+      });
+
+      if (outcome.status === 'blocked') {
+        console.log(`[EmailWorker] Blocked system email ${email.id}: ${outcome.denial.code} - ${outcome.denial.reason}`);
+        continue;
       }
+      if (outcome.status === 'failed') {
+        console.error(`[EmailWorker] Failed to send system email ${email.id}:`, outcome.error);
+        recordSendFailure(
+          email.id,
+          outcome.transportStatus !== undefined
+            ? new AgentMailError(outcome.transportStatus, outcome.error, outcome.transportCode)
+            : new Error(outcome.error),
+        );
+        continue;
+      }
+
+      console.log(`[EmailWorker] System email ${email.id} sent successfully via ${outcome.transport}`);
     } catch (error: any) {
       console.error(`[EmailWorker] Failed to send system email ${email.id}:`, error.message);
       recordSendFailure(email.id, error);
@@ -4970,21 +5808,24 @@ async function processEmailQueue() {
     AND eq.lead_id != 'system'
     AND eq.attempt_count < 3
     AND (eq.scheduled_at IS NULL OR eq.scheduled_at <= datetime('now'))
-    AND (l.do_not_contact IS NULL OR l.do_not_contact != 1)
-    AND NOT EXISTS (SELECT 1 FROM suppression_list s WHERE s.email = eq.to_email COLLATE NOCASE)
     LIMIT 5
   `).all();
 
   for (const email of pending as any[]) {
     try {
-      // HARD GATE: covers both Gmail API and SMTP fallback sends below.
-      const gate = assertSendable(db, email.to_email);
-      if (!gate.ok) {
-        db.prepare("INSERT INTO email_events (email_queue_id, event_type, metadata) VALUES (?, 'suppressed', ?)").run(
-          email.id, JSON.stringify({ reason: gate.reason, to_email: email.to_email, path: 'user_queue' })
-        );
-        db.prepare("UPDATE email_queue SET status = 'CANCELLED', last_error = ? WHERE id = ?").run(`suppressed: ${gate.reason}`, email.id);
-        console.log(`[EmailWorker] Skipping email ${email.id} - ${gate.reason}`);
+      // The single gate, before any approval/send-hold logic: an opted-out,
+      // suppressed or do-not-contact row is BLOCKED_*, never left queued.
+      const gate = assertEmailSendable(db, {
+        db,
+        email: email.to_email,
+        tenantId: resolveTenantId(db, email.user_id),
+        leadId: email.lead_id ?? undefined,
+        optOutKey,
+        pdpl: 'apply',
+      });
+      if (isEmailSendDenial(gate)) {
+        blockQueueRow(db, email.id, gate, 'user_queue');
+        console.log(`[EmailWorker] Blocked email ${email.id}: ${gate.code} - ${gate.reason}`);
         continue;
       }
 
@@ -4995,17 +5836,6 @@ async function processEmailQueue() {
           console.log(`[EmailWorker] Skipping email ${email.id} - Ramadan/Eid pause active`);
           continue; // Skip this email
         }
-      }
-
-      // PDPL consent gate (F7): covers both the Gmail OAuth and SMTP fallback branches below.
-      const pdpl = assertSendAllowed(db, String(email.lead_id || email.to_email || ''), 'email');
-      if (!pdpl.allowed) {
-        const pdplReason = 'reason' in pdpl ? pdpl.reason : 'send_not_permitted';
-        db.prepare("INSERT INTO email_events (email_queue_id, event_type, metadata) VALUES (?, 'pdpl_blocked', ?)").run(
-          email.id, JSON.stringify({ reason: pdplReason, path: 'user_queue' })
-        );
-        db.prepare("UPDATE email_queue SET status = 'CANCELLED', last_error = ? WHERE id = ?").run(`pdpl:${pdplReason}`, email.id);
-        continue;
       }
 
       // 20-feature wiring: approval ladder (F4) then the send guard (F1 cap,
@@ -5046,81 +5876,118 @@ async function processEmailQueue() {
       db.prepare("UPDATE email_queue SET last_attempt_at = CURRENT_TIMESTAMP WHERE id = ?").run(email.id);
 
       // Use user's OAuth client if available
-      const oauth2Client = email.token_user_id ? getOAuth2Client(email.token_user_id) : null;
+            const oauth2Client = email.token_user_id ? getOAuth2Client(email.token_user_id) : null;
+            const useGmail = Boolean(email.access_token && oauth2Client);
+            if (useGmail) {
+              oauth2Client!.setCredentials({
+                access_token: email.access_token,
+                refresh_token: email.refresh_token,
+              });
+            }
+            const gmailClient = useGmail ? google.gmail({ version: 'v1', auth: oauth2Client! }) : null;
 
-      if (email.access_token && oauth2Client) {
-        // Send via Gmail API
-        oauth2Client.setCredentials({
-          access_token: email.access_token,
-          refresh_token: email.refresh_token,
-        });
+            const renderGmail = (target: QueueRow) => {
+              const sanitizedBody = sanitizeHtml(target.body);
+              const bodyWithTracking = injectEmailTracking(sanitizedBody, target.id);
+              const bodyWithFooter = addUnsubscribeFooter(bodyWithTracking, target.to_email);
+              // L2.7: outreach carries List-Unsubscribe + List-Unsubscribe-Post
+              // and a text/plain part; the header URL is the same token-bound
+              // footer URL, so the header and the footer cannot drift.
+              const outreach = buildOutreachMail({
+                from: `"LEADJIN" <${target.user_email ?? ''}>`,
+                to: target.to_email,
+                subject: target.subject,
+                html: bodyWithFooter,
+                appUrl: process.env.APP_URL,
+              });
+              return { text: outreach.text, html: outreach.html, raw: outreach.raw };
+            };
 
-        const gmail = google.gmail({ version: 'v1', auth: oauth2Client });
-        const subject = email.subject;
-        const utf8Subject = `=?utf-8?B?${Buffer.from(subject).toString('base64')}?=`;
-        // Sanitize, add tracking, and add unsubscribe footer for legal compliance
-        const sanitizedBody = sanitizeHtml(email.body);
-        const bodyWithTracking = injectEmailTracking(sanitizedBody, email.id);
-        const bodyWithFooter = addUnsubscribeFooter(bodyWithTracking, email.to_email);
-        const messageParts = [
-          `From: "LEADJIN" <${email.user_email}>`,
-          `To: ${email.to_email}`,
-          'Content-Type: text/html; charset=utf-8',
-          'MIME-Version: 1.0',
-          `Subject: ${utf8Subject}`,
-          '',
-          bodyWithFooter,
-        ];
-        const message = messageParts.join('\n');
-        const encodedMessage = Buffer.from(message)
-          .toString('base64')
-          .replace(/\+/g, '-')
-          .replace(/\//g, '_')
-          .replace(/=+$/, '');
+            const renderSmtp = (target: QueueRow) => {
+              const sanitizedBody = sanitizeHtml(target.body);
+              const bodyWithTracking = injectEmailTracking(sanitizedBody, target.id);
+              const bodyWithFooter = addUnsubscribeFooter(bodyWithTracking, target.to_email);
+              return {
+                text: target.body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
+                html: bodyWithFooter,
+              };
+            };
 
-        await gmail.users.messages.send({
-          userId: 'me',
-          requestBody: {
-            raw: encodedMessage,
-          },
-        });
-      } else if (transporter) {
-        // Fallback to SMTP
-        // Sanitize, add tracking, and add unsubscribe footer for legal compliance
-        const sanitizedBody = sanitizeHtml(email.body);
-        const bodyWithTracking = injectEmailTracking(sanitizedBody, email.id);
-        const bodyWithFooter = addUnsubscribeFooter(bodyWithTracking, email.to_email);
-        await transporter.sendMail({
-          from: process.env.SMTP_FROM || '"LEADJIN" <outreach@leadjin.ai>',
-          replyTo: process.env.MAIL_REPLY_TO?.trim() || process.env.SMTP_FROM?.trim() || undefined,
-          to: email.to_email,
-          subject: email.subject,
-          html: bodyWithFooter,
-        });
-      } else {
-        throw new Error('No email transport available. Configure Gmail OAuth or SMTP.');
+            const mode: SendMode | null = useGmail ? 'gmail' : transporter ? 'smtp' : null;
+            if (!mode) {
+              const reason = 'No email transport available. Configure Gmail OAuth or SMTP.';
+              db.prepare("UPDATE email_queue SET attempt_count = COALESCE(attempt_count, 0) + 1, last_error = ? WHERE id = ?").run(reason, email.id);
+              const updated = db.prepare("SELECT attempt_count FROM email_queue WHERE id = ?").get(email.id) as any;
+              if (updated && updated.attempt_count >= 3) {
+                db.prepare("UPDATE email_queue SET status = 'FAILED' WHERE id = ?").run(email.id);
+                console.error(`[EmailWorker] Email ${email.id} marked as FAILED after 3 attempts`);
+              }
+              continue;
+            }
+
+            // The same gate, immediately before the transport: a refusal is blocked
+            // and never sent, and the row is left BLOCKED_* (not SENT/PENDING).
+            const outcome = await sendQueueRow(db, email, {
+              transports: {
+                sendSmtp: async (message) => {
+                  if (!transporter) throw new Error('SMTP transport is not available for user mail');
+                  // L2.7: same outreach headers and text part as the Gmail path.
+                  const outreach = buildOutreachMail({
+                    from: process.env.SMTP_FROM || '"LEADJIN" <outreach@leadjin.ai>',
+                    to: message.to,
+                    subject: message.subject,
+                    html: message.html ?? '',
+                    appUrl: process.env.APP_URL,
+                  });
+                  await transporter.sendMail({
+                    from: process.env.SMTP_FROM || '"LEADJIN" <outreach@leadjin.ai>',
+                    replyTo: process.env.MAIL_REPLY_TO?.trim() || process.env.SMTP_FROM?.trim() || undefined,
+                    to: message.to,
+                    subject: message.subject,
+                    html: outreach.html,
+                    text: outreach.text,
+                    headers: outreach.headers,
+                  });
+                },
+                sendAgentMail: async () => {
+                  throw new Error('user mail must not use AgentMail');
+                },
+                sendGmail: async (message) => {
+                  // L2.7: the Gmail path sends the same outreach raw (headers
+                  // and text part) built by renderGmail.
+                  await gmailClient!.users.messages.send({
+                    userId: 'me',
+                    requestBody: { raw: message.raw! },
+                  });
+                },
+              },
+              mode,
+              optOutKey,
+              pdpl: 'apply',
+              resolveTenant: (userId) => resolveTenantId(db, userId),
+              render: useGmail ? renderGmail : renderSmtp,
+              logActivity: (leadId, userId, type, description) => logActivity(db, leadId, userId, type, description),
+            });
+
+            if (outcome.status === 'blocked') {
+              console.log(`[EmailWorker] Blocked email ${email.id}: ${outcome.denial.code} - ${outcome.denial.reason}`);
+              continue;
+            }
+            if (outcome.status === 'failed') {
+              console.error(`[EmailWorker] Failed to send email ${email.id}:`, outcome.error);
+              recordSendFailure(
+                email.id,
+                outcome.transportStatus !== undefined
+                  ? new AgentMailError(outcome.transportStatus, outcome.error, outcome.transportCode)
+                  : new Error(outcome.error),
+              );
+            }
+          } catch (error: any) {
+            console.error(`[EmailWorker] Failed to send email ${email.id}:`, error.message);
+            recordSendFailure(email.id, error);
+          }
+        }
       }
-
-      db.prepare("UPDATE email_queue SET status = 'SENT', sent_at = CURRENT_TIMESTAMP WHERE id = ?").run(email.id);
-
-      // The queue row must belong to the lead's owner or the row is not
-      // written; the helper is the last line of defence if a bad row exists.
-      logActivity(db, email.lead_id, email.user_id, "EMAIL_SENT", `Email sent: ${email.subject}`);
-
-      console.log(`[EmailWorker] Email ${email.id} sent successfully`);
-    } catch (error: any) {
-      console.error(`[EmailWorker] Failed to send email ${email.id}:`, error.message);
-      db.prepare("UPDATE email_queue SET attempt_count = COALESCE(attempt_count, 0) + 1, last_error = ? WHERE id = ?").run(error.message, email.id);
-
-      // If 3 failed attempts, mark as FAILED
-      const updated = db.prepare("SELECT attempt_count FROM email_queue WHERE id = ?").get(email.id) as any;
-      if (updated && updated.attempt_count >= 3) {
-        db.prepare("UPDATE email_queue SET status = 'FAILED' WHERE id = ?").run(email.id);
-        console.error(`[EmailWorker] Email ${email.id} marked as FAILED after 3 attempts`);
-      }
-    }
-  }
-}
 
 // LJ-011: the email queue processor and the inbox reply poller used to start
 // here at module import; both now start inside startServer() on tracked timers.
@@ -5269,13 +6136,21 @@ app.post("/api/auth/google/test", async (req: express.Request, res: express.Resp
 
     const gmail = google.gmail({ version: 'v1', auth: oauth2Client });
 
-    // HARD GATE: even the self-test send is subject to address suppression.
-    const gate = assertSendable(db, tokens.user_email);
-    if (!gate.ok) {
+    // The single gate, including the tenant's hashed opt-out list. A
+    // transactional self-test has no outreach_basis row, so PDPL is skipped
+    // here; opt-out and suppression still apply.
+    const gate = assertEmailSendable(db, {
+      db,
+      email: tokens.user_email,
+      tenantId: resolveTenantId(db, user.id),
+      optOutKey: process.env.LEADJIN_OPT_OUT_KEY,
+      pdpl: 'skip',
+    });
+    if (isEmailSendDenial(gate)) {
       db.prepare("INSERT INTO activity_log (lead_id, user_id, type, description) VALUES (?, ?, 'EMAIL_SUPPRESSED', ?)").run(
-        null, user.id, `Suppressed connection-test email (${gate.reason}): ${tokens.user_email}`
+        null, user.id, `Blocked connection-test email (${gate.code}): ${tokens.user_email}`
       );
-      return replyOnce(res)(403, { error: 'Address is suppressed', reason: gate.reason });
+      return replyOnce(res)(403, { error: 'Address blocked', code: gate.code, reason: gate.reason });
     }
 
     // Send a test email to the user themselves
@@ -5314,9 +6189,28 @@ app.post("/api/auth/google/test", async (req: express.Request, res: express.Resp
 app.post("/api/auth/google/disconnect", (req, res) => {
   const user = requireAuth(req, res);
   if (!user) return;
-  db.prepare("DELETE FROM google_tokens WHERE user_id = ?").run(user.id);
-  // Clear cached client
-  oauth2Clients.delete(user.id);
+
+  // L9.15: deleting the stored Google credential and its audit row commit in
+  // one transaction; a caller with no connection writes a refusal row.
+  const result = runAudited(
+    db,
+    {
+      actorType: 'user',
+      actorId: String(user.id),
+      action: 'google_account.disconnect',
+      targetType: 'oauth_credential',
+      targetId: String(user.id),
+    },
+    () => {
+      const present = db.prepare("SELECT 1 AS one FROM google_tokens WHERE user_id = ?").get(user.id);
+      if (!present) return { ok: false as const, reason: 'google_token_not_found' };
+      db.prepare("DELETE FROM google_tokens WHERE user_id = ?").run(user.id);
+      oauth2Clients.delete(user.id);
+      return { ok: true as const, value: { userId: user.id } };
+    },
+  );
+
+  if (result.ok === false) return res.status(404).json({ error: "No Google connection found" });
   res.json({ status: "ok" });
 });
 
@@ -5344,23 +6238,37 @@ app.delete("/api/leads/:lead_id", (req, res) => {
   if (!user) return;
   const { lead_id } = req.params;
 
-  // Check lead exists and belongs to user
-  const lead = db.prepare("SELECT lead_id FROM leads WHERE lead_id = ? AND user_id = ?").get(lead_id, user.id) as any;
-  if (!lead) {
-    return res.status(404).json({ error: "Lead not found" });
-  }
+  // L9.15: the cascade delete and its audit row commit in one transaction; a
+  // target that is missing or not owned writes a refusal row and changes nothing.
+  const result = runAudited(
+    db,
+    {
+      actorType: 'user',
+      actorId: String(user.id),
+      action: 'lead.delete',
+      targetType: 'lead',
+      targetId: String(lead_id),
+    },
+    () => {
+      // Check lead exists and belongs to user
+      const lead = db.prepare("SELECT lead_id FROM leads WHERE lead_id = ? AND user_id = ?").get(lead_id, user.id) as any;
+      if (!lead) return { ok: false as const, reason: 'lead_not_found' };
 
-  // Cascade delete from related tables
-  db.prepare("DELETE FROM activity_log WHERE lead_id = ? AND user_id = ?").run(lead_id, user.id);
-  db.prepare("DELETE FROM email_queue WHERE lead_id = ? AND user_id = ?").run(lead_id, user.id);
-  db.prepare("DELETE FROM bookings WHERE lead_id = ? AND user_id = ?").run(lead_id, user.id);
-  db.prepare("DELETE FROM invoices WHERE lead_id = ? AND user_id = ?").run(lead_id, user.id);
-  db.prepare("DELETE FROM proposals WHERE lead_id = ? AND user_id = ?").run(lead_id, user.id);
+      // Cascade delete from related tables
+      db.prepare("DELETE FROM activity_log WHERE lead_id = ? AND user_id = ?").run(lead_id, user.id);
+      db.prepare("DELETE FROM email_queue WHERE lead_id = ? AND user_id = ?").run(lead_id, user.id);
+      db.prepare("DELETE FROM bookings WHERE lead_id = ? AND user_id = ?").run(lead_id, user.id);
+      db.prepare("DELETE FROM invoices WHERE lead_id = ? AND user_id = ?").run(lead_id, user.id);
+      db.prepare("DELETE FROM proposals WHERE lead_id = ? AND user_id = ?").run(lead_id, user.id);
 
-  // Delete the lead
-  const result = db.prepare("DELETE FROM leads WHERE lead_id = ? AND user_id = ?").run(lead_id, user.id);
+      // Delete the lead
+      const deleted = db.prepare("DELETE FROM leads WHERE lead_id = ? AND user_id = ?").run(lead_id, user.id);
+      if (deleted.changes === 0) return { ok: false as const, reason: 'lead_not_found' };
+      return { ok: true as const, value: { lead_id } };
+    },
+  );
 
-  if (result.changes === 0) {
+  if (result.ok === false) {
     return res.status(404).json({ error: "Lead not found" });
   }
 
@@ -5497,8 +6405,8 @@ app.post("/api/leads/sync", (req, res) => {
   `);
 
   const insert = db.prepare(`
-    INSERT INTO leads (lead_id, name, title, company, email, linkedin, industry, lead_score, vision_2030_score, vision_2030_program, vision_2030_alignment, user_id, stage_entered_at, email_verified, email_source, meeting_ready)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?)
+    INSERT INTO leads (lead_id, name, title, company, email, linkedin, industry, lead_score, vision_2030_score, vision_2030_program, vision_2030_alignment, user_id, tenant_id, stage_entered_at, email_verified, email_source, meeting_ready)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?)
   `);
 
   const checkDuplicate = db.prepare(`
@@ -5533,7 +6441,7 @@ app.post("/api/leads/sync", (req, res) => {
       if (rowOwner.get(leadId)) {
         update.run(...content, ...flags, leadId, user.id);
       } else {
-        insert.run(leadId, ...content, user.id, ...flags);
+        insert.run(leadId, ...content, user.id, tenantIdForUser(db, user.id), ...flags);
       }
 
       syncedCount++;
@@ -5665,11 +6573,35 @@ app.post("/api/email/queue", (req, res) => {
     return res.status(400).json({ error: "Body must be under 50KB" });
   }
 
-  // A suppressed address is refused at queue time: the opt-out is synchronous,
-  // no row is written, and the worker never sees a mail it would cancel later.
-  const sendable = assertSendable(db, to_email);
-  if (!sendable.ok) {
-    return res.status(409).json({ error: 'address_suppressed', reason: sendable.reason });
+  // The single gate at queue time: opt-out -> suppression -> PDPL. A
+  // refusal writes no row, so the worker never sees mail it would block later.
+  const sendable = assertEmailSendable(db, {
+    db,
+    email: to_email,
+    tenantId: resolveTenantId(db, user.id),
+    leadId: lead_id ?? undefined,
+    optOutKey: process.env.LEADJIN_OPT_OUT_KEY,
+    pdpl: 'apply',
+  });
+  if (isEmailSendDenial(sendable)) {
+    // The refusal names the purpose the send needs and the one recorded, so
+    // the operator can act instead of guessing: queue for reach, or record a
+    // basis with the service purpose.
+    let message: string | undefined;
+    if (sendable.code === 'pdpl_purpose_not_permitted') {
+      const row = db
+        .prepare('SELECT purpose FROM outreach_basis WHERE contact_id = ?')
+        .get(String(lead_id ?? '')) as { purpose?: string } | undefined;
+      const recorded = row?.purpose ?? 'unknown';
+      const required = 'service'; // email outreach requires the service purpose
+      message = `This contact's basis is recorded for purpose "${recorded}", but email outreach requires purpose "${required}". Record a basis with the "${required}" purpose, or queue this contact for reach outreach.`;
+    }
+    return res.status(409).json({
+      error: 'address_blocked',
+      code: sendable.code,
+      reason: sendable.reason,
+      ...(message ? { message } : {}),
+    });
   }
 
   // Basic rate limiting check (50/hour) - founder bypass
@@ -5790,6 +6722,74 @@ app.get("/unsubscribe", (req, res) => {
     `<body style="font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;color:#111">` +
     `<h1>You have been unsubscribed</h1><p>You will no longer receive emails from LEADJIN.</p><p><a href="/">Return to LEADJIN</a></p></body></html>`,
   );
+});
+
+// --- L2.7 bounce/complaint webhook, with L2.10 replay protection -------------
+// Provider events (hard bounce, soft bounce, complaint) are routed into the
+// existing suppression_list through bounceHandling.recordBounce — never a
+// second list. Hard bounce and complaint suppress immediately; a soft bounce
+// increments the durable per-address counter and suppresses at the bound.
+// Shared-secret gated (no public route); fails closed when EMAIL_WEBHOOK_SECRET
+// is unset. A repeated event identity is answered 200 "already processed" and
+// performs no second suppression, counter increment or queue cancellation; the
+// route is rate limited (120/IP/minute) and a 429 never reaches the handler.
+// No mail is sent by this route.
+app.post("/api/webhooks/email-events", (req, res) => {
+  const expected = process.env.EMAIL_WEBHOOK_SECRET?.trim();
+  if (!expected) {
+    res.status(503).json({ error: "webhook_not_configured" });
+    return;
+  }
+  if (!verifyWebhookSecret(req.headers["x-email-webhook-secret"], expected)) {
+    // Audit-visible refusal: one structured line through the app's logger,
+    // allowlisted fields only. Neither the presented nor the expected secret
+    // and not the payload is logged, so a bad credential cannot leak.
+    logEvent({
+      level: 'warn',
+      event: 'webhook_auth_refused',
+      route: '/api/webhooks/email-events',
+      correlation_id: correlationIdFromHeaders(req.headers),
+      status: 401,
+      code: 'webhook_auth_refused',
+    });
+    res.status(401).json({ error: "unauthorized" });
+    return;
+  }
+  try {
+    const outcome = handleEmailEventIdempotent(db, req.body);
+    if (outcome.deduplicated) {
+      if (outcome.in_flight) {
+        // The first delivery still owns this key. Answer 200 without changing
+        // anything; the provider's retry lands on the recorded outcome.
+        res.json({
+          ok: true,
+          deduplicated: true,
+          already_processed: false,
+          in_flight: true,
+          message: 'Event is already being processed; no changes applied. Retry shortly.',
+          dedupe_key: outcome.dedupe_key,
+        });
+        return;
+      }
+      res.json({
+        ok: true,
+        deduplicated: true,
+        already_processed: true,
+        message: 'Event already processed; no changes applied.',
+        dedupe_key: outcome.dedupe_key,
+        result: outcome.result,
+      });
+      return;
+    }
+    res.json({ ok: true, deduplicated: false, dedupe_key: outcome.dedupe_key, ...outcome.result });
+  } catch (error) {
+    if (error instanceof EmailWebhookError) {
+      res.status(error.status).json({ error: error.code, message: error.message });
+      return;
+    }
+    console.error("[EmailWebhook] Failed to record event:", error);
+    res.status(500).json({ error: "internal_error" });
+  }
 });
 
 // --- Quotation Routes ---
@@ -5915,17 +6915,37 @@ app.delete("/api/quotations/:id", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
 
-  // Get the invoice to check status
-  const invoice = db.prepare("SELECT * FROM invoices WHERE id = ? AND user_id = ?").get(req.params.id, user.id) as any;
-  if (!invoice) return res.status(404).json({ error: "not found" });
+  // L9.15: the DRAFT check and the delete commit with the audit row in one
+  // transaction; a non-DRAFT or foreign invoice writes a refusal row and
+  // changes nothing.
+  const result = runAudited(
+    db,
+    {
+      actorType: 'user',
+      actorId: String(user.id),
+      action: 'quotation.delete',
+      targetType: 'quotation',
+      targetId: String(req.params.id),
+    },
+    () => {
+      // Get the invoice to check status
+      const invoice = db.prepare("SELECT * FROM invoices WHERE id = ? AND user_id = ?").get(req.params.id, user.id) as any;
+      if (!invoice) return { ok: false as const, reason: 'quotation_not_found' };
 
-  // Only allow deletion of DRAFT quotations
-  if (invoice.status !== 'DRAFT') {
-    return res.status(400).json({ error: "Only DRAFT quotations can be deleted" });
+      // Only allow deletion of DRAFT quotations
+      if (invoice.status !== 'DRAFT') return { ok: false as const, reason: 'not_draft' };
+
+      const deleted = db.prepare("DELETE FROM invoices WHERE id = ? AND user_id = ?").run(req.params.id, user.id);
+      if (deleted.changes === 0) return { ok: false as const, reason: 'quotation_not_found' };
+      return { ok: true as const, value: { id: req.params.id } };
+    },
+  );
+
+  if (result.ok === false) {
+    return result.reason === 'not_draft'
+      ? res.status(400).json({ error: "Only DRAFT quotations can be deleted" })
+      : res.status(404).json({ error: "not found" });
   }
-
-  const result = db.prepare("DELETE FROM invoices WHERE id = ? AND user_id = ?").run(req.params.id, user.id);
-  if (result.changes === 0) return res.status(404).json({ error: "not found" });
 
   res.json({ status: "deleted" });
 });
@@ -6059,8 +7079,26 @@ app.put("/api/proposals/:id", (req, res) => {
 app.delete("/api/proposals/:id", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
-  const result = db.prepare("DELETE FROM proposals WHERE id = ? AND user_id = ?").run(req.params.id, user.id);
-  if (result.changes === 0) return res.status(404).json({ error: "not found" });
+
+  // L9.15: delete + audit row in one transaction; a missing/foreign proposal
+  // writes a refusal row and changes nothing.
+  const result = runAudited(
+    db,
+    {
+      actorType: 'user',
+      actorId: String(user.id),
+      action: 'proposal.delete',
+      targetType: 'proposal',
+      targetId: String(req.params.id),
+    },
+    () => {
+      const deleted = db.prepare("DELETE FROM proposals WHERE id = ? AND user_id = ?").run(req.params.id, user.id);
+      if (deleted.changes === 0) return { ok: false as const, reason: 'proposal_not_found' };
+      return { ok: true as const, value: { id: req.params.id } };
+    },
+  );
+
+  if (result.ok === false) return res.status(404).json({ error: "not found" });
   res.json({ deleted: true });
 });
 
@@ -6098,10 +7136,38 @@ app.get("/api/utils/islamic-calendar", (req, res) => {
 
 // --- Test Seeding Route ---
 // Seeds Vision 2030 case study data on first boot if no leads exist.
-// In production, gates the seed behind founder authentication.
+// Founder-only in every environment: the route deletes the caller's leads,
+// email queue, invoices and bookings before inserting demo data.
 app.post("/api/test/seed", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
+
+  // Founder-only in every environment — NODE_ENV must never widen that door
+  // (L9.10). L9.15: the refusal is also audited before any early return, so a
+  // non-founder is never answered "already_seeded"; in production a refusal
+  // that cannot be recorded fails closed (500) rather than answering at all.
+  const FOUNDER_EMAIL = process.env.FOUNDER_EMAIL || '';
+  const isFounder = Boolean(FOUNDER_EMAIL) && user.email?.toLowerCase() === FOUNDER_EMAIL.toLowerCase();
+
+  if (!isFounder) {
+    const inProduction = process.env.NODE_ENV === 'production';
+    try {
+      recordRefusal(db, {
+        actorType: 'user',
+        actorId: String(user.id),
+        action: 'test.seed',
+        targetType: 'workspace',
+        targetId: String(user.id),
+        refusalReason: inProduction ? 'production_non_foundor' : 'non_founder',
+      });
+    } catch {
+      if (inProduction) {
+        // The refusal could not be recorded: fail closed rather than seed.
+        return replyOnce(res)(500, { error: "internal server error" });
+      }
+    }
+    return replyOnce(res)(403, { error: "Only founder can seed" });
+  }
 
   // Check if leads already exist — avoid duplicate seeding
   const existingLeads = db.prepare(
@@ -6112,61 +7178,75 @@ app.post("/api/test/seed", (req, res) => {
     return replyOnce(res)(200, { status: "already_seeded", message: "Leads already exist, no re-seed." });
   }
 
-  // In production, only founders can seed
-  const FOUNDER_EMAIL = process.env.FOUNDER_EMAIL || '';
-  const isFounder = user.email?.toLowerCase() === FOUNDER_EMAIL.toLowerCase();
-
-  if (process.env.NODE_ENV === 'production' && !isFounder) {
-    return replyOnce(res)(403, { error: "Only founder can seed in production" });
-  }
-
   try {
-    // Clear existing test data (optional, but good for a clean case study)
-    db.prepare("DELETE FROM leads WHERE user_id = ?").run(user.id);
-    db.prepare("DELETE FROM email_queue WHERE user_id = ?").run(user.id);
-    db.prepare("DELETE FROM invoices WHERE user_id = ?").run(user.id);
-    db.prepare("DELETE FROM bookings WHERE user_id = ?").run(user.id);
+    const result = runAudited(
+      db,
+      {
+        actorType: 'user',
+        actorId: String(user.id),
+        action: 'test.seed',
+        targetType: 'workspace',
+        targetId: String(user.id),
+      },
+      () => {
+        // Clear existing test data (optional, but good for a clean case study)
+        db.prepare("DELETE FROM leads WHERE user_id = ?").run(user.id);
+        db.prepare("DELETE FROM email_queue WHERE user_id = ?").run(user.id);
+        db.prepare("DELETE FROM invoices WHERE user_id = ?").run(user.id);
+        db.prepare("DELETE FROM bookings WHERE user_id = ?").run(user.id);
 
-    const saudiLeads = [
-      { id: 'l1', name: 'Ahmed Al-Sudairy', company: 'NEOM Tech Solutions', title: 'Director of Innovation', email: 'ahmed@neom.sa', industry: 'Technology', score: 94, status: 'CLOSED', v2030: 95, vProg: 'PIF Program' },
-      { id: 'l2', name: 'Sara Bin Ladin', company: 'Red Sea Global', title: 'VP Strategy', email: 'sara@redseaglobal.com', industry: 'Tourism', score: 88, status: 'PROPOSAL', v2030: 92, vProg: 'Quality of Life' },
-      { id: 'l3', name: 'Khalid Al-Faisal', company: 'Aramco Digital', title: 'Head of AI', email: 'khalid@aramco.sa', industry: 'Energy', score: 91, status: 'MEETING', v2030: 85, vProg: 'NIDLP' },
-      { id: 'l4', name: 'Noura Al-Saud', company: 'PIF (Public Investment Fund)', title: 'Investment Manager', email: 'noura@pif.gov.sa', industry: 'Finance', score: 96, status: 'REPLIED', v2030: 98, vProg: 'PIF Program' },
-      { id: 'l5', name: 'Fahad Al-Rashid', company: 'King Abdullah Financial District', title: 'CEO', email: 'fahad@kafd.sa', industry: 'Real Estate', score: 85, status: 'CONTACTED', v2030: 80, vProg: 'Housing Program' },
-      { id: 'l6', name: 'Mona Al-Zahrani', company: 'STC Solutions', title: 'CTO', email: 'mona@stc.com.sa', industry: 'Telecom', score: 82, status: 'NEW', v2030: 75, vProg: 'Digital Transformation' },
-      { id: 'l7', name: 'Omar Al-Ghamdi', company: 'SABIC', title: 'Supply Chain Director', email: 'omar@sabic.com', industry: 'Manufacturing', score: 79, status: 'NEW', v2030: 70, vProg: 'NIDLP' },
-      { id: 'l8', name: 'Laila Al-Otaibi', company: 'Ministry of Investment', title: 'Advisor', email: 'laila@misa.gov.sa', industry: 'Government', score: 92, status: 'CONTACTED', v2030: 90, vProg: 'Privatization' },
-      { id: 'l9', name: 'Yousef Al-Harbi', company: 'Riyadh Air', title: 'Digital Transformation Lead', email: 'yousef@riyadhair.sa', industry: 'Aviation', score: 87, status: 'NEW', v2030: 88, vProg: 'NIDLP' },
-      { id: 'l10', name: 'Reem Al-Dossary', company: 'Lucid Motors Middle East', title: 'Regional Manager', email: 'reem@lucidmotors.com', industry: 'Automotive', score: 84, status: 'NEW', v2030: 82, vProg: 'Sustainability' }
-    ];
+        const saudiLeads = [
+          { id: 'l1', name: 'Ahmed Al-Sudairy', company: 'NEOM Tech Solutions', title: 'Director of Innovation', email: 'ahmed@neom.sa', industry: 'Technology', score: 94, status: 'CLOSED', v2030: 95, vProg: 'PIF Program' },
+          { id: 'l2', name: 'Sara Bin Ladin', company: 'Red Sea Global', title: 'VP Strategy', email: 'sara@redseaglobal.com', industry: 'Tourism', score: 88, status: 'PROPOSAL', v2030: 92, vProg: 'Quality of Life' },
+          { id: 'l3', name: 'Khalid Al-Faisal', company: 'Aramco Digital', title: 'Head of AI', email: 'khalid@aramco.sa', industry: 'Energy', score: 91, status: 'MEETING', v2030: 85, vProg: 'NIDLP' },
+          { id: 'l4', name: 'Noura Al-Saud', company: 'PIF (Public Investment Fund)', title: 'Investment Manager', email: 'noura@pif.gov.sa', industry: 'Finance', score: 96, status: 'REPLIED', v2030: 98, vProg: 'PIF Program' },
+          { id: 'l5', name: 'Fahad Al-Rashid', company: 'King Abdullah Financial District', title: 'CEO', email: 'fahad@kafd.sa', industry: 'Real Estate', score: 85, status: 'CONTACTED', v2030: 80, vProg: 'Housing Program' },
+          { id: 'l6', name: 'Mona Al-Zahrani', company: 'STC Solutions', title: 'CTO', email: 'mona@stc.com.sa', industry: 'Telecom', score: 82, status: 'NEW', v2030: 75, vProg: 'Digital Transformation' },
+          { id: 'l7', name: 'Omar Al-Ghamdi', company: 'SABIC', title: 'Supply Chain Director', email: 'omar@sabic.com', industry: 'Manufacturing', score: 79, status: 'NEW', v2030: 70, vProg: 'NIDLP' },
+          { id: 'l8', name: 'Laila Al-Otaibi', company: 'Ministry of Investment', title: 'Advisor', email: 'laila@misa.gov.sa', industry: 'Government', score: 92, status: 'CONTACTED', v2030: 90, vProg: 'Privatization' },
+          { id: 'l9', name: 'Yousef Al-Harbi', company: 'Riyadh Air', title: 'Digital Transformation Lead', email: 'yousef@riyadhair.sa', industry: 'Aviation', score: 87, status: 'NEW', v2030: 88, vProg: 'NIDLP' },
+          { id: 'l10', name: 'Reem Al-Dossary', company: 'Lucid Motors Middle East', title: 'Regional Manager', email: 'reem@lucidmotors.com', industry: 'Automotive', score: 84, status: 'NEW', v2030: 82, vProg: 'Sustainability' },
+        ];
 
-    const insertLead = db.prepare("INSERT INTO leads (lead_id, name, company, title, email, industry, lead_score, status, vision_2030_score, vision_2030_program, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        const insertLead = db.prepare("INSERT INTO leads (lead_id, name, company, title, email, industry, lead_score, status, vision_2030_score, vision_2030_program, user_id, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        for (const l of saudiLeads) {
+          insertLead.run(l.id, l.name, l.company, l.title, l.email, l.industry, l.score, l.status, l.v2030, l.vProg, user.id, tenantIdForUser(db, user.id));
+        }
 
-    saudiLeads.forEach((l: any) => {
-      insertLead.run(l.id, l.name, l.company, l.title, l.email, l.industry, l.score, l.status, l.v2030, l.vProg, user.id);
+        for (const l of saudiLeads) {
+          // Add email queue entries for testing
+          if (l.status === 'REPLIED' || l.status === 'MEETING') {
+            db.prepare("INSERT INTO email_queue (lead_id, to_email, subject, body, status, sent_at, user_id) VALUES (?, ?, ?, ?, 'SENT', datetime('now', '-1 day'), ?)").run(
+              l.id, l.email, `Follow-up with ${l.company}`, 'Automated follow-up message from LeadJin.', user.id
+            );
+          }
 
-      if (l.status !== 'NEW') {
-        db.prepare("INSERT INTO email_queue (lead_id, to_email, subject, body, status, sent_at, user_id) VALUES (?, ?, ?, ?, 'SENT', datetime('now', '-1 day'), ?)").run(
-          l.id, l.email, 'Strategic Partnership', 'Test body', user.id
-        );
-      }
+          // Add bookings for testing
+          if (l.status === 'MEETING' || l.status === 'REPLIED') {
+            db.prepare("INSERT INTO bookings (lead_id, start_time, end_time, summary, user_id) VALUES (?, datetime('now', '+1 day'), datetime('now', '+1 day', '+1 hour'), ?, ?)").run(
+              l.id, `Intro call with ${l.name}`, user.id
+            );
+          }
 
-      if (l.status === 'MEETING' || l.status === 'PROPOSAL' || l.status === 'CLOSED') {
-        db.prepare("INSERT INTO bookings (lead_id, start_time, end_time, summary, user_id) VALUES (?, datetime('now', '+1 day'), datetime('now', '+1 day', '+1 hour'), ?, ?)").run(
-          l.id, `Discovery Call with ${l.company}`, user.id
-        );
-      }
+          // Add invoices for testing
+          if (l.status === 'PROPOSAL' || l.status === 'CLOSED') {
+            const invStatus = l.status === 'CLOSED' ? 'PAID' : 'PENDING';
+            db.prepare("INSERT INTO invoices (lead_id, amount, status, user_id) VALUES (?, ?, ?, ?)").run(
+              l.id, 100000, invStatus, user.id
+            );
+          }
+        }
 
-      if (l.status === 'PROPOSAL' || l.status === 'CLOSED') {
-        const invStatus = l.status === 'CLOSED' ? 'PAID' : 'PENDING';
-        db.prepare("INSERT INTO invoices (lead_id, amount, status, user_id) VALUES (?, ?, ?, ?)").run(
-          l.id, 100000, invStatus, user.id
-        );
-      }
-    });
+        return { ok: true as const, value: { seeded_leads: saudiLeads.length } };
+      },
+    );
 
+    if (result.ok === false) {
+      return replyOnce(res)(500, { error: "seed refused" });
+    }
     replyOnce(res)(200, { status: "success", message: "Case study data seeded successfully." });
   } catch (err: any) {
+    // The audit insert failed: the transaction rolled back, so nothing changed.
     replyOnce(res)(500, { error: "internal server error" });
   }
 });
@@ -6196,14 +7276,22 @@ function checkPrayerTimeConflict(startTime: Date): { hasConflict: boolean; praye
 
 // --- Calendar Routes ---
 
+// L4.5: rate-bound per client IP, mounted before the route so refused and
+// accepted attempts spend the same budget.
+app.use("/api/calendar/book", bookingLimiter);
+
 app.post("/api/calendar/book", async (req: express.Request, res: express.Response) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
-  const { lead_id, start_time, end_time, summary, email } = req.body;
+  // L4.5: `email` is deliberately not read from the request body. The only
+  // address a confirmation may be sent to is the one stored on the lead the
+  // caller owns; a caller-chosen address is ignored and never a recipient.
+  const { lead_id, start_time, end_time, summary } = req.body;
 
-  // Validate required fields
-  if (!start_time || !end_time) {
-    return replyOnce(res)(400, { error: "start_time and end_time are required" });
+  // Validate required fields. lead_id is required: the previous code inserted
+  // a booking with a NULL lead when it was absent and mailed the body address.
+  if (!lead_id || !start_time || !end_time) {
+    return replyOnce(res)(400, { error: "lead_id, start_time and end_time are required" });
   }
 
   const startDate = new Date(start_time);
@@ -6228,19 +7316,38 @@ app.post("/api/calendar/book", async (req: express.Request, res: express.Respons
     });
   }
 
-  // R-04c: the booking and its confirmation emails are written against a lead.
-  // A lead the caller does not own is a 404 before the booking or any queue row.
-  if (lead_id && !ownedLead(db, String(lead_id), user.id)) {
+  // L4.5 / R-04c: resolve the target lead before any write. A lead the caller
+  // does not own and a lead id that does not exist are the same 404, and on
+  // both paths no booking and no queue row is written.
+  const lead = ownedLead(db, String(lead_id), user.id);
+  if (!lead) {
     return replyOnce(res)(404, { error: 'lead_not_found' });
   }
 
+  const leadEmail = typeof lead.email === 'string' ? lead.email.trim() : '';
+  const canEmailLead = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(leadEmail);
+  const bookingSummary = typeof summary === 'string' ? summary : null;
+  const formattedDate = startDate.toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
   try {
-    db.prepare("INSERT INTO bookings (lead_id, start_time, end_time, summary, user_id) VALUES (?, ?, ?, ?, ?)").run(
-      lead_id, start_time, end_time, summary, user.id
-    );
+    // The booking and its single confirmation commit together: a refused
+    // booking, or a failed queue insert, leaves no row behind (rollback).
+    db.transaction(() => {
+      db.prepare("INSERT INTO bookings (lead_id, start_time, end_time, summary, user_id) VALUES (?, ?, ?, ?, ?)").run(
+        String(lead_id), start_time, end_time, bookingSummary, user.id
+      );
+
+      if (canEmailLead) {
+        db.prepare("INSERT INTO email_queue (lead_id, user_id, to_email, subject, body) VALUES (?, ?, ?, ?, ?)").run(
+          String(lead_id), user.id, leadEmail,
+          `Meeting Confirmed: ${summary || 'Strategic Partnership'}`,
+          `Dear ${lead.name || 'Contact'},\n\nYour meeting is confirmed for ${formattedDate}.\n\n${summary || 'Looking forward to discussing how we can help your business grow.'}\n\nBest regards`
+        );
+      }
+    })();
 
     // Calendar event stored in bookings table (open-source calendar replacement)
-    // Create Google Calendar event if tokens exist
+    // Create Google Calendar event if tokens exist (best effort, after commit)
     try {
       const tokens = db.prepare('SELECT * FROM google_tokens WHERE user_id = ?').get(user.id) as any;
       if (tokens) {
@@ -6259,25 +7366,12 @@ app.post("/api/calendar/book", async (req: express.Request, res: express.Respons
       }
     } catch (calErr: any) { console.error('Calendar sync failed:', calErr.message); }
 
-    // Get lead and user info for emails
-    const lead = db.prepare("SELECT name FROM leads WHERE lead_id = ? AND user_id = ?").get(lead_id, user.id) as any;
-    const leadName = lead?.name || 'Contact';
-    const userEmail = user.email;
-    const formattedDate = startDate.toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-
-    // Email to lead
-    db.prepare("INSERT INTO email_queue (lead_id, user_id, to_email, subject, body) VALUES (?, ?, ?, ?, ?)").run(
-      lead_id, user.id, email, `Meeting Confirmed: ${summary || 'Strategic Partnership'}`,
-      `Dear ${leadName},\n\nYour meeting is confirmed for ${formattedDate}.\n\n${summary || 'Looking forward to discussing how we can help your business grow.'}\n\nBest regards`
-    );
-
-    // Email to self (user)
-    db.prepare("INSERT INTO email_queue (lead_id, user_id, to_email, subject, body) VALUES (?, ?, ?, ?, ?)").run(
-      lead_id, user.id, userEmail, `Meeting booked with ${leadName}`,
-      `You have a meeting scheduled with ${leadName} on ${formattedDate}.\n\n${summary || ''}\n\nLead ID: ${lead_id}`
-    );
-
-    replyOnce(res)(200, { status: "ok", message: "Booking confirmed and confirmation emails queued." });
+    replyOnce(res)(200, {
+      status: "ok",
+      message: canEmailLead
+        ? "Booking confirmed and confirmation email queued."
+        : "Booking confirmed (the lead has no stored email address, so no confirmation was sent).",
+    });
   } catch (error: any) {
     replyOnce(res)(500, { error: "internal server error" });
   }
@@ -6455,8 +7549,24 @@ app.delete("/api/services/:id", (req, res) => {
   const user = requireAuth(req, res);
   if (!user) return;
   try {
-    const result = db.prepare("DELETE FROM service_catalog WHERE id = ? AND user_id = ?").run(req.params.id, user.id);
-    if (result.changes === 0) return replyOnce(res)(404, { error: "Service not found" });
+    // L9.15: delete + audit row in one transaction; a missing/foreign service
+    // writes a refusal row and changes nothing.
+    const result = runAudited(
+      db,
+      {
+        actorType: 'user',
+        actorId: String(user.id),
+        action: 'service.delete',
+        targetType: 'service',
+        targetId: String(req.params.id),
+      },
+      () => {
+        const deleted = db.prepare("DELETE FROM service_catalog WHERE id = ? AND user_id = ?").run(req.params.id, user.id);
+        if (deleted.changes === 0) return { ok: false as const, reason: 'service_not_found' };
+        return { ok: true as const, value: { id: req.params.id } };
+      },
+    );
+    if (result.ok === false) return replyOnce(res)(404, { error: "Service not found" });
     replyOnce(res)(200, { success: true });
   } catch (error) {
     replyOnce(res)(500, { error: "Failed to delete service" });
@@ -6846,7 +7956,7 @@ app.get("/api/whatsapp/webhook", (req, res) => {
     return res.status(500).send('Webhook verify token not configured');
   }
 
-  if (mode === 'subscribe' && token === expectedToken) {
+if (mode === 'subscribe' && safeSecretEqual(token, expectedToken)) {
     console.log('[WhatsApp Webhook] Verification successful');
     return res.status(200).send(challenge);
   }
@@ -7002,11 +8112,29 @@ app.delete("/api/wa-sequences/:id", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
 
-  const seq = db.prepare("SELECT * FROM wa_sequences WHERE id = ? AND user_id = ?").get(req.params.id, user.id) as any;
-  if (!seq) return res.status(404).json({ error: 'Sequence not found' });
+  // L9.15: enrollments + sequence + audit row in one transaction; a missing
+  // or foreign sequence writes a refusal row and changes nothing.
+  const result = runAudited(
+    db,
+    {
+      actorType: 'user',
+      actorId: String(user.id),
+      action: 'wa_sequence.delete',
+      targetType: 'wa_sequence',
+      targetId: String(req.params.id),
+    },
+    () => {
+      const seq = db.prepare("SELECT * FROM wa_sequences WHERE id = ? AND user_id = ?").get(req.params.id, user.id) as any;
+      if (!seq) return { ok: false as const, reason: 'sequence_not_found' };
 
-  db.prepare("DELETE FROM wa_enrollments WHERE sequence_id = ?").run(seq.id);
-  db.prepare("DELETE FROM wa_sequences WHERE id = ? AND user_id = ?").run(seq.id, user.id);
+      db.prepare("DELETE FROM wa_enrollments WHERE sequence_id = ?").run(seq.id);
+      const deleted = db.prepare("DELETE FROM wa_sequences WHERE id = ? AND user_id = ?").run(seq.id, user.id);
+      if (deleted.changes === 0) return { ok: false as const, reason: 'sequence_not_found' };
+      return { ok: true as const, value: { id: seq.id } };
+    },
+  );
+
+  if (result.ok === false) return res.status(404).json({ error: 'Sequence not found' });
   res.json({ status: 'ok' });
 });
 
@@ -7166,22 +8294,33 @@ app.post("/api/admin/grant-credits", (req, res) => {
   if (!userId || !amount || typeof amount !== 'number' || amount <= 0) {
     return res.status(400).json({ error: "userId and positive amount required" });
   }
+  const admin = res.locals.adminUser as { id: number };
 
-  const targetUser = db.prepare("SELECT id, email, enrichment_credits, enrichment_credits_used FROM users WHERE id = ?").get(userId) as any;
-  if (!targetUser) return res.status(404).json({ error: "user not found" });
+  // L9.15: the credit grant (balance + ledger row) and its audit row commit
+  // in one transaction. A missing target writes a refusal row and no credit.
+  const result = runAudited(
+    db,
+    {
+      actorType: 'admin',
+      actorId: String(admin.id),
+      action: 'admin.credit.grant',
+      targetType: 'user',
+      targetId: String(userId),
+    },
+    () => {
+      const targetUser = db.prepare("SELECT id, email FROM users WHERE id = ?").get(userId) as { id: number; email: string } | undefined;
+      if (!targetUser) return { ok: false as const, reason: 'user_not_found' };
+      grantEnrichmentCredits(userId, amount, 'admin_grant', reason || `Admin grant of ${amount} credits`);
+      const updated = db.prepare("SELECT enrichment_credits, enrichment_credits_used FROM users WHERE id = ?").get(userId) as any;
+      const newBalance = (updated?.enrichment_credits ?? 0) - (updated?.enrichment_credits_used ?? 0);
+      return { ok: true as const, value: { userId, email: targetUser.email, granted: amount, newBalance } };
+    },
+  );
 
-  grantEnrichmentCredits(userId, amount, 'admin_grant', reason || `Admin grant of ${amount} credits`);
-
-  const updated = db.prepare("SELECT enrichment_credits, enrichment_credits_used FROM users WHERE id = ?").get(userId) as any;
-  const newBalance = (updated?.enrichment_credits ?? 0) - (updated?.enrichment_credits_used ?? 0);
-
-  res.json({
-    status: "ok",
-    userId,
-    email: targetUser.email,
-    granted: amount,
-    newBalance,
-  });
+  if (result.ok === false) {
+    return res.status(404).json({ error: "user not found" });
+  }
+  res.json({ status: "ok", ...result.value });
 });
 
 // --- Intent Signals Endpoints ---
@@ -7697,6 +8836,19 @@ app.post("/api/classify-reply", async (req, res) => {
     return res.status(400).json({ error: "originalOutreach is required" });
   }
 
+  // A lead id from the request body is only ever processed when it belongs to
+  // the caller. Resolve it through the caller's own scope before any
+  // classification or write: a foreign id is indistinguishable from a missing
+  // one (same 404 and body) and is never read, sent to the model, or written.
+  // Normalize once: the id may arrive as a JSON number, and the pipeline and
+  // the response must carry the same canonical TEXT lead id.
+  const requestedLeadId = options?.lead_id != null ? String(options.lead_id) : undefined;
+  if (requestedLeadId) {
+    if (!ownedLead(db, requestedLeadId, user.id)) {
+      return replyOnce(res)(404, { error: "Lead not found" });
+    }
+  }
+
   // Get API key (user-specific or system)
   const apiKeyRow = db.prepare("SELECT api_key FROM users WHERE id = ?").get(user.id) as any;
   const apiKey = apiKeyRow?.api_key || process.env.API_KEY;
@@ -7709,7 +8861,7 @@ app.post("/api/classify-reply", async (req, res) => {
     userCompanyName: options?.userCompanyName || userInfo?.company_name || 'Our Company',
     userName: options?.userName || userInfo?.full_name || 'The Team',
     userServices: options?.userServices || 'our services',
-    lead_id: options?.lead_id
+    lead_id: requestedLeadId
   };
 
   try {
@@ -7738,11 +8890,14 @@ app.post("/api/classify-reply", async (req, res) => {
       };
     }
 
-    // If lead_id is provided in options, auto-process through Intelligence Hub
-    if (options?.lead_id) {
+    // If lead_id is provided in options, auto-process through Intelligence Hub.
+    // The lead was ownership-checked at route entry (requestedLeadId, above):
+    // processReplyReceived writes by id, so an id that is not the caller's is
+    // refused there rather than processed here (L9.15 intent, already in HEAD).
+    if (requestedLeadId) {
       try {
-        await processReplyReceived(options.lead_id, result, emailBody);
-        (result as any).intelligenceHub = { processed: true, lead_id: options.lead_id };
+        await processReplyReceived(requestedLeadId, result, emailBody);
+        (result as any).intelligenceHub = { processed: true, lead_id: requestedLeadId };
       } catch (ihError: any) {
         console.warn('[ProtocolManager] Intelligence Hub processing failed:', ihError.message);
         (result as any).intelligenceHub = { processed: false, error: ihError.message };
@@ -7769,18 +8924,24 @@ async function runIntentSignalsScan() {
   try {
     const TARGET_NICHES = ['Oil & Gas', 'Real Estate & Property Development', 'Fintech & Banking', 'Fashion & Retail'];
 
-    const leads = db.prepare(
-      "SELECT lead_id, company, industry, user_id FROM leads WHERE status != 'CLOSED' AND company IS NOT NULL AND company != ''"
-    ).all() as { lead_id: string; company: string; industry: string; user_id: number }[];
-
-    if (leads.length === 0) return;
-
-    const companyMap = new Map<string, { lead_id: string; user_id: number; industry: string }[]>();
-    for (const lead of leads) {
-      const key = lead.company.toLowerCase();
-      if (!companyMap.has(key)) companyMap.set(key, []);
-      companyMap.get(key)!.push({ lead_id: lead.lead_id, user_id: lead.user_id, industry: lead.industry });
+    // LJ-011: per-workspace scan. Every read of a tenant table carries its
+    // workspace filter (security invariants, L9.15); the background job
+    // iterates the workspace list instead of reading one global set, so a
+    // scheduled scan can never aggregate another tenant's rows.
+    const companyMap = new Map<string, { lead_id: string; user_id: number; industry: string; company: string }[]>();
+    const workspaceIds = db.prepare("SELECT id FROM users").all() as { id: number }[];
+    for (const workspace of workspaceIds) {
+      const leads = db.prepare(
+        "SELECT lead_id, company, industry, user_id FROM leads WHERE status != 'CLOSED' AND company IS NOT NULL AND company != '' AND user_id = ?"
+      ).all(workspace.id) as { lead_id: string; company: string; industry: string; user_id: number }[];
+      for (const lead of leads) {
+        const key = lead.company.toLowerCase();
+        if (!companyMap.has(key)) companyMap.set(key, []);
+        companyMap.get(key)!.push({ lead_id: lead.lead_id, user_id: lead.user_id, industry: lead.industry, company: lead.company });
+      }
     }
+
+    if (companyMap.size === 0) return;
 
     // Sort: target niche companies first, then others
     const companies = [...companyMap.keys()].sort((a, b) => {
@@ -7796,7 +8957,7 @@ async function runIntentSignalsScan() {
       const batch = companies.slice(i, i + CONCURRENCY);
       await Promise.all(batch.map(async (companyKey) => {
         const entries = companyMap.get(companyKey)!;
-        const companyName = leads.find(l => l.company.toLowerCase() === companyKey)?.company || companyKey;
+        const companyName = entries[0].company || companyKey;
         const isTargetNiche = entries.some(e => TARGET_NICHES.some(n => (e.industry || '').includes(n.split(' ')[0])));
         try {
           // Target niche companies get KSA-specific signal detection PLUS general
@@ -8169,21 +9330,46 @@ app.delete("/api/sequences/:id", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
 
-  const seq = db.prepare("SELECT * FROM email_sequences WHERE id = ? AND user_id = ?").get(req.params.id, user.id) as any;
-  if (!seq) return res.status(404).json({ error: "Sequence not found" });
+  // L9.15: the active-enrollment guard, the enrollment/sequence deletes and
+  // the audit row commit in one transaction. The 409 is a refusal: no rows
+  // and no success audit row.
+  const result = runAudited(
+    db,
+    {
+      actorType: 'user',
+      actorId: String(user.id),
+      action: 'sequence.delete',
+      targetType: 'sequence',
+      targetId: String(req.params.id),
+    },
+    () => {
+      const seq = db.prepare("SELECT * FROM email_sequences WHERE id = ? AND user_id = ?").get(req.params.id, user.id) as any;
+      if (!seq) return { ok: false as const, reason: 'sequence_not_found' };
 
-  const activeCount = (db.prepare(
-    "SELECT COUNT(*) as c FROM sequence_enrollments WHERE sequence_id = ? AND status = 'active'"
-  ).get(seq.id) as any).c;
+      const activeCount = (db.prepare(
+        "SELECT COUNT(*) as c FROM sequence_enrollments WHERE sequence_id = ? AND status = 'active'"
+      ).get(seq.id) as any).c;
 
-  if (activeCount > 0) {
-    return res.status(409).json({
-      error: `Cannot delete sequence with ${activeCount} active enrollment(s). Pause or unenroll leads first.`,
-    });
+      if (activeCount > 0) {
+        return { ok: false as const, reason: `active_enrollments:${activeCount}` };
+      }
+
+      db.prepare("DELETE FROM sequence_enrollments WHERE sequence_id = ?").run(seq.id);
+      const deleted = db.prepare("DELETE FROM email_sequences WHERE id = ? AND user_id = ?").run(req.params.id, user.id);
+      if (deleted.changes === 0) return { ok: false as const, reason: 'sequence_not_found' };
+      return { ok: true as const, value: { id: seq.id } };
+    },
+  );
+
+  if (result.ok === false) {
+    if (result.reason.startsWith('active_enrollments:')) {
+      const count = result.reason.split(':')[1];
+      return res.status(409).json({
+        error: `Cannot delete sequence with ${count} active enrollment(s). Pause or unenroll leads first.`,
+      });
+    }
+    return res.status(404).json({ error: "Sequence not found" });
   }
-
-  db.prepare("DELETE FROM sequence_enrollments WHERE sequence_id = ?").run(seq.id);
-  db.prepare("DELETE FROM email_sequences WHERE id = ? AND user_id = ?").run(req.params.id, user.id);
   res.json({ deleted: true });
 });
 
@@ -8484,7 +9670,11 @@ app.post('/api/pdpl/basis', (req, res) => {
       .get(basisContact, user.id);
     if (!owned) return res.status(404).json({ error: 'lead_not_found' });
   }
-  res.json(recordBasis(db, req.body));
+  // A refused basis is a 422, never a 200: the client must not treat a
+  // refusal as success. The body carries the reason and the actionable message.
+  const outcome = recordBasis(db, req.body);
+  if (!outcome.ok) return res.status(422).json(outcome);
+  res.json(outcome);
 });
 app.post('/api/pdpl/withdraw', (req, res) => {
   const user = requireAuth(req, res) as any;
@@ -8511,6 +9701,18 @@ app.get('/api/pdpl/check', (req, res) => {
   // Read-only: checkSendAllowed never stamps, so a UI pre-check cannot burn a
   // contact's single permitted `reach`.
   res.json(checkSendAllowed(db, String(contact_id ?? ''), String(channel ?? 'email')));
+});
+// L8.6 — read-only compliance view for the lead record: the recorded basis, the
+// jurisdiction it resolves to, the retention due date and the gate's refusal.
+// SELECT + pure gate evaluation only: no write path, no new table, no default
+// jurisdiction (a lead with no basis reports no_basis, never SA).
+app.get('/api/leads/:lead_id/compliance', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  const { lead_id } = req.params;
+  const owned = db.prepare('SELECT lead_id FROM leads WHERE lead_id = ? AND user_id = ?').get(lead_id, user.id);
+  if (!owned) return res.status(404).json({ error: 'lead_not_found' });
+  res.json(buildComplianceLead(db, lead_id));
 });
 app.get('/api/pdpl/send-sites', (req, res) => {
   const user = requireAuth(req, res) as any;
@@ -8732,7 +9934,7 @@ app.post('/api/privacy/requests/:id/fulfil', (req, res) => {
   if (!ownedPrivacyRequest(db, req.params.id, user.id)) {
     return res.status(404).json({ error: 'request_not_found' });
   }
-  const result = fulfilRequest(db, req.params.id);
+  const result = fulfilRequest(db, req.params.id, String(user.id));
   if (isRequestResultError(result)) return res.status(400).json({ error: result.reason });
   res.json(result);
 });
@@ -8755,7 +9957,7 @@ app.post('/api/privacy/requests/:id/correct', (req, res) => {
       ? body.updates
       : (body as Record<string, unknown>);
   const result = db.transaction(() =>
-    correctData(db, { requestId: String(req.params.id), updates }),
+    correctData(db, { requestId: String(req.params.id), updates }, String(user.id)),
   )();
   if (!result.ok) {
     const failure = result as Extract<typeof result, { ok: false }>;
@@ -8771,12 +9973,34 @@ app.post('/api/privacy/requests/:id/delete', (req, res) => {
   if (!ownedPrivacyRequest(db, req.params.id, user.id)) {
     return res.status(404).json({ error: 'request_not_found' });
   }
-  const result = db.transaction(() => deleteData(db, String(req.params.id)))();
-  if (!result.ok) {
-    const failure = result as Extract<typeof result, { ok: false }>;
-    return res.status(400).json({ error: failure.reason });
+  const result = runAudited(
+    db,
+    {
+      actorType: 'user',
+      actorId: String(user.id),
+      action: 'privacy.delete_data',
+      targetType: 'privacy_request',
+      targetId: String(req.params.id),
+    },
+    () => {
+      // deleteData writes consent events, suppression rows and nulled person
+      // fields. It runs inside this transaction (better-sqlite3 savepoint), so
+      // the audit row commits with the data changes and an audit failure
+      // rolls the deletion back. The tenant-scoped (db, id, userId) signature
+      // and the stable refusal reason are HEAD's; the audit row carries that
+      // same stable reason, never a payload.
+      const outcome = deleteData(db, String(req.params.id), String(user.id));
+      if (outcome.ok === false) {
+        console.warn('[privacy.delete_data] refused:', (outcome as { reason?: string }).reason);
+        return { ok: false as const, reason: outcome.reason };
+      }
+      return { ok: true as const, value: outcome };
+    },
+  );
+  if (result.ok === false) {
+    return res.status(400).json({ error: result.reason });
   }
-  res.json(result);
+  res.json(result.value);
 });
 
 app.post('/api/privacy/requests/:id/refuse', (req, res) => {
@@ -8786,7 +10010,7 @@ app.post('/api/privacy/requests/:id/refuse', (req, res) => {
   if (!ownedPrivacyRequest(db, req.params.id, user.id)) {
     return res.status(404).json({ error: 'request_not_found' });
   }
-  const result = db.transaction(() => refuseRequest(db, String(req.params.id)))();
+  const result = db.transaction(() => refuseRequest(db, String(req.params.id), String(user.id)))();
   if (!result.ok) {
     const failure = result as Extract<typeof result, { ok: false }>;
     return res.status(400).json({ error: failure.reason });
@@ -8801,7 +10025,7 @@ app.get('/api/privacy/access/:leadId', (req, res) => {
     'SELECT lead_id FROM leads WHERE lead_id = ? AND user_id = ?',
   ).get(req.params.leadId, user.id) as any;
   if (!lead) return res.status(404).json({ error: 'lead_not_found' });
-  const report = accessReport(db, req.params.leadId);
+  const report = accessReport(db, req.params.leadId, String(user.id));
   if (isAccessReportError(report)) return res.status(404).json({ error: report.reason });
   res.json(report);
 });
@@ -8959,6 +10183,15 @@ async function startServer() {
     // Serve public folder explicitly for PWA assets (manifest, icons, sw.js)
     app.use(express.static(path.join(PROJECT_ROOT, "public")));
     app.get("*", (req, res) => {
+      // L10.6: the SPA catch-all must never swallow /api/* — an unmatched API
+      // path gets the JSON 404 shape, not index.html with a 200. (Today the
+      // /api 404 registered at module level wins by ordering; this guard is
+      // the belt to that braces, so a future route-order change cannot make
+      // an API probe silently return the SPA.)
+      if (req.path === "/api" || req.path.startsWith("/api/")) {
+        res.status(404).json({ error: "Not Found", code: "not_found" });
+        return;
+      }
       const accept = req.headers.accept || "";
       console.log(`[SPA] Serving index.html for: ${req.url} (Accept: ${accept || 'none'})`);
       res.sendFile(path.join(PROJECT_ROOT, "dist", "index.html"));
@@ -8981,6 +10214,17 @@ async function startServer() {
   // Every worker/housekeeping timer starts here instead of at module import:
   // importing this file starts nothing, and stopServer() clears everything.
   startBackgroundTimer(runSessionCleanup, 60 * 60 * 1000); // session cleanup, hourly
+
+  // Dedupe rows are immutable records of processed provider events; expire them
+  // after the retention window so the table cannot grow without bound.
+  startBackgroundTimer(() => {
+    try {
+      const pruned = pruneWebhookEvents(db);
+      if (pruned > 0) console.log(`[WebhookDedupe] Pruned ${pruned} expired dedupe rows.`);
+    } catch (err: any) {
+      console.error('[WebhookDedupe] Prune failed:', err?.message);
+    }
+  }, 24 * 60 * 60 * 1000); // dedupe retention sweep, daily
 
   startBackgroundTimer(pruneSessionCache, 5 * 60 * 1000); // in-memory session cache prune
 
@@ -9057,11 +10301,14 @@ async function startServer() {
           const FOUNDER_EMAIL = process.env.FOUNDER_EMAIL || 'founder@leadjin.test';
           const isFounderFound = false; // always allow in dev
 
-          if (isFounderFound) {
+          const devUser = db.prepare(
+            "SELECT id FROM users WHERE email = 'dev-user@leadjin.test' ORDER BY id LIMIT 1"
+          ).get() as { id: number } | undefined;
+          if (isFounderFound && devUser) {
             // Use the existing seed logic
             const existingLeads = db.prepare(
               "SELECT COUNT(*) as cnt FROM leads WHERE user_id = ?"
-            ).get('dev-user') as { cnt: number };
+            ).get(devUser.id) as { cnt: number };
 
             if (existingLeads.cnt > 0) {
               console.log('[First-Boot] Leads already exist, skipping re-seed.');
@@ -9079,10 +10326,10 @@ async function startServer() {
                 { id: 'l10', name: 'Reem Al-Dossary', company: 'Lucid Motors Middle East', title: 'Regional Manager', email: 'reem@lucidmotors.com', industry: 'Automotive', score: 84, status: 'NEW', v2030: 82, vProg: 'Sustainability' }
               ];
 
-              const insertLead = db.prepare("INSERT INTO leads (lead_id, name, company, title, email, industry, lead_score, status, vision_2030_score, vision_2030_program, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+              const insertLead = db.prepare("INSERT INTO leads (lead_id, name, company, title, email, industry, lead_score, status, vision_2030_score, vision_2030_program, user_id, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
 
               saudiLeads.forEach((l: any) => {
-                insertLead.run(l.id, l.name, l.company, l.title, l.email, l.industry, l.score, l.status, l.v2030, l.vProg, 'dev-user');
+                insertLead.run(l.id, l.name, l.company, l.title, l.email, l.industry, l.score, l.status, l.v2030, l.vProg, devUser.id, tenantIdForUser(db, devUser.id));
               });
 
               console.log('[First-Boot] Auto-seeded 10 Vision 2030 case study leads.');
@@ -9540,6 +10787,9 @@ function apiErrorMeta(code: string): { status: number; error: string } {
 }
 
 function classifyApiError(err: unknown): { status: number; code: string; error: string } {
+  if (err instanceof UsageError) {
+    return { status: 402, code: err.code, error: err.message };
+  }
   if (err instanceof ProviderError) {
     return { ...apiErrorMeta(err.code), code: err.code };
   }

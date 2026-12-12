@@ -206,7 +206,7 @@
 .crm-th__resize { position: absolute; inset-block: 0; inset-inline-end: -3px; width: 6px; cursor: col-resize; }
 .crm-table td {
   padding: 8px 12px; border-bottom: 1px solid var(--border-subtle);
-  max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: anywhere;
 }
 .crm-table tbody tr { background: var(--surface-base); }
 .crm-table tbody tr:hover { background: var(--surface-raised); }
@@ -239,9 +239,29 @@
 }
 .crm-tab[aria-selected="true"] { color: var(--text-primary); border-bottom-color: var(--accent-default); font-weight: 600; }
 .crm-panel__body { flex: 1; overflow-y: auto; padding: 16px; }
-.crm-field { display: grid; grid-template-columns: 112px 1fr; gap: 8px; padding-block: 6px; border-bottom: 1px solid var(--border-subtle); font-size: var(--type-label); }
-.crm-field dt { color: var(--text-tertiary); }
-.crm-field dd { margin: 0; overflow-wrap: anywhere; }
+/* Label/value fact row. Wide screens: a fixed 112px label column and a value
+   that takes the rest. Both tracks can shrink (min-width: 0) and both wrap
+   long unbroken tokens (emails, ids, urls, tokens), so a long value cannot
+   widen the row or clip. */
+.crm-field {
+  display: grid;
+  grid-template-columns: 112px 1fr;
+  gap: 8px;
+  padding-block: 6px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: var(--type-label);
+  min-width: 0;
+}
+.crm-field dt {
+  color: var(--text-tertiary);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.crm-field dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .crm-timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .crm-timeline li { padding: 8px 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-raised); }
 .crm-timeline time { display: block; font-size: var(--type-caption); color: var(--text-tertiary); }
@@ -295,6 +315,36 @@
 }
 .crm-bottombar { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-top: 1px solid var(--border-subtle); background: var(--surface-raised); font-size: var(--type-caption); color: var(--text-tertiary); }
 
+/* ---- compliance block (lead record) ------------------------------------ */
+.crm-compliance {
+  display: flex; flex-direction: column; gap: 10px;
+  padding: 12px; margin: 0 0 16px;
+  border: 1px solid var(--border-subtle); border-inline-start: 3px solid var(--border-default);
+  border-radius: var(--radius-sm); background: var(--surface-raised);
+}
+.crm-compliance--refused { border-inline-start-color: var(--state-danger-border); }
+.crm-compliance__head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.crm-compliance__icon { display: inline-flex; color: var(--text-secondary); flex: 0 0 auto; }
+.crm-compliance__title { margin: 0; font-size: var(--type-label); font-weight: 600; color: var(--text-primary); }
+.crm-compliance__head .crm-chip { margin-inline-start: auto; flex: 0 0 auto; }
+.crm-compliance__list { margin: 0; }
+.crm-compliance .crm-field { padding-block: 4px; font-size: var(--type-label); }
+.crm-compliance .crm-field + .crm-field { border-block-start: 1px solid var(--border-subtle); }
+.crm-compliance__refusal {
+  display: flex; flex-direction: column; gap: 4px;
+  padding: 8px 10px; border: 1px solid var(--state-danger-border); border-radius: var(--radius-sm);
+  background: var(--surface-overlay);
+}
+.crm-compliance__refusal-text { margin: 0; font-size: var(--type-label); color: var(--state-danger-fg); overflow-wrap: anywhere; }
+.crm-compliance__refusal-rule { margin: 0; font-size: var(--type-caption); color: var(--state-danger-fg); overflow-wrap: anywhere; }
+.crm-compliance__rule-label { font-weight: 700; }
+.crm-compliance__code { margin: 0; font-size: var(--type-caption); color: var(--text-secondary); font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
+.crm-compliance__expired { color: var(--state-warning-fg); font-weight: 600; }
+.crm-chip--success { background: var(--state-success-bg); border-color: var(--state-success-border); color: var(--state-success-fg); }
+.crm-chip--danger { background: var(--state-danger-bg); border-color: var(--state-danger-border); color: var(--state-danger-fg); }
+.crm-chip--warning { background: var(--state-warning-bg); border-color: var(--state-warning-border); color: var(--state-warning-fg); }
+.crm-chip--neutral { background: var(--surface-sunken); border-color: var(--border-default); color: var(--text-secondary); }
+
 /* ---- responsive: table becomes cards ------------------------------------ */
 @media (max-width: 768px) {
   /* Header reflows: title + metrics on the first line, search on its own line,
@@ -318,6 +368,15 @@
     content: attr(data-label) ": "; color: var(--text-tertiary); font-size: var(--type-caption);
   }
   .crm-panel { width: 100%; }
+}
+
+/* ---- responsive: every CRM fact grid stacks at phone width ---------------- */
+/* One mechanism for the record panel details and the compliance block: below
+   480px the fixed 112px label column would leave 167px at 320 / 237px at
+   390, so the label sits above a full-width value. The table stacks at 768
+   because it is a matrix, not a fact list. */
+@media (max-width: 480px) {
+  .crm-field { grid-template-columns: 1fr; gap: 2px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

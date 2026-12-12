@@ -1,0 +1,14 @@
+{
+  "a": "shots/table-pre-1440.png",
+  "b": "shots/table-post-1440.png",
+  "size": {
+    "width": 1440,
+    "height": 900
+  },
+  "differingPixels": 0,
+  "totalPixels": 1296000,
+  "diffPercent": 0,
+  "maxChannelDiff": 0,
+  "meanChannelDiff": 0,
+  "diffBoundingBox": null
+}

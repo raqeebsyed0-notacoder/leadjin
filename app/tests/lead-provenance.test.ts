@@ -46,6 +46,7 @@ function makeToolDb(): Database.Database {
     CREATE TABLE leads (
       lead_id TEXT PRIMARY KEY,
       user_id INTEGER,
+      tenant_id INTEGER,
       name TEXT,
       title TEXT,
       company TEXT,

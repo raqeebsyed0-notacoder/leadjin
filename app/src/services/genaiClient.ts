@@ -45,11 +45,14 @@ import {
   estimateCostMicroUsd,
   estimatePromptTokens,
   getModelUsageTracker,
+  BudgetExceededError,
   UnattributedCallError,
+  UsageError,
   type CallerIdentity,
   type Reservation,
   type SettledUsage,
 } from './modelUsage.js';
+import { currentItemSignal } from './itemDeadline.js';
 
 // ---------------------------------------------------------------------------
 // Provider configuration
@@ -185,7 +188,7 @@ async function callFreeProvider(params: {
     method: 'POST',
     headers,
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(300_000),
+    signal: currentItemSignal() ?? AbortSignal.timeout(300_000),
   });
   if (!res.ok) {
     const txt = await res.text();
@@ -545,7 +548,7 @@ async function callOllama(params: ChatParams): Promise<{ text: string; model?: s
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(300_000),
+    signal: currentItemSignal() ?? AbortSignal.timeout(300_000),
   });
   if (!res.ok) {
     const txt = await res.text();
@@ -582,7 +585,7 @@ async function callGateway(params: ChatParams): Promise<{ text: string; model?: 
       Authorization: `Bearer ${getGatewayApiKey()}`,
     },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(300_000),
+    signal: currentItemSignal() ?? AbortSignal.timeout(300_000),
   });
   if (!res.ok) {
     const txt = await res.text();
@@ -726,7 +729,7 @@ export async function* generateContentStream(params: {
     method: 'POST',
     headers,
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(300_000),
+    signal: currentItemSignal() ?? AbortSignal.timeout(300_000),
   });
   if (!res.ok) {
     const txt = await res.text();
@@ -827,6 +830,34 @@ export function requireCallerIdentity(): CallerIdentity {
     throw new UnattributedCallError();
   }
   return { userId, tenantId: context?.tenantId ?? null };
+}
+
+// ---------------------------------------------------------------------------
+// L4.4 — item budget scope
+//
+// A bulk item is several model calls, but the plan cap admits and charges the
+// item as one reservation. The runner opens that reservation before the item's
+// work and runs the item inside this scope; withUsageAccounting extends the
+// reservation to each call's estimate before dispatch and charges the real
+// usage back to the same reservation. A denial anywhere in the item sets
+// `denied`, which the runner reads after the item settles and rolls back.
+// ---------------------------------------------------------------------------
+
+export interface ItemBudget {
+  reservation: Reservation;
+  identity: CallerIdentity;
+  /** Set when a call in this item could not be reserved: the item is denied. */
+  denied?: UsageError;
+}
+
+const itemBudgetStore = new AsyncLocalStorage<ItemBudget | undefined>();
+
+export function runWithItemBudget<T>(reservation: Reservation, fn: () => Promise<T>): Promise<T> {
+  return itemBudgetStore.run({ reservation, identity: requireCallerIdentity() }, fn);
+}
+
+export function getItemBudget(): ItemBudget | undefined {
+  return itemBudgetStore.getStore();
 }
 
 /** Run `fn` with the caller's preferences published for its async chain.
@@ -987,6 +1018,44 @@ function withUsageAccounting(inner: GenAIClient, provider: string): GenAIClient 
         const identity = requireCallerIdentity(); // throws UnattributedCallError without a request context
         const maxOutputTokens = readMaxOutputTokens(params.config);
         const estimateMicroUsd = estimateCostMicroUsd(estimatePromptTokens(params.contents), maxOutputTokens);
+
+        // L4.4: inside an item budget, extend the item's reservation to this
+        // call before dispatch and charge the real usage back to it. The cap is
+        // therefore checked before the provider leg runs, and the item stays
+        // one reservation for the whole batch item.
+        const bucket = getItemBudget();
+        if (bucket) {
+          const held = tracker.heldMicroUsd(bucket.reservation.id);
+          if (estimateMicroUsd > held) {
+            try {
+              tracker.topUpItem(bucket.reservation.id, estimateMicroUsd - held);
+            } catch (err) {
+              bucket.denied = err instanceof UsageError ? err : new UsageError('budget_exceeded', String(err));
+              throw err;
+            }
+          }
+          const startedAt = Date.now();
+          try {
+            const result = await inner.models.generateContent(params);
+            const rowProvider = result.fallbackFrom ? PROVIDER_OLLAMA : provider; // a local fallback is not charged as a cloud call
+            const rowModel = result.model ?? params.model ?? provider;
+            tracker.chargeItem(bucket.reservation.id, {
+              provider: rowProvider,
+              model: rowModel,
+              promptTokens: result.usage?.promptTokens ?? estimatePromptTokens(params.contents),
+              completionTokens: result.usage?.completionTokens ?? maxOutputTokens,
+              latencyMs: Date.now() - startedAt,
+              status: 'recorded',
+              estimated: !result.usage,
+              tenantId: identity.tenantId,
+            });
+            return result;
+          } catch (err) {
+            if (err instanceof BudgetExceededError) bucket.denied = err;
+            throw err;
+          }
+        }
+
         const reservation = tracker.reserve(identity, estimateMicroUsd); // BudgetExceededError: no row, no dispatch
         const startedAt = Date.now();
         try {

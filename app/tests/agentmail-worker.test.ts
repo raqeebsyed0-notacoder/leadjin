@@ -7,6 +7,8 @@ import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 import Database from 'better-sqlite3';
 import { waitForHealth } from './harness-health';
+import { saveCredential } from '../src/services/integrationCredentials.js';
+import { ADMIN_SECRET } from './admin-secret';
 
 /**
  * R-03b — the mail worker's transport wiring, offline.
@@ -21,6 +23,7 @@ import { waitForHealth } from './harness-health';
 const APP = resolve(__dirname, '..');
 const NO_TRANSPORT_PORT = 3242;
 const AGENTMAIL_PORT = 3243;
+const TENANT_AGENTMAIL_PORT = 3244;
 const STUB_PORT = 3999;
 const INBOX = 'inbox-under-test';
 const DUMMY_KEY = 'dummy-test-key-never-real';
@@ -30,6 +33,7 @@ let stub: Server;
 const stubRequests: Array<{ method?: string; url?: string; headers: Record<string, any>; body: any }> = [];
 let noTransport: ChildProcess | null = null;
 let agentmail: ChildProcess | null = null;
+let tenantAgentmail: ChildProcess | null = null;
 const dirs: string[] = [];
 
 async function freePort(port: number): Promise<void> {
@@ -100,6 +104,9 @@ function startServer(port: number, dbPath: string, extra: Record<string, string>
     'SMTP_PORT',
     'SMTP_USER',
     'SMTP_PASS',
+    'SMTP_FROM',
+    'SMTP_SECURE',
+    'MAIL_REPLY_TO',
   ]) {
     delete env[key];
   }
@@ -109,8 +116,12 @@ function startServer(port: number, dbPath: string, extra: Record<string, string>
     NODE_ENV: 'production',
     DOTENV_CONFIG_PATH: '/nonexistent/leadjin-test-no-dotenv.env',
     // Test fixture only: the server refuses to start without an admin secret.
-    // It is not a production credential and is never printed.
-    LEADJIN_ADMIN_SECRET: 'leadjin-test-admin-secret',
+    // It is not a production credential and is never printed. This must be the
+    // same secret this test process encrypts tenant credentials with
+    // (saveCredential below, via keyDerivation): ADMIN_SECRET is the runner
+    // env value or the shared test default, so the child decrypts what the
+    // test wrote instead of throwing CredentialDecryptionError at forgot.
+    LEADJIN_ADMIN_SECRET: ADMIN_SECRET,
     ...extra,
   });
   // Pre-listen instrumentation: print the resolved boot environment before the
@@ -189,6 +200,7 @@ beforeAll(
   async () => {
     await freePort(NO_TRANSPORT_PORT);
     await freePort(AGENTMAIL_PORT);
+    await freePort(TENANT_AGENTMAIL_PORT);
     await freePort(STUB_PORT);
 
     stub = createHttpServer((req, res) => {
@@ -223,6 +235,22 @@ beforeAll(
         AGENTMAIL_INBOX_ID: INBOX,
         AGENTMAIL_BASE_URL: `http://127.0.0.1:${STUB_PORT}`,
         EMAIL_WORKER_INTERVAL_MS: '200',
+        // Test-only key: the send gate refuses without it (same value as
+        // tests/test-utils.ts supplies); never a real credential.
+        LEADJIN_OPT_OUT_KEY: 'ci-test-opt-out-key-not-real-0123456789',
+      });
+
+      // No AGENTMAIL_* and no SMTP_* for this server: the only way system
+      // mail can go out is the tenant's own credential.
+      const tenantAgentmailDir = mkdtempSync(join(tmpdir(), 'leadjin-tenant-agentmail-'));
+      dirs.push(tenantAgentmailDir);
+      const tenantAgentmailDb = join(tenantAgentmailDir, 'test.db');
+      await copyFixtureDb(tenantAgentmailDb);
+      tenantAgentmail = startServer(TENANT_AGENTMAIL_PORT, tenantAgentmailDb, {
+        EMAIL_WORKER_INTERVAL_MS: '200',
+        // Test-only key: the send gate refuses without it (same value as
+        // tests/test-utils.ts supplies); never a real credential.
+        LEADJIN_OPT_OUT_KEY: 'ci-test-opt-out-key-not-real-0123456789',
       });
 
       await waitForHealth(NO_TRANSPORT_PORT, noTransport, {
@@ -235,9 +263,15 @@ beforeAll(
         label: 'server',
         log: (agentmail as unknown as { __log?: string[] }).__log ?? [],
       });
+      await waitForHealth(TENANT_AGENTMAIL_PORT, tenantAgentmail, {
+        timeoutMs: 60_000,
+        label: 'server',
+        log: (tenantAgentmail as unknown as { __log?: string[] }).__log ?? [],
+      });
     } catch (error) {
       killServer(noTransport);
-        killServer(agentmail);
+      killServer(agentmail);
+      killServer(tenantAgentmail);
       throw error;
     }
   },
@@ -248,7 +282,8 @@ afterAll(async () => {
   // SIGKILL: these are throwaway servers, and SIGTERM can leave the listener
   // held long enough for the next run to hit EADDRINUSE.
   killServer(noTransport);
-    killServer(agentmail);
+  killServer(agentmail);
+  killServer(tenantAgentmail);
   await new Promise((r) => setTimeout(r, 300));
   if (stub) await new Promise<void>((r) => stub.close(() => r()));
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
@@ -268,7 +303,7 @@ describe('R-03b worker transport', () => {
     expect(rows[0].status).toBe('FAILED');
     expect(String(rows[0].last_error)).toMatch(/SMTP/);
     expect(String(rows[0].last_error)).toMatch(/AgentMail/);
-  });
+  }, 150_000);
 
   it('turns a 400 validation_error from AgentMail into a FAILED queue row after the real send attempt', async () => {
     const email = await register(AGENTMAIL_PORT);
@@ -290,5 +325,43 @@ describe('R-03b worker transport', () => {
     expect(sent?.method).toBe('POST');
     expect(String(sent?.headers.authorization ?? '')).toMatch(/^Bearer /);
     expect(sent?.body).toMatchObject({ to: email, subject: 'Reset your LEADJIN password' });
-  });
+  }, 150_000);
+
+  it('uses the tenant AgentMail credential when the process has no AgentMail key', async () => {
+    const email = await register(TENANT_AGENTMAIL_PORT);
+
+    // The queue row carries the account user id, which is the tenant the
+    // worker resolves the mail credential for. Point that tenant at the stub
+    // with its own inbox; AGENTMAIL_* and SMTP_* are unset for this server,
+    // so this credential is the only possible transport.
+    const owner = new Database(join(dirs[2], 'test.db'));
+    try {
+      const user = owner.prepare('SELECT id FROM users WHERE email = ?').get(email) as { id: number } | undefined;
+      expect(user, 'registered user must exist in the test database').toBeDefined();
+      saveCredential(owner, {
+        tenantId: user!.id,
+        integration: 'mail',
+        provider: 'agentmail',
+        secret: 'tenant-agentmail-key',
+        meta: { inboxId: 'tenant-inbox', baseUrl: `http://127.0.0.1:${STUB_PORT}` },
+      });
+    } finally {
+      owner.close();
+    }
+
+    const res = await forgot(TENANT_AGENTMAIL_PORT, email);
+
+    // A transport exists, so the reset is queued rather than refused.
+    expect(res.status).toBe(200);
+
+    const failed = await waitForFailure(join(dirs[2], 'test.db'), email);
+    expect(String(failed.last_error)).toMatch(/validation_error/);
+
+    // The worker called the tenant's inbox, not the process default (there
+    // is none) and not SMTP (not configured).
+    const sent = stubRequests.find((r) => r.url === '/v0/inboxes/tenant-inbox/messages/send');
+    expect(sent, 'the tenant credential transport was never called').toBeTruthy();
+    expect(sent?.method).toBe('POST');
+    expect(sent?.body).toMatchObject({ to: email, subject: 'Reset your LEADJIN password' });
+  }, 150_000);
 });

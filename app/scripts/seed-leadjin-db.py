@@ -12,6 +12,9 @@ from datetime import datetime, timezone
 
 DB_PATH = "data/leadjin.db"
 
+# The seed writes leads for a single workspace; create/attach one so no lead
+# is written without a tenant (L11.1).
+
 LEADS = [
     {
         "lead_id": str(uuid.uuid4()),

@@ -79,6 +79,10 @@ export function buildTestServerEnv(
     LEADJIN_ADMIN_SECRET: ADMIN_SECRET,
     LEADJIN_TESTING_MODE: '1',
     LEADJIN_TRUSTED_PROXIES: '127.0.0.2',
+    // Deterministic test-only opt-out key so the send gate's hashed opt-out
+    // check can run in throwaway servers (the production gate still fails
+    // closed when LEADJIN_OPT_OUT_KEY is unset). Callers may override.
+    LEADJIN_OPT_OUT_KEY: 'ci-test-opt-out-key-not-real-0123456789',
     DOTENV_CONFIG_PATH: '/nonexistent/leadjin-test-no-dotenv.env',
     ...extra,
   };

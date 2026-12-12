@@ -1,0 +1,18 @@
+{
+  "allowlist": [
+    { "route": "GET /api/admin/dashboard", "table": "leads", "reason": "Platform-wide aggregate behind requireAdmin (admin secret + is_admin session); cross-tenant counts are the dashboard's purpose, no tenant row is exposed." },
+    { "route": "GET /api/admin/dashboard", "table": "email_queue", "reason": "Platform-wide aggregate behind requireAdmin; queue totals across all tenants are the dashboard's purpose." },
+    { "route": "GET /api/precrawl/stats", "table": "crawl_jobs", "reason": "Authenticated operator statistics: crawl_jobs status counts over the shared platform crawl cache, no tenant rows read or returned." },
+    { "route": "POST /api/precrawl/start", "table": "crawl_jobs", "reason": "requireAdmin-gated operator action that starts the shared platform crawl; crawl_jobs are platform jobs, not tenant data." },
+    { "route": "GET /api/unsubscribe", "table": "leads", "reason": "Public HMAC-token-verified unsubscribe (verifyUnsubscribeToken); suppression is address-keyed across all tenants by design and no session exists." },
+    { "route": "GET /api/unsubscribe", "table": "email_queue", "reason": "Public HMAC-token-verified unsubscribe cancels pending mail to the verified address across tenants by design; no session exists." },
+    { "route": "GET /unsubscribe", "table": "leads", "reason": "Public HMAC-token-verified unsubscribe link; same address-keyed suppression as /api/unsubscribe, no session exists." },
+    { "route": "GET /unsubscribe", "table": "email_queue", "reason": "Public HMAC-token-verified unsubscribe link; cancels pending mail to the verified address by design." },
+    { "route": "POST /api/unsubscribe", "table": "leads", "reason": "Public HMAC-token-verified unsubscribe (full MAC over normalized address, no legacy fallback); address-keyed suppression is platform-scoped by design." },
+    { "route": "POST /api/unsubscribe", "table": "email_queue", "reason": "Public HMAC-token-verified unsubscribe cancels pending mail to the verified address across tenants by design." },
+    { "route": "POST /api/mcp/credentials/self-revoke", "table": "client_workspaces", "reason": "MCP surface has no session user: the credential token hash resolves exactly one credential and its workspace (verifyCredential), so revocation is bound to that single workspace." },
+    { "route": "POST /api/service/jin/hunt.start", "table": "leads", "reason": "Service-token scoped platform discovery (requireServiceScope jin:drive); huntOrchestrate stores finds in the shared pool with user_id NULL via INSERT OR IGNORE and reads no tenant rows." },
+    { "route": "POST /api/hunt-orchestrate", "table": "leads", "reason": "Authenticated discovery trigger writing to the same shared platform pool (user_id NULL, INSERT OR IGNORE idempotent); returns only the finds this request generated." },
+    { "route": "POST /api/public/form/:slug", "table": "leads", "reason": "Public unauthenticated form intake: submitForm creates the lead with user_id NULL (platform-owned inbound) keyed by an unguessable generated lead_id; no session exists." }
+  ]
+}

@@ -28,13 +28,16 @@ describe('Intent Signals API Tests', () => {
   });
 
   // Test 8.3: Detect signals for a company
+  // Per-test budget raised only: the detect call walks layered sources and
+  // repeatedly exceeded the 5s default under full-suite load on this host
+  // (passes standalone; timed out at 5002ms in full runs). Assertion unchanged.
   it('8.3 - should detect signals for a company', async () => {
     const res = await request(API_URL)
       .post('/api/signals/detect')
       .set('Authorization', `Bearer ${token}`)
       .send({ company: 'Test Corp', industry: 'Technology' });
     expect(res.status).toBe(200);
-  });
+  }, 30_000);
 
   // Test 8.4: Get signals for nonexistent lead
   it('8.4 - should return empty array for nonexistent lead', async () => {

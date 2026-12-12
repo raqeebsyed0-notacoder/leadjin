@@ -20,19 +20,19 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 
 const HERE = path.resolve(__dirname);
-const CONFIG_PATH = path.join(HERE, '..', '..', 'tmp', 'jin-gd-*', 'test-config.json');
-
-let config: { apiUrl: string; dbPath: string; capturePath: string; modePath: string };
+// L9.12: align with what jin-grounding.setup.ts actually writes. The setup
+// boots its throwaway service on port 3722 with DB /tmp/jin-gd/test.db, the
+// Ollama stub captures to /tmp/jin-gd/capture.ndjson and reads its mode from
+// /tmp/jin-gd/mode.json, and the auth cache is tests/.auth-cache-jin.json.
+// The previous ../../tmp/jin-gd-*/test-config.json discovery matched nothing
+// the setup ever wrote, so this suite could not run at all.
+const config = {
+  apiUrl: 'http://localhost:3722',
+  dbPath: '/tmp/jin-gd/test.db',
+  capturePath: '/tmp/jin-gd/capture.ndjson',
+  modePath: '/tmp/jin-gd/mode.json',
+};
 let auth: { Authorization: string };
-
-function findConfig(): string {
-  const tmpDir = path.join(__dirname, '..', '..', 'tmp');
-  const dirs = fs.readdirSync(tmpDir).filter(d => d.startsWith('jin-gd-'));
-  if (dirs.length === 0) throw new Error('No jin-gd-* temp directory found');
-  // Use the most recent one
-  dirs.sort((a, b) => fs.statSync(path.join(tmpDir, b)).mtimeMs - fs.statSync(path.join(tmpDir, a)).mtimeMs);
-  return path.join(tmpDir, dirs[0], 'test-config.json');
-}
 
 function post(route: string, body: unknown) {
   return fetch(`${config.apiUrl}/api/jin${route}`, {
@@ -66,9 +66,7 @@ const COMPANY = 'GateCheck Industrial Holdings';
 const INDUSTRY = 'Industrial automation';
 
 beforeAll(() => {
-  const configFile = findConfig();
-  config = JSON.parse(fs.readFileSync(configFile, 'utf8'));
-  const cache = JSON.parse(fs.readFileSync(path.join(path.dirname(configFile), '.auth-cache-jin.json'), 'utf8'));
+  const cache = JSON.parse(fs.readFileSync(path.join(HERE, '.auth-cache-jin.json'), 'utf8'));
   auth = { Authorization: `Bearer ${cache.token}` };
 
   const db = new Database(config.dbPath);

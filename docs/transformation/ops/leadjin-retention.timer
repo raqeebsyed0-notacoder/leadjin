@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the LeadJin PDPL retention pass once a day
+
+[Timer]
+OnCalendar=*-*-* 03:15:00
+Persistent=true
+RandomizedDelaySec=300
+Unit=leadjin-retention.service
+
+[Install]
+WantedBy=timers.target

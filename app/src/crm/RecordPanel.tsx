@@ -8,6 +8,8 @@ import { X } from 'lucide-react';
 import { daysInStage, domainOf, money, stageOf, text, type Lead } from './types';
 import { EmptyState } from '../components/EmptyState';
 import { api } from '@/src/api/client';
+import { ComplianceBlock } from './compliance';
+import type { ComplianceLead } from '../services/pdplCompliance';
 
 interface Interaction { type: string; summary: string; date: string; outcome?: string }
 
@@ -25,6 +27,9 @@ export const RecordPanel: React.FC<Props> = ({ lead, allLeads, authToken, onClos
   const [tab, setTab] = useState<Tab>('details');
   const [events, setEvents] = useState<Interaction[] | null>(null);
   const [eventsError, setEventsError] = useState<string | null>(null);
+  const [compliance, setCompliance] = useState<ComplianceLead | null>(null);
+  const [complianceState, setComplianceState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [complianceError, setComplianceError] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [noteState, setNoteState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const panelRef = useRef<HTMLDivElement>(null);
@@ -44,6 +49,24 @@ export const RecordPanel: React.FC<Props> = ({ lead, allLeads, authToken, onClos
       .catch((err) => { if (!cancelled) { setEventsError(err instanceof Error ? err.message : 'Could not load activity'); setEvents([]); } });
     return () => { cancelled = true; };
   }, [lead.lead_id, authToken, tab]);
+
+  // Compliance is a separate read: the basis row, the resolved pack and the
+  // gate's refusal. It never writes and never changes when the tab changes.
+  useEffect(() => {
+    let cancelled = false;
+    setCompliance(null);
+    setComplianceError(null);
+    setComplianceState('loading');
+    api.get<ComplianceLead>(`/api/leads/${encodeURIComponent(lead.lead_id)}/compliance`)
+      .then((data) => { if (!cancelled) { setCompliance(data); setComplianceState('ready'); } })
+      .catch((err) => {
+        if (!cancelled) {
+          setComplianceError(err instanceof Error ? err.message : 'Could not load compliance');
+          setComplianceState('error');
+        }
+      });
+    return () => { cancelled = true; };
+  }, [lead.lead_id, authToken]);
 
   const contacts = useMemo(() => {
     const domain = domainOf(lead);
@@ -103,7 +126,13 @@ export const RecordPanel: React.FC<Props> = ({ lead, allLeads, authToken, onClos
 
       <div className="crm-panel__body" role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
         {tab === 'details' && (
-          <dl style={{ margin: 0 }}>
+          <>
+            <ComplianceBlock
+              data={compliance}
+              loading={complianceState === 'loading'}
+              error={complianceState === 'error' ? complianceError : null}
+            />
+            <dl style={{ margin: 0 }}>
             <div className="crm-field"><dt>Stage</dt><dd><span className="crm-dot" style={{ background: stage.dot, display: 'inline-block', marginInlineEnd: 6 }} aria-hidden="true" />{stage.label}</dd></div>
             <div className="crm-field"><dt>Days in stage</dt><dd>{days === null ? '—' : `${days} day(s)`}</dd></div>
             <div className="crm-field"><dt>Value</dt><dd>{money(lead.value)}</dd></div>
@@ -117,6 +146,7 @@ export const RecordPanel: React.FC<Props> = ({ lead, allLeads, authToken, onClos
             <div className="crm-field"><dt>Created</dt><dd>{lead.created_at ? new Date(lead.created_at).toLocaleString('en-GB') : '—'}</dd></div>
             <div className="crm-field"><dt>Do not contact</dt><dd>{lead.do_not_contact ? 'Yes' : 'No'}</dd></div>
           </dl>
+          </>
         )}
 
         {tab === 'activity' && (

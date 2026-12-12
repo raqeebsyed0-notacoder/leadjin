@@ -16,7 +16,8 @@
       "tests/l1-10-pdpl-data-model.test.ts",
       "tests/sending-policy.test.ts",
       "tests/purpose-gate.test.ts",
-      "tests/jurisdiction.test.ts"
+      "tests/jurisdiction.test.ts",
+      "tests/consent-key-backfill.test.ts"
     ]
   }
 }

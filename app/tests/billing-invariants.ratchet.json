@@ -1,0 +1,4 @@
+{
+  "note": "Ratchet for billing/credit invariants (L9.11). Every entry is a real finding with a stable id. The suite fails if a new finding appears or if an entry goes stale (fix the code, then delete the entry). Do not weaken a check to make an entry disappear. L9.13: all four entries (leak:server.ts:3404, swallow:server.ts:3395, runtime:error-as-guess-debit:POST /api/leads/enrich, and the enrich-v2/bulk coverage entry added at L9.11) were fixed in code and deleted; the list is now empty and the emptiness is still asserted by the ratchet test (no new findings, no stale entries).",
+  "entries": []
+}

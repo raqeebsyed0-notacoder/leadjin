@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { rollbackLastMigration, runMigrations, getAppliedVersions } from '../src/db/migrate';
 import { MIGRATIONS } from '../src/db/migrations';
-import { runRetention, type Clock } from '../src/db/retention';
+import { runRetentionFromPacks } from '../src/db/retentionRunner';
+import type { Clock } from '../src/db/retention';
 import {
   addWorkspacePerson,
   listWorkspacePeople,
@@ -64,12 +65,17 @@ function migrateUp(db: Database.Database): void {
   expect(getAppliedVersions(db)).toEqual(ALL);
 }
 
-function createTenant(db: Database.Database, slug: string, retentionDays: number): number {
+function createTenant(
+  db: Database.Database,
+  slug: string,
+  jurisdiction: string,
+  retentionDays = 90,
+): number {
   const info = db
     .prepare(
-      `INSERT INTO client_workspaces (slug, name, user_id, retention_days) VALUES (?, ?, ?, ?)`,
+      `INSERT INTO client_workspaces (slug, name, user_id, retention_days, jurisdiction) VALUES (?, ?, 1, ?, ?)`,
     )
-    .run(slug, `Tenant ${slug}`, 1, retentionDays);
+    .run(slug, `Tenant ${slug}`, retentionDays, jurisdiction);
   return Number(info.lastInsertRowid);
 }
 
@@ -163,8 +169,8 @@ describe('L1.10 PDPL data model — two-tenant isolation', () => {
   it('keeps people and opt-outs of two tenants apart, even for the same address', () => {
     const db = openDb();
     migrateUp(db);
-    const alpha = createTenant(db, 'alpha', 30);
-    const beta = createTenant(db, 'beta', 30);
+    const alpha = createTenant(db, 'alpha', 'SA', 30);
+    const beta = createTenant(db, 'beta', 'SA', 30);
     const clock = new TestClock('2026-01-01T00:00:00.000Z');
 
     addWorkspacePerson(db, alpha, { name: 'Alex Person', email: 'alex@example.test', country: 'SA' }, clock);
@@ -193,40 +199,67 @@ describe('L1.10 PDPL data model — two-tenant isolation', () => {
   });
 });
 
-describe('L1.10 retention under a test clock', () => {
-  it('deletes only the expired tenant, honours the per-tenant setting, and is idempotent', () => {
+function addPersonAt(
+  db: Database.Database,
+  tenantId: number,
+  input: { name: string; email?: string | null; country: string },
+  clock: Clock,
+): void {
+  const country = input.country.trim().toUpperCase();
+  const created = clock.now().toISOString();
+  db.prepare(
+    `INSERT INTO workspace_people
+      (tenant_id, name, email, region, country, source, created_at, updated_at, retention_expires_at)
+     VALUES (?, ?, ?, ?, ?, 'test', ?, ?, ?)`,
+  ).run(
+    tenantId,
+    input.name,
+    input.email ?? null,
+    regionForCountry(country),
+    country,
+    created,
+    created,
+    new Date(Date.parse(created) + 90 * 86400000).toISOString(),
+  );
+}
+
+describe('L2.5 retention under a test clock — the pack decides, not the tenant setting', () => {
+  it('deletes by the pack window per country and is idempotent', () => {
     const db = openDb();
     migrateUp(db);
-    const short = createTenant(db, 'short', 30);
-    const long = createTenant(db, 'long', 365);
+    // Both tenants carry the same legacy setting (90d) on purpose: only the
+    // pack window (SA 365, AE 180) may decide what is deleted.
+    const sa = createTenant(db, 'sa', 'SA', 90);
+    const ae = createTenant(db, 'ae', 'AE', 90);
     const clock = new TestClock('2026-03-01T00:00:00.000Z');
 
-    addWorkspacePerson(db, short, { name: 'Short Person', country: 'SA' }, clock);
-    addWorkspacePerson(db, long, { name: 'Long Person', country: 'SA' }, clock);
+    // inserted with the clock, so created_at is the injected time
+    addPersonAt(db, sa, { name: 'SA Person', country: 'SA' }, clock);
+    addPersonAt(db, ae, { name: 'AE Person', country: 'AE' }, clock);
 
-    // Inside both windows: nothing goes.
+    // 29 days in: inside both packs.
     clock.advanceDays(29);
-    expect(runRetention(db, clock).every((run) => run.deletedPeople === 0)).toBe(true);
+    expect(runRetentionFromPacks(db, clock, { apply: true }).every((run) => run.rowsActedOn === 0)).toBe(true);
 
-    // Past the 30-day window, still inside the 365-day one.
-    clock.advanceDays(2);
-    const results = runRetention(db, clock);
-    expect(results.find((run) => run.tenantId === short)?.deletedPeople).toBe(1);
-    expect(results.find((run) => run.tenantId === long)?.deletedPeople).toBe(0);
-    expect(listWorkspacePeople(db, short)).toHaveLength(0);
-    expect(listWorkspacePeople(db, long)).toHaveLength(1);
+    // 190 days total: AE is past its 180-day pack, SA is still inside 365.
+    clock.advanceDays(161);
+    const results = runRetentionFromPacks(db, clock, { apply: true });
+    expect(results.find((run) => run.tenantId === sa)?.rowsActedOn).toBe(0);
+    expect(results.find((run) => run.tenantId === ae)?.rowsActedOn).toBe(1);
+    expect(listWorkspacePeople(db, sa)).toHaveLength(1);
+    expect(listWorkspacePeople(db, ae)).toHaveLength(0);
 
     // A second pass at the same clock deletes nothing.
-    expect(runRetention(db, clock).every((run) => run.deletedPeople === 0)).toBe(true);
+    expect(runRetentionFromPacks(db, clock, { apply: true }).every((run) => run.rowsActedOn === 0)).toBe(true);
   });
 
   it('never deletes an opt-out when it deletes the person', () => {
     const db = openDb();
     migrateUp(db);
-    const tenant = createTenant(db, 'retain', 30);
+    const tenant = createTenant(db, 'retain', 'AE', 90);
     const clock = new TestClock('2026-05-01T00:00:00.000Z');
 
-    addWorkspacePerson(db, tenant, { name: 'Gone Person', email: 'gone@example.test', country: 'AE' }, clock);
+    addPersonAt(db, tenant, { name: 'Gone Person', email: 'gone@example.test', country: 'AE' }, clock);
     expect(assertContactable(db, tenant, 'gone@example.test', OPT_OUT_KEY)).toEqual({ ok: true });
 
     optOut(db, tenant, 'gone@example.test', OPT_OUT_KEY);
@@ -235,8 +268,8 @@ describe('L1.10 retention under a test clock', () => {
       reason: 'opted_out',
     });
 
-    clock.advanceDays(31);
-    runRetention(db, clock);
+    clock.advanceDays(200); // past the AE pack's 180 days
+    runRetentionFromPacks(db, clock, { apply: true });
 
     expect(listWorkspacePeople(db, tenant)).toHaveLength(0);
     expect(db.prepare('SELECT COUNT(*) AS c FROM opt_outs').get()).toEqual({ c: 1 });
