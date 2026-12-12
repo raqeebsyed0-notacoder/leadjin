@@ -21,7 +21,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { createIsolatedApp, type IsolatedApp } from './l4-3-harness.js';
-import { PER_ITEM_RESERVATION_MICRO_USD } from '../src/services/bulkEnrichment.js';
 
 let harness: IsolatedApp;
 
@@ -76,12 +75,13 @@ const LEAD_COMPS = ['Acme', 'Beta', 'Gamma', 'Delta', 'Epsilon'];
 const leads = (n: number) =>
   Array.from({ length: n }, (_, i) => ({
     lead_id: `lead-${i}-${Math.random().toString(36).slice(2, 8)}`,
-    // Same shape the L4.3 probe used: two tokens, no domain. A domain (or a
-    // company name that derives a website) makes the enrichment crawler fetch
-    // real pages and dominate the request, so the measurement would not be a
-    // model-cost measurement.
+    // `.invalid` never resolves. The enrichment still runs every provider layer,
+    // but DNS/SMTP terminate immediately, so the suite never depends on live
+    // network. The previous fixture derived a real domain from the company name,
+    // and the second item stalled on a blackholed MX (report, defect D1).
     name: `${LEAD_NAMES[i % LEAD_NAMES.length]} M`,
     company: `${LEAD_COMPS[i % LEAD_COMPS.length]} M`,
+    domain: 'nonexistent.invalid',
   }));
 
 const postBulk = (token: string, items: unknown[], key?: string, route = '/api/leads/enrich-v2/bulk') => {
@@ -127,6 +127,18 @@ async function measurePerItem(route: string, keyPrefix: string): Promise<{ perIt
   return { perItem, seat: measure };
 }
 
+/** Bind the plan cap (both scopes) to `perItem` micro-USD. */
+const capPro = (perItem: number): void => {
+  harness.setPlanCap('pro', perItem, perItem);
+};
+
+/** Ample credits, so the plan cap is the wall under test, not the credit count. */
+const ampleCredits = (userId: number): void => {
+  harness.db
+    .prepare('UPDATE users SET enrichment_credits = 100000, enrichment_credits_used = 0 WHERE id = ?')
+    .run(userId);
+};
+
 beforeAll(async () => {
   harness = await createIsolatedApp();
 });
@@ -141,6 +153,16 @@ afterAll(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  // Invariant after every proof: nothing is left held, not even for a user
+  // whose batch was denied or replayed.
+  const open = harness.db
+    .prepare('SELECT COUNT(*) AS n FROM usage_reservations WHERE settled_at IS NULL AND released_at IS NULL')
+    .get() as { n: number };
+  expect(open.n, 'an item reservation left open after a proof').toBe(0);
+  const held = harness.db
+    .prepare('SELECT user_id, scope, period, reserved_micro_usd FROM usage_budgets WHERE reserved_micro_usd <> 0')
+    .all() as Array<Record<string, unknown>>;
+  expect(held, 'a non-zero reserved_micro_usd left after a proof').toEqual([]);
 });
 
 describe('L4.4 bulk budget contract (a) partial batch admits what the cap covers', () => {
@@ -150,7 +172,9 @@ describe('L4.4 bulk budget contract (a) partial batch admits what the cap covers
 
     const t = await seat('t-a@example.com', 't-a-budget');
     harness.setUserPlan(t.id, 'pro');
-    harness.db.prepare('UPDATE users SET enrichment_credits = 2, enrichment_credits_used = 0 WHERE id = ?').run(t.id);
+    // The plan cap — not the credit count — is what admits exactly two items.
+    capPro(perItem * 2);
+    ampleCredits(t.id);
 
     const res = await postBulk(t.token, leads(3), 'k-a');
 
@@ -159,15 +183,18 @@ describe('L4.4 bulk budget contract (a) partial batch admits what the cap covers
     expect(res.body.summary).toEqual({ total: 3, allowed: 2, denied: 1, failed: 0 });
     expect(res.body.outcomes.map((o: any) => o.status)).toEqual(['allowed', 'allowed', 'denied']);
     expect(res.body.outcomes[2].reason).toBe('budget_exceeded');
-    expect(res.body.code).toBe('budget_exceeded');
+    // The denial is the plan cap, in micro-USD, with nothing held.
+    expect(res.body.capMicroUsd).toBe(perItem * 2);
+    expect(res.body.reservedMicroUsd).toBe(0);
     expect(res.body.requestedMicroUsd).toBeGreaterThan(0);
 
     // Rows only for the two items that ran: one per model call, nothing for the
     // denied item, and the fetch count equals the row count (no dispatch for it).
     const rows = rowsFor(t.id);
     expect(rows.length).toBeGreaterThan(0); // one row per model call for the allowed items
-    // The spend equals the ledger rows; the unused per-item hold is refunded.
+    // Spend equals the ledger rows and exactly the two allowed items' costs.
     expect(res.body.spentMicroUsd).toBe(sum(rows));
+    expect(sum(rows)).toBe(perItem * 2);
     expect(harness.usageBudget(t.id, 'daily', today())!.reserved_micro_usd).toBe(0);
     expect(rows.every((row) => row.status === 'recorded')).toBe(true);
   });
@@ -178,7 +205,8 @@ describe('L4.4 bulk budget contract (b) zero budget denies everything', () => {
     const { fetch: fetchMock, llmCalls } = stubLlm();
     const t = await seat('t-b@example.com', 't-b-zero');
     harness.setUserPlan(t.id, 'pro');
-    harness.db.prepare('UPDATE users SET enrichment_credits = 0, enrichment_credits_used = 0 WHERE id = ?').run(t.id);
+    capPro(0); // zero plan budget; credits are ample, so the cap is the wall
+    ampleCredits(t.id);
 
     const res = await postBulk(t.token, leads(3), 'k-b');
 
@@ -187,20 +215,23 @@ describe('L4.4 bulk budget contract (b) zero budget denies everything', () => {
     expect(res.body.summary).toEqual({ total: 3, allowed: 0, denied: 3, failed: 0 });
     expect(res.body.outcomes.every((o: any) => o.status === 'denied')).toBe(true);
     expect(res.body.outcomes.every((o: any) => o.error?.code === 'budget_exceeded')).toBe(true);
+    expect(res.body.capMicroUsd).toBe(0);
+    expect(res.body.spentMicroUsd).toBe(0);
+    expect(res.body.reservedMicroUsd).toBe(0);
 
     expect(rowsFor(t.id)).toHaveLength(0);
     expect(harness.ledgerRows()).toHaveLength(0);
     expect(llmCalls()).toBe(0);
-    const daily = harness.usageBudget(t.id, 'daily', today());
-    expect((daily?.reserved_micro_usd ?? 0)).toBe(0);
+    expect(harness.usageBudget(t.id, 'daily', today())?.reserved_micro_usd ?? 0).toBe(0);
   });
 
   it('(b2) denies past the cap at the per-item gate and writes no rows for the denied items', async () => {
     stubLlm();
+    const { perItem } = await measurePerItem('/api/leads/enrich-v2/bulk', 'b2');
     const t = await seat('t-b2@example.com', 't-b2-gate');
     harness.setUserPlan(t.id, 'pro');
-    // One item's reservation fits; the second and third do not.
-    harness.db.prepare('UPDATE users SET enrichment_credits = 1, enrichment_credits_used = 0 WHERE id = ?').run(t.id);
+    capPro(perItem); // exactly one item's worth
+    ampleCredits(t.id);
 
     const res = await postBulk(t.token, leads(3), 'k-b2');
 
@@ -208,10 +239,13 @@ describe('L4.4 bulk budget contract (b) zero budget denies everything', () => {
     expect(res.body.code).toBe('budget_exceeded');
     expect(res.body.summary).toEqual({ total: 3, allowed: 1, denied: 2, failed: 0 });
     expect(res.body.outcomes.map((o: any) => o.status)).toEqual(['allowed', 'denied', 'denied']);
+    expect(res.body.capMicroUsd).toBe(perItem);
+    expect(res.body.reservedMicroUsd).toBe(0);
 
     // Only the allowed item wrote rows; the denied items wrote none.
     const rows = rowsFor(t.id);
-    expect(rows.length).toBeGreaterThan(0); // the allowed item's model calls
+    expect(rows.length).toBeGreaterThan(0);
+    expect(sum(rows)).toBe(perItem);
     expect(harness.usageBudget(t.id, 'daily', today())!.reserved_micro_usd).toBe(0);
   });
 
@@ -240,14 +274,18 @@ describe('L4.4 bulk budget contract (d) retry after a partial failure', () => {
     const { perItem } = await measurePerItem('/api/leads/enrich-v2/bulk', 'd');
     const t = await seat('t-d@example.com', 't-d-retry');
     harness.setUserPlan(t.id, 'pro');
-    harness.db.prepare('UPDATE users SET enrichment_credits = 2, enrichment_credits_used = 0 WHERE id = ?').run(t.id);
+    capPro(perItem * 2);
+    ampleCredits(t.id);
 
     const batch = leads(3);
     const first = await postBulk(t.token, batch, 'k-d');
     expect(first.status).toBe(402);
+    expect(first.body.capMicroUsd).toBe(perItem * 2);
+    expect(first.body.reservedMicroUsd).toBe(0);
     expect(first.body.summary).toEqual({ total: 3, allowed: 2, denied: 1, failed: 0 });
     const before = snapshot(t.id);
     expect(before.rows).toBe(4);
+    expect(before.cost).toBe(perItem * 2);
 
     // Same key: a pure replay — no work, no debit, no new row.
     const replay = await postBulk(t.token, batch, 'k-d');
@@ -273,7 +311,8 @@ describe('L4.4 bulk budget contract (e) the legacy bulk route obeys the same con
 
     const t = await seat('t-e@example.com', 't-e-legacy');
     harness.setUserPlan(t.id, 'pro');
-    harness.db.prepare('UPDATE users SET enrichment_credits = 2, enrichment_credits_used = 0 WHERE id = ?').run(t.id);
+    capPro(perItem * 2);
+    ampleCredits(t.id);
 
     const res = await postBulk(t.token, leads(3), 'k-e', '/api/leads/enrich-bulk');
 
@@ -281,10 +320,31 @@ describe('L4.4 bulk budget contract (e) the legacy bulk route obeys the same con
     expect(res.body.code).toBe('budget_exceeded');
     expect(res.body.summary).toEqual({ total: 3, allowed: 2, denied: 1, failed: 0 });
     expect(res.body.outcomes.map((o: any) => o.status)).toEqual(['allowed', 'allowed', 'denied']);
+    expect(res.body.capMicroUsd).toBe(perItem * 2);
+    expect(res.body.reservedMicroUsd).toBe(0);
     // the legacy /api/leads/enrich-bulk route makes one model call per item,
     // so two allowed items produce two ledger rows (the v2 bulk makes two)
     expect(rowsFor(t.id)).toHaveLength(2);
+    expect(sum(rowsFor(t.id))).toBe(perItem * 2);
     expect(sum(rowsFor(t.id))).toBe(res.body.spentMicroUsd);
     expect(harness.usageBudget(t.id, 'daily', today())!.reserved_micro_usd).toBe(0);
+
+    // Credit-only denial (no plan cap involved) must report the ledger's
+    // micro-USD spend in spentMicroUsd — not the credit count — with nothing held.
+    const t2 = await seat('t-e2@example.com', 't-e2-credit');
+    harness.setUserPlan(t2.id, 'pro');
+    harness.setPlanCap('pro', 1_000_000_000, 1_000_000_000);
+    harness.db.prepare('UPDATE users SET enrichment_credits = 1, enrichment_credits_used = 0 WHERE id = ?').run(t2.id);
+
+    const creditRes = await postBulk(t2.token, leads(3), 'k-e2', '/api/leads/enrich-bulk');
+    expect(creditRes.status).toBe(402);
+    expect(creditRes.body.summary).toEqual({ total: 3, allowed: 1, denied: 2, failed: 0 });
+    expect(creditRes.body.creditsAvailable).toBe(1);
+    expect(creditRes.body.creditsSpent).toBe(1);
+    expect(creditRes.body.creditsNeeded).toBe(1);
+    expect(creditRes.body.spentMicroUsd).toBe(sum(rowsFor(t2.id)));
+    expect(creditRes.body.reservedMicroUsd).toBe(0);
+    expect(sum(rowsFor(t2.id))).toBeGreaterThan(0);
+    expect(harness.usageBudget(t2.id, 'daily', today())!.reserved_micro_usd).toBe(0);
   });
 });

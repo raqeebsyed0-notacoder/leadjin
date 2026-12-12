@@ -3588,6 +3588,13 @@ app.post("/api/leads/enrich-bulk", async (req, res) => {
         spentMicroUsd: run.budgetError.spentMicroUsd,
         reservedMicroUsd: run.budgetError.reservedMicroUsd,
         requestedMicroUsd: run.budgetError.requestedMicroUsd,
+        ...(run.budgetError.creditsAvailable === undefined
+          ? {}
+          : {
+              creditsAvailable: run.budgetError.creditsAvailable,
+              creditsSpent: run.budgetError.creditsSpent,
+              creditsNeeded: run.budgetError.creditsNeeded,
+            }),
         ...body,
       });
     }
@@ -3765,6 +3772,7 @@ app.post("/api/leads/enrich-v2/bulk", async (req, res) => {
       outcomes: run.outcomes,
       summary: run.summary,
       replayed: run.replayed,
+      idempotencyKey: run.idempotencyKey,
     };
 
     if (run.summary.denied > 0 && run.budgetError) {
@@ -3777,6 +3785,13 @@ app.post("/api/leads/enrich-v2/bulk", async (req, res) => {
         spentMicroUsd: run.budgetError.spentMicroUsd,
         reservedMicroUsd: run.budgetError.reservedMicroUsd,
         requestedMicroUsd: run.budgetError.requestedMicroUsd,
+        ...(run.budgetError.creditsAvailable === undefined
+          ? {}
+          : {
+              creditsAvailable: run.budgetError.creditsAvailable,
+              creditsSpent: run.budgetError.creditsSpent,
+              creditsNeeded: run.budgetError.creditsNeeded,
+            }),
         ...body,
       });
     }

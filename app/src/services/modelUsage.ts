@@ -783,37 +783,47 @@ heldMicroUsd(reservationId: string): number {
 }
 
 /**
- * Extend a reservation's hold by `additionalMicroUsd`, re-checking both caps
- * in the same transaction as the increment. Throws BudgetExceededError when
- * the plan cannot absorb the extension, so a caller never dispatches a call
- * the plan cannot pay for.
- */
-topUpItem(reservationId: string, additionalMicroUsd: number): void {
-  const add = Math.max(0, Math.ceil(additionalMicroUsd));
-  if (add === 0) return;
-  const row = this.reservationRow(reservationId);
-  if (!row) throw new Error(`topUpItem: unknown reservation ${reservationId}`);
-  if (row.settled_at || row.released_at) {
-    throw new Error(`topUpItem: reservation ${reservationId} is closed`);
+   * Total micro-USD charged to one reservation: the sum of its ledger rows.
+   * Used to report what a batch actually spent (never the size of its hold).
+   */
+  reservationSpendMicroUsd(reservationId: string): number {
+    const row = this.db
+      .prepare('SELECT COALESCE(SUM(cost_micro_usd), 0) AS total FROM model_usage WHERE reservation_id = ?')
+      .get(reservationId) as { total: number };
+    return row.total;
   }
-  const dailyCap = this.capFor(row.plan, 'daily');
-  const monthlyCap = this.capFor(row.plan, 'monthly');
-  const step = this.db.transaction(() => {
-    this.ensureBudgetRow(row.user_id, 'daily', row.day, row.plan, dailyCap);
-    this.ensureBudgetRow(row.user_id, 'monthly', row.month, row.plan, monthlyCap);
-    this.consume(row.user_id, 'daily', row.day, add, dailyCap);
-    this.consume(row.user_id, 'monthly', row.month, add, monthlyCap);
-    this.db
-      .prepare(
-        `UPDATE usage_reservations
-            SET estimate_micro_usd = estimate_micro_usd + @add,
-                reserved_micro_usd = reserved_micro_usd + @add
-          WHERE id = @id`,
-      )
-      .run({ add, id: reservationId });
-  });
-  step();
-}
+
+  /**
+   * Extend a reservation's hold by `additionalMicroUsd`, re-checking both caps
+   * in the same transaction as the increment. Throws BudgetExceededError when
+   * the plan cannot absorb the extension, so a caller never dispatches a call
+   * the plan cannot pay for.
+   */
+  topUpItem(reservationId: string, additionalMicroUsd: number): void {
+    const add = Math.max(0, Math.ceil(additionalMicroUsd));
+    if (add === 0) return;
+    const row = this.reservationRow(reservationId);
+    if (!row) throw new Error(`topUpItem: unknown reservation ${reservationId}`);
+    if (row.settled_at || row.released_at) {
+      throw new Error(`topUpItem: reservation ${reservationId} is closed`);
+    }
+    const dailyCap = this.capFor(row.plan, 'daily');
+    const monthlyCap = this.capFor(row.plan, 'monthly');
+    const step = this.db.transaction(() => {
+      this.ensureBudgetRow(row.user_id, 'daily', row.day, row.plan, dailyCap);
+      this.ensureBudgetRow(row.user_id, 'monthly', row.month, row.plan, monthlyCap);
+      this.consume(row.user_id, 'daily', row.day, add, dailyCap);
+      this.consume(row.user_id, 'monthly', row.month, add, monthlyCap);
+      this.db
+        .prepare(
+          `UPDATE usage_reservations
+              SET estimate_micro_usd = estimate_micro_usd + @add
+            WHERE id = @id`,
+        )
+        .run({ add, id: reservationId });
+    });
+    step();
+  }
 
 /**
  * Charge one settled model call against an item reservation: writes the

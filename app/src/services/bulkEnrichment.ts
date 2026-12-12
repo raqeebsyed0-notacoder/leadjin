@@ -42,6 +42,13 @@ export interface BulkItemError {
   spentMicroUsd?: number;
   reservedMicroUsd?: number;
   requestedMicroUsd?: number;
+  /**
+   * Credit-gate fields: the enrichment-credit meter behind the denial (the
+   * plan's micro-USD budget is reported in the four MicroUsd fields above).
+   */
+  creditsAvailable?: number;
+  creditsSpent?: number;
+  creditsNeeded?: number;
 }
 
 export interface BulkItemOutcome<T = unknown> {
@@ -70,13 +77,17 @@ export class IdempotencyConflictError extends Error {
   }
 }
 
-/** A minimal call's estimate; the item bucket opens here and is extended
- *  per call before dispatch, so the hold never exceeds what the item uses. */
-// Per-item reservation opened before the item's work, through the same ledger
-// path as the single call. Sized to one item's worth of calls (measured 56
-// micro-USD for the test leads); the unused part is refunded when the item
-// closes, and a top-up covers a call that costs more than the hold.
-export const PER_ITEM_RESERVATION_MICRO_USD = 32000;
+/**
+ * Placeholder hold opened for an item before its first model call.
+ *
+ * Deliberately minimal: the genai client extends it to each call's estimate
+ * immediately before that call is dispatched (topUpItem, cap-checked), so the
+ * plan cap is tested against what will actually be spent, per call, instead of
+ * against a guessed batch size. A large fixed hold here would deny items a cap
+ * could afford and report a phantom reservation; the unused part is refunded
+ * when the item closes.
+ */
+export const PER_ITEM_RESERVATION_MICRO_USD = 1;
 const ITEM_BUCKET_INITIAL_MICRO_USD = PER_ITEM_RESERVATION_MICRO_USD;
 
 const BATCH_TABLE = `
@@ -182,6 +193,8 @@ export async function runBulkItems<T>(opts: {
   // (3) An unresolvable tenant is refused before any item runs: no reservation,
   // no row, no work. The route maps this to 402 unattributed_call.
   const identity = requireCallerIdentity();
+  const userId = identity.userId;
+  if (userId === null) throw new UnattributedCallError();
 
   ensureBatchTable(opts.db);
   const fingerprint = fingerprintOf(opts.items);
@@ -226,26 +239,55 @@ export async function runBulkItems<T>(opts: {
     .get(identity.userId) as { balance: number } | undefined;
   let creditsSpent = 0;
   const creditsAvailable = creditRow?.balance ?? 0;
+  /** Micro-USD actually charged to the items this batch ran (ledger sum, never a hold). */
+  let batchSpentMicroUsd = 0;
+  /** Micro-USD still held by this batch's open item reservations. */
+  let batchReservedMicroUsd = 0;
+  /** Record what an item actually charged, so the denial body reports spend, not hold. */
+  const accountBatchItem = (gateId: string): void => {
+    batchSpentMicroUsd += tracker.reservationSpendMicroUsd(gateId);
+    batchReservedMicroUsd += tracker.heldMicroUsd(gateId);
+  };
+  /** Per-item outcome plus an opt-in timing line (LEADJIN_BULK_TIMING=1; off by default). */
+  const record = (outcome: BulkItemOutcome<T>, gateId: string | undefined, startedAt: number): void => {
+    outcomes.push(outcome);
+    if (process.env.LEADJIN_BULK_TIMING === '1') {
+      process.stderr.write(
+        `[L4.4-TIME] item=${outcome.index} status=${outcome.status}` +
+          (gateId ? ` gate=${gateId} reservedAfter=${tracker.heldMicroUsd(gateId)}` : '') +
+          ` elapsedMs=${Date.now() - startedAt}\n`,
+      );
+    }
+  };
 
   for (let index = 0; index < opts.items.length; index += 1) {
+    const itemStartedAt = Date.now();
     // (2) Per-item reservation through the same ledger path as the single
     // call: open it before the work, run the item inside it so each model
     // call is extended and charged to it, then close it (refunding the unused
     // hold) or roll it back on a denial. A cap that cannot absorb the item
     // denies the item and every item after it before anything is dispatched.
     if (creditsAvailable - creditsSpent < 1) {
+      // The enrichment-credit ledger is a separate meter from the micro-USD
+      // budget. The 402 body keeps the micro-USD fields in micro-USD (the
+      // budget this batch actually spent/holds) and reports credits in their
+      // own fields, so a credit denial is not reported as a 2-micro-USD spend.
+      const daily = tracker.getBudgetStatus(userId).daily;
       budgetError = {
         code: 'budget_exceeded',
         message: 'Insufficient enrichment credits',
         scope: 'daily',
-        period: 'daily',
-        capMicroUsd: creditsAvailable,
-        spentMicroUsd: creditsSpent,
-        reservedMicroUsd: 0,
-        requestedMicroUsd: 1,
+        period: daily.period,
+        capMicroUsd: daily.capMicroUsd ?? 0,
+        spentMicroUsd: batchSpentMicroUsd,
+        reservedMicroUsd: batchReservedMicroUsd,
+        requestedMicroUsd: PER_ITEM_RESERVATION_MICRO_USD,
+        creditsAvailable,
+        creditsSpent,
+        creditsNeeded: 1,
       };
       for (let denied = index; denied < opts.items.length; denied += 1) {
-        outcomes.push({ index: denied, status: 'denied', reason: 'budget_exceeded', error: budgetError });
+        record({ index: denied, status: 'denied', reason: 'budget_exceeded', error: budgetError }, undefined, itemStartedAt);
       }
       break;
     }
@@ -257,7 +299,7 @@ export async function runBulkItems<T>(opts: {
     } catch (err) {
       budgetError = budgetErrorBody(err);
       for (let denied = index; denied < opts.items.length; denied += 1) {
-        outcomes.push({ index: denied, status: 'denied', reason: 'budget_exceeded', error: budgetError });
+        record({ index: denied, status: 'denied', reason: 'budget_exceeded', error: budgetError }, undefined, itemStartedAt);
       }
       break;
     }
@@ -269,19 +311,22 @@ export async function runBulkItems<T>(opts: {
         ),
       );
       tracker.closeItem(gate.id);
-      outcomes.push({ index, status: 'allowed', result });
+      accountBatchItem(gate.id);
+      record({ index, status: 'allowed', result }, gate.id, itemStartedAt);
     } catch (err) {
       if (err instanceof BudgetExceededError) {
         tracker.rollbackItem(gate.id);
+        accountBatchItem(gate.id);
         budgetError = budgetErrorBody(err);
-        outcomes.push({ index, status: 'denied', reason: 'budget_exceeded', error: budgetError });
+        record({ index, status: 'denied', reason: 'budget_exceeded', error: budgetError }, gate.id, itemStartedAt);
         for (let denied = index + 1; denied < opts.items.length; denied += 1) {
-          outcomes.push({ index: denied, status: 'denied', reason: 'budget_exceeded', error: budgetError });
+          record({ index: denied, status: 'denied', reason: 'budget_exceeded', error: budgetError }, undefined, itemStartedAt);
         }
         break;
       }
       tracker.closeItem(gate.id);
-      outcomes.push({ index, status: 'failed', reason: 'error', error: budgetErrorBody(err) });
+      accountBatchItem(gate.id);
+      record({ index, status: 'failed', reason: 'error', error: budgetErrorBody(err) }, gate.id, itemStartedAt);
     }
   }
 
