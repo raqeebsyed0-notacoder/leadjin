@@ -41,7 +41,7 @@ import {
 } from "./src/services/harvestJobs.js";
 import type { LeadjinLead } from "./src/services/geminiService.ts";
 import { getGenAI, resolveModel, LEADJIN_PROVIDER, type UserAiPreferences, runWithUserAiPreferences, clearUserAiPreferences, runWithCallerContext, clearCallerContext } from "./src/services/genaiClient.js";
-import { installModelUsage } from "./src/services/modelUsage.js";
+import { installModelUsage, UsageError } from "./src/services/modelUsage.js";
 import { waterfallEnrichment } from './src/services/waterfallEnrichment.js';
 import { assertDatabaseIntact } from './src/services/dbGuard.js';
 import {
@@ -254,6 +254,10 @@ function providerErrorResponse(res: any, error: unknown, message: string) {
   // an argument at :4668/:5440 and used bare at :6520. Guard it here so a reply
   // already sent by the handler or by any wrapper cannot raise ERR_HTTP_HEADERS_SENT.
   if (res.headersSent || res.writableEnded) return;
+  // L4.3: a budget/attribution refusal is a 402 with the typed code, not a 500.
+  if (error instanceof UsageError) {
+    return res.status(402).json({ error: error.message, code: error.code });
+  }
   if (isProviderUnavailable(error)) {
     return res.status(503).json({ error: 'AI provider unavailable', code: 'provider_unavailable' });
   }
@@ -2360,18 +2364,31 @@ app.use((req, res, next) => {
   // and model calls still attribute by user id; the boot migrator owns the
   // schema, so this is only a safety net for a stale handle.
   let tenantId: string | null = null;
+  let tenantResolvable = false;
   if (user?.id) {
     try {
       const tenantRow = db
         .prepare('SELECT id FROM client_workspaces WHERE user_id = ? ORDER BY id LIMIT 1')
         .get(user.id) as { id: number } | undefined;
-      tenantId = tenantRow ? String(tenantRow.id) : null;
+      if (tenantRow) {
+        tenantId = String(tenantRow.id);
+        tenantResolvable = true;
+      }
     } catch {
-      tenantId = null;
+      // No tenant table: a tenant is not resolvable, so the request must not
+      // be attributed with a null tenant (L4.3 — see (c)).
+      tenantResolvable = false;
     }
   }
+  // A ledger row must carry the caller's tenant. With no resolvable tenant the
+  // caller context is published as anonymous, so requireCallerIdentity() throws
+  // UnattributedCallError and the call is refused — never attributed to a
+  // default user or plan. (L4.3 proof (c).)
+  const context = user?.id && tenantResolvable
+    ? { userId: user.id, tenantId }
+    : { userId: null, tenantId: null };
   runWithCallerContext(
-    user?.id ? { userId: user.id, tenantId } : { userId: null, tenantId: null },
+    context,
     () => {
       res.on('finish', () => clearCallerContext());
       next();
@@ -2939,6 +2956,10 @@ If no LinkedIn profile found, return NULL. You have NO live web access here — 
 
     return null;
   } catch (e: any) {
+    // A budget/attribution refusal is a product outcome, never a "no LinkedIn
+    // found": rethrow it so the route can answer 402 with the typed code
+    // (L4.3 proof (b)). Provider failures still fall through to null.
+    if (e instanceof UsageError) throw e;
     console.warn('[LinkedIn Discovery] Failed:', (e as Error).message);
     return null;
   }
@@ -4397,6 +4418,10 @@ app.post("/api/leads/enrich-linkedin", async (req, res) => {
       linkedin: linkedinUrl
     });
   } catch (err: any) {
+    if (err instanceof UsageError) {
+      // Denied before dispatch: 402 with the typed code, no ledger row written.
+      return replyOnce(res)(402, { error: err.message, code: err.code });
+    }
     replyOnce(res)(500, { error: "internal server error" });
   }
 });
@@ -9512,6 +9537,9 @@ function apiErrorMeta(code: string): { status: number; error: string } {
 }
 
 function classifyApiError(err: unknown): { status: number; code: string; error: string } {
+  if (err instanceof UsageError) {
+    return { status: 402, code: err.code, error: err.message };
+  }
   if (err instanceof ProviderError) {
     return { ...apiErrorMeta(err.code), code: err.code };
   }
