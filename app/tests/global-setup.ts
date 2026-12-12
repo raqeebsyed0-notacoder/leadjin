@@ -1,4 +1,5 @@
 import { spawn } from 'child_process';
+import { connect as netConnect } from 'node:net';
 import { mkdirSync, writeFileSync } from 'fs';
 import { dirname, resolve } from 'path';
 import { setTimeout as sleep } from 'timers/promises';
@@ -14,13 +15,36 @@ import { createTestUser } from './test-user';
 const CACHE_PATH = resolve(__dirname, '.auth-cache.json');
 const SERVER_PATH = resolve(__dirname, '../server.ts');
 
-async function healthy(apiUrl: string): Promise<boolean> {
-  try {
-    const res = await fetch(`${apiUrl}/api/health`);
-    return res.ok;
-  } catch {
-    return false;
-  }
+function healthy(apiUrl: string): Promise<boolean> {
+  // Raw HTTP over net: a global fetch that stalls (proxy/agent/IPv6 quirks in
+  // the runner) must not freeze the boot loop, and a refused port fails fast.
+  return new Promise((resolve) => {
+    let settled = false;
+    let socket: ReturnType<typeof netConnect> | undefined;
+    const done = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      socket?.destroy();
+      resolve(ok);
+    };
+    try {
+      const url = new URL(apiUrl);
+      socket = netConnect({ host: url.hostname, port: Number(url.port) });
+      socket.setTimeout(2000, () => done(false));
+      socket.on('connect', () => {
+        socket?.write(`GET /api/health HTTP/1.1\r\nHost: ${url.host}\r\nConnection: close\r\n\r\n`);
+      });
+      socket.on('data', (chunk) => {
+        const head = String(chunk).split('\r\n')[0] ?? '';
+        if (head.startsWith('HTTP/1.1 200') || head.startsWith('HTTP/1.0 200')) done(true);
+        else if (head.startsWith('HTTP/')) done(false);
+      });
+      socket.on('error', () => done(false));
+      socket.on('close', () => done(false));
+    } catch {
+      resolve(false);
+    }
+  });
 }
 
 async function spawnThrowaway(target: HarnessTarget): Promise<void> {
