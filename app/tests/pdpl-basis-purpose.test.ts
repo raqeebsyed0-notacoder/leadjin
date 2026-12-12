@@ -22,6 +22,7 @@ import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { tenantIdForUser } from '../src/services/tenantContext.js';
 
 const PORT = 3793;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -94,9 +95,9 @@ async function register(prefix: string) {
 async function addLead(user: { userId: number }, id: string, email: string) {
   viewer
     .prepare(
-      `INSERT INTO leads (lead_id, user_id, email) VALUES (?, ?, ?)`,
+      `INSERT INTO leads (lead_id, user_id, tenant_id, email) VALUES (?, ?, ?, ?)`,
     )
-    .run(id, user.userId, email);
+    .run(id, user.userId, tenantIdForUser(viewer, user.userId), email);
 }
 
 beforeAll(async () => {

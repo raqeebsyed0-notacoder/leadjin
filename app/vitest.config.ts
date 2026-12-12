@@ -48,6 +48,7 @@ export default defineConfig({
       'tests/places-wiring.test.ts',
       'tests/pdpl-gate.test.ts',
       'tests/pdpl-reach.test.ts',
+      'tests/pdpl-basis-purpose.test.ts',
       'tests/brain-slot.test.ts',
       'tests/memory-tiers.test.ts',
       'tests/company-interview.test.ts',
@@ -119,6 +120,8 @@ export default defineConfig({
       // L2.10 — webhook replay protection / idempotency + limiter.
       'tests/outreach-webhook-idempotency.test.ts',
       'tests/webhook-limiter.test.ts',
+      // L2.7 — bounce handling unit guard (in-memory DB, no server).
+      'tests/bounce-handling.test.ts',
     ],
   },
 });
@@ -169,6 +172,7 @@ export const isolatedTestConfig = defineConfig({
       'tests/hunt-orchestrate.test.ts',
       'tests/places-wiring.test.ts',
       'tests/pdpl-gate.test.ts',
+      'tests/pdpl-basis-purpose.test.ts',
       'tests/brain-slot.test.ts',
       'tests/memory-tiers.test.ts',
       'tests/company-interview.test.ts',
@@ -222,6 +226,8 @@ export const isolatedTestConfig = defineConfig({
       // L2.10 — webhook replay protection / idempotency + limiter.
       'tests/outreach-webhook-idempotency.test.ts',
       'tests/webhook-limiter.test.ts',
+      // L2.7 — bounce handling unit guard (in-memory DB, no server).
+      'tests/bounce-handling.test.ts',
     ],
   },
 });
