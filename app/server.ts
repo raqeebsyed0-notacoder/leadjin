@@ -2360,12 +2360,29 @@ app.use((req, res, next) => {
 app.use((req, res, next) => {
   const user = getUserFromTokenCached(req);
   // Plain SELECT of the caller's workspace — never created as a side effect.
-  // If the table is missing on a pre-migration-2 database the tenant is null
-  // and model calls still attribute by user id; the boot migrator owns the
-  // schema, so this is only a safety net for a stale handle.
+  // Two distinct "no tenant" cases must not be conflated (they were, and the
+  // conflation broke every authenticated model call on a pre-tenancy DB):
+  //   - the client_workspaces table does not exist yet (a database that
+  //     predates migration 0002): tenancy is not modelled there, so the call
+  //     attributes by user id with a null tenant — the original L4.2 safety
+  //     net. Per-user isolation (the BYOK key, the budget) is unaffected.
+  //   - the table exists but the caller has no workspace row: the tenant is
+  //     genuinely unresolvable on a tenancy-modelled deployment, so the
+  //     caller context is published as anonymous and the call is refused
+  //     (L4.3 proof (c)).
+  let tenantSchemaPresent = false;
+  try {
+    tenantSchemaPresent = Boolean(
+      db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'client_workspaces'")
+        .get(),
+    );
+  } catch {
+    tenantSchemaPresent = false;
+  }
   let tenantId: string | null = null;
   let tenantResolvable = false;
-  if (user?.id) {
+  if (user?.id && tenantSchemaPresent) {
     try {
       const tenantRow = db
         .prepare('SELECT id FROM client_workspaces WHERE user_id = ? ORDER BY id LIMIT 1')
@@ -2375,18 +2392,23 @@ app.use((req, res, next) => {
         tenantResolvable = true;
       }
     } catch {
-      // No tenant table: a tenant is not resolvable, so the request must not
-      // be attributed with a null tenant (L4.3 — see (c)).
+      // A failed lookup on a tenancy-modelled DB leaves the tenant
+      // unresolvable: refuse rather than attribute with a null tenant.
       tenantResolvable = false;
     }
   }
-  // A ledger row must carry the caller's tenant. With no resolvable tenant the
-  // caller context is published as anonymous, so requireCallerIdentity() throws
-  // UnattributedCallError and the call is refused — never attributed to a
-  // default user or plan. (L4.3 proof (c).)
-  const context = user?.id && tenantResolvable
-    ? { userId: user.id, tenantId }
-    : { userId: null, tenantId: null };
+  // A ledger row must carry the caller's tenant. With no resolvable tenant
+  // on a tenancy-modelled deployment the caller context is published as
+  // anonymous, so requireCallerIdentity() throws UnattributedCallError and
+  // the call is refused — never attributed to a default user or plan.
+  // (L4.3 proof (c).) On a pre-tenancy DB (no client_workspaces table) the
+  // authenticated user id still attributes the call, with a null tenant.
+  const context =
+    user?.id && tenantResolvable
+      ? { userId: user.id, tenantId }
+      : user?.id && !tenantSchemaPresent
+        ? { userId: user.id, tenantId: null }
+        : { userId: null, tenantId: null };
   runWithCallerContext(
     context,
     () => {
