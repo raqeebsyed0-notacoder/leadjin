@@ -13,3 +13,8 @@
  */
 export const ADMIN_SECRET =
   process.env.LEADJIN_ADMIN_SECRET || 'leadjin-test-admin-secret';
+
+// Tests that import integrationCredentials directly (no server harness) need the
+// same key the harness passes to the throwaway service. A real exported secret
+// still wins; this only fills the fallback so a clean offline run works.
+if (!process.env.LEADJIN_ADMIN_SECRET) process.env.LEADJIN_ADMIN_SECRET = ADMIN_SECRET;

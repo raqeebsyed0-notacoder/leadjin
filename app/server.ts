@@ -64,7 +64,7 @@ import {
 } from './src/enrichmentCredits.js';
 import { initPreCrawlTables, runPreCrawlBatch, getPreCrawlStats, lookupCompany, lookupPerson, searchPeople, startPerpetualCrawl, runDailyVerification, KSA_CITIES, INDUSTRIES, CRAWL_PHASES } from './src/services/preCrawler.js';
 import { initEnrichmentTables } from './src/services/enrichmentCache.js';
-import { whatsappService } from './src/services/whatsappService.js';
+import { formatPhone } from "./src/services/whatsappService.js";
 import { intentSignalService } from './src/services/intentSignals.js';
 import { createCompleteJinRouter } from './src/services/jinCompleteRoutes.js';
 import { createJinHuntStreamRouter } from './src/services/jinHuntStream.js';
@@ -4932,7 +4932,7 @@ async function processEmailQueue() {
         // The stored system body is HTML; AgentMail requires a text part, so
         // send a tag-stripped fallback plus the full HTML body.
         const plainText = email.body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-        const sent = await sendViaAgentMail({
+        const sent = await sendViaAgentMail(db, Number(email.user_id), {
           to: email.to_email,
           subject: email.subject,
           text: plainText,
@@ -6781,7 +6781,7 @@ app.post("/api/whatsapp/send", async (req, res) => {
   // The QR bridge is the WhatsApp transport — no Business-API credentials and
   // no template path here. Plain text is sent to the linked personal number.
   const bridgeUrl = process.env.WHATSAPP_BRIDGE_URL || `http://localhost:${process.env.WHATSAPP_BRIDGE_PORT || '3000'}`;
-  const chatId = whatsappService.formatPhone(lead.phone) + '@s.whatsapp.net';
+  const chatId = formatPhone(lead.phone) + '@s.whatsapp.net';
   const payload = { chatId, message };
 
   try {
@@ -7945,7 +7945,7 @@ async function processWaSequences() {
         continue;
       }
 
-      const formattedPhone = whatsappService.formatPhone(lead.phone);
+      const formattedPhone = formatPhone(lead.phone);
       const bridgeChatId = `${formattedPhone}@s.whatsapp.net`;
       let sendResult: { success: boolean; messageId?: string; error?: string };
       let messageContent = '';
@@ -9342,7 +9342,7 @@ app.post('/api/mentions/scan', async (req, res) => {
 app.get('/api/crm/status', (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
-  res.json({ adapters: crmStatus(process.env) });
+  res.json({ adapters: crmStatus(db, Number(user.id)) });
 });
 
 app.post('/api/crm/push', async (req, res) => {
@@ -9374,7 +9374,7 @@ app.get('/api/social/posts', (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
   res.json({
-    publisher: publisherStatus(process.env),
+    publisher: publisherStatus(db, Number(user.id)),
     posts: listPosts(db, Number(user.id), req.query.status as any),
   });
 });
