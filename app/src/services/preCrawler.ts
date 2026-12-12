@@ -213,14 +213,80 @@ export function initPreCrawlTables(db: any): void {
       error TEXT,
       started_at TEXT,
       completed_at TEXT,
-      UNIQUE(city, industry)
+      tenant_id INTEGER NOT NULL DEFAULT 0,
+      user_id INTEGER
+    );
+
+    -- L4.6: one row per admitted pre-crawl operation (start batch or verify),
+    -- written synchronously at admission. This is the per-tenant counter the
+    -- daily ceiling and the concurrency cap read: units are crawl jobs for a
+    -- start and 1 for a verify. Refusals happen before the insert, so a
+    -- refused operation leaves no row here and no crawl_jobs row.
+    CREATE TABLE IF NOT EXISTS precrawl_ops (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tenant_id INTEGER NOT NULL,
+      user_id INTEGER,
+      kind TEXT NOT NULL CHECK (kind IN ('start', 'verify')),
+      job_id INTEGER,
+      units INTEGER NOT NULL DEFAULT 1,
+      status TEXT NOT NULL DEFAULT 'running',
+      created_at TEXT NOT NULL,
+      completed_at TEXT
     );
 
     CREATE INDEX IF NOT EXISTS idx_person_domain ON person_cache(domain);
     CREATE INDEX IF NOT EXISTS idx_person_company ON person_cache(company_name);
     CREATE INDEX IF NOT EXISTS idx_company_city ON company_cache(city);
     CREATE INDEX IF NOT EXISTS idx_company_industry ON company_cache(industry);
+    CREATE INDEX IF NOT EXISTS idx_precrawl_ops_tenant_created ON precrawl_ops(tenant_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_precrawl_ops_tenant_status ON precrawl_ops(tenant_id, status);
   `);
+
+  // L4.6 migration for pre-existing crawl_jobs tables: add the tenant columns,
+  // then rebuild the table without the legacy global UNIQUE(city, industry)
+  // when that constraint is still present (it would otherwise stop two
+  // tenants owning the same city×industry job). Legacy rows become tenant 0
+  // (platform/perpetual crawl) and stay invisible to tenant-scoped lookups.
+  try {
+    const cols = (db.prepare(`PRAGMA table_info(crawl_jobs)`).all() as Array<{ name: string }>).map((c) => c.name);
+    if (!cols.includes('tenant_id')) db.exec(`ALTER TABLE crawl_jobs ADD COLUMN tenant_id INTEGER NOT NULL DEFAULT 0`);
+    if (!cols.includes('user_id')) db.exec(`ALTER TABLE crawl_jobs ADD COLUMN user_id INTEGER`);
+
+    const indexes = db.prepare(`PRAGMA index_list(crawl_jobs)`).all() as Array<{ name: string; unique: number; origin: string }>;
+    const hasLegacyUnique = indexes
+      .filter((i) => i.unique === 1 && i.origin === 'u')
+      .some((i) => {
+        const names = (db.prepare(`PRAGMA index_info(${i.name})`).all() as Array<{ name: string }>).map((c) => c.name);
+        return names.length === 2 && names[0] === 'city' && names[1] === 'industry';
+      });
+    if (hasLegacyUnique) {
+      const rebuild = db.transaction(() => {
+        db.exec(`
+          CREATE TABLE crawl_jobs_tenant_scoped (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            city TEXT NOT NULL,
+            industry TEXT NOT NULL,
+            status TEXT DEFAULT 'pending',
+            companies_found INTEGER DEFAULT 0,
+            people_found INTEGER DEFAULT 0,
+            error TEXT,
+            started_at TEXT,
+            completed_at TEXT,
+            tenant_id INTEGER NOT NULL DEFAULT 0,
+            user_id INTEGER
+          );
+          INSERT INTO crawl_jobs_tenant_scoped
+            (id, city, industry, status, companies_found, people_found, error, started_at, completed_at, tenant_id, user_id)
+          SELECT id, city, industry, status, companies_found, people_found, error, started_at, completed_at, 0, NULL FROM crawl_jobs;
+          DROP TABLE crawl_jobs;
+          ALTER TABLE crawl_jobs_tenant_scoped RENAME TO crawl_jobs;
+        `);
+      });
+      rebuild();
+    }
+  } catch (e: any) {
+    console.warn('[PreCrawler] tenant-scope migration skipped:', e?.message);
+  }
 
   // Migration: add verified_at column if missing
   try {
@@ -229,18 +295,114 @@ export function initPreCrawlTables(db: any): void {
     // Column already exists — ignore
   }
 
-  // LJ-021: unique indexes backing the ON CONFLICT targets, for databases
-  // created before the UNIQUE constraints entered the CREATE TABLEs.
-  // Guarded: a legacy table with duplicate keys keeps working (the upsert
-  // then falls back to failing loudly on prepare) instead of init throwing.
+  // LJ-021: unique index backing the person_cache ON CONFLICT target, for
+  // databases created before the UNIQUE constraints entered the CREATE
+  // TABLEs. Guarded: a legacy table with duplicate keys keeps working (the
+  // upsert then falls back to failing loudly on prepare) instead of init
+  // throwing. L4.6: crawl_jobs uniqueness is per tenant (see above), so the
+  // old global (city, industry) index is dropped and replaced.
   try {
-    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_crawl_jobs_city_industry_uq ON crawl_jobs(city, industry)`);
+    db.exec(`DROP INDEX IF EXISTS idx_crawl_jobs_city_industry_uq`);
+    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_crawl_jobs_tenant_city_industry_uq ON crawl_jobs(tenant_id, city, industry)`);
+    db.exec(`CREATE INDEX IF NOT EXISTS idx_crawl_jobs_tenant_status ON crawl_jobs(tenant_id, status)`);
     db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_person_name_domain_uq ON person_cache(name, domain)`);
   } catch (e: any) {
     console.warn('[PreCrawler] unique-index migration skipped:', e?.message);
   }
 
   console.log('[PreCrawler] Tables initialized');
+}
+
+// ---------------------------------------------------------------------------
+// L4.6 — tenant scope and per-tenant operation counter
+// ---------------------------------------------------------------------------
+// Tenant 0 is the platform/internal scope (perpetual crawl, legacy rows). A
+// caller-facing lookup only ever matches the caller's own tenant id (> 0),
+// so a foreign job id is indistinguishable from a missing one.
+
+export interface PreCrawlScope {
+  tenantId?: number | null;
+  userId?: number | null;
+}
+
+export function precrawlTenantId(scope?: PreCrawlScope | null): number {
+  const tenant = Number(scope?.tenantId ?? 0);
+  return Number.isFinite(tenant) && tenant > 0 ? Math.floor(tenant) : 0;
+}
+
+export function precrawlDayKey(date: Date = new Date()): string {
+  return date.toISOString().slice(0, 10);
+}
+
+export interface CrawlJobRow {
+  id: number;
+  city: string;
+  industry: string;
+  status: string | null;
+  tenant_id: number;
+  user_id: number | null;
+  [key: string]: unknown;
+}
+
+/** The caller's own crawl job, or undefined when it does not exist or
+ *  belongs to another tenant — the two cases are indistinguishable. */
+export function ownedCrawlJob(db: any, jobId: unknown, tenantId: number): CrawlJobRow | undefined {
+  const id = Number(jobId);
+  if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(tenantId) || tenantId <= 0) return undefined;
+  return db
+    .prepare('SELECT * FROM crawl_jobs WHERE id = ? AND tenant_id = ?')
+    .get(id, tenantId) as CrawlJobRow | undefined;
+}
+
+/** Units (crawl jobs for starts, 1 per verify) admitted for a tenant on a
+ *  UTC day. Reads precrawl_ops — the counter written at admission. */
+export function tenantDailyUnits(db: any, tenantId: number, day: string): number {
+  const row = db
+    .prepare(
+      `SELECT COALESCE(SUM(units), 0) AS units FROM precrawl_ops
+        WHERE tenant_id = ? AND substr(created_at, 1, 10) = ?`,
+    )
+    .get(tenantId, day) as { units: number };
+  return Number(row?.units ?? 0);
+}
+
+/** Operations of this tenant still running (admitted, not yet finished). */
+export function tenantRunningOps(db: any, tenantId: number): number {
+  const row = db
+    .prepare(`SELECT COUNT(*) AS c FROM precrawl_ops WHERE tenant_id = ? AND status = 'running'`)
+    .get(tenantId) as { c: number };
+  return Number(row?.c ?? 0);
+}
+
+/** Record an admitted operation. Callers run every refusal check before
+ *  this, so a refusal writes no ops row and no crawl row. */
+export function beginPreCrawlOp(
+  db: any,
+  input: { tenantId: number; userId?: number | null; kind: 'start' | 'verify'; jobId?: number | null; units: number },
+): number {
+  const info = db
+    .prepare(
+      `INSERT INTO precrawl_ops (tenant_id, user_id, kind, job_id, units, status, created_at)
+       VALUES (?, ?, ?, ?, ?, 'running', ?)`,
+    )
+    .run(
+      input.tenantId,
+      input.userId ?? null,
+      input.kind,
+      input.jobId ?? null,
+      Math.max(1, Math.floor(input.units)),
+      new Date().toISOString(),
+    );
+  return Number(info.lastInsertRowid);
+}
+
+export function finishPreCrawlOp(db: any, opId: number, status: 'done' | 'failed'): void {
+  try {
+    db.prepare(`UPDATE precrawl_ops SET status = ?, completed_at = ? WHERE id = ?`)
+      .run(status, new Date().toISOString(), opId);
+  } catch (e: any) {
+    console.warn('[PreCrawler] finishPreCrawlOp skipped:', e?.message);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -334,16 +496,21 @@ export async function crawlCityIndustry(
   city: string,
   industry: string,
   apiKey: string,
+  scope?: PreCrawlScope,
 ): Promise<CrawlJobResult> {
   const startTime = Date.now();
+  const tenantId = precrawlTenantId(scope);
+  const userId = scope?.userId != null && Number.isFinite(Number(scope.userId)) ? Number(scope.userId) : null;
   const ai = getGenAI(apiKey);
 
   console.log(`[PreCrawler] Crawling: ${city} × ${industry}`);
 
-  // Mark job as running (LJ-021: ON CONFLICT keeps the crawl_jobs id stable)
-  db.prepare(`INSERT INTO crawl_jobs (city, industry, status, started_at) VALUES (?, ?, 'running', ?)
-    ON CONFLICT(city, industry) DO UPDATE SET status='running', started_at=excluded.started_at`)
-    .run(city, industry, new Date().toISOString());
+  // Mark job as running (L4.6: per-tenant upsert — tenant 0 is the platform
+  // scope; a tenant's job is a distinct row from another tenant's job for
+  // the same city×industry, and the row id stays stable on re-crawl).
+  db.prepare(`INSERT INTO crawl_jobs (city, industry, status, started_at, tenant_id, user_id) VALUES (?, ?, 'running', ?, ?, ?)
+    ON CONFLICT(tenant_id, city, industry) DO UPDATE SET status='running', started_at=excluded.started_at, user_id=excluded.user_id`)
+    .run(city, industry, new Date().toISOString(), tenantId, userId);
 
   const prompt = buildCrawlPrompt(industry, city);
 
@@ -481,9 +648,9 @@ export async function crawlCityIndustry(
       }
     }
 
-    // Mark job complete
-    db.prepare(`UPDATE crawl_jobs SET status='done', companies_found=?, people_found=?, completed_at=? WHERE city=? AND industry=?`)
-      .run(companies.length, people.length, now, city, industry);
+    // Mark job complete (scoped to the owning tenant)
+    db.prepare(`UPDATE crawl_jobs SET status='done', companies_found=?, people_found=?, completed_at=? WHERE tenant_id=? AND city=? AND industry=?`)
+      .run(companies.length, people.length, now, tenantId, city, industry);
 
     const result: CrawlJobResult = {
       city,
@@ -499,8 +666,8 @@ export async function crawlCityIndustry(
 
   } catch (err: any) {
     const now = new Date().toISOString();
-    db.prepare(`UPDATE crawl_jobs SET status='failed', error=?, completed_at=? WHERE city=? AND industry=?`)
-      .run(err.message, now, city, industry);
+    db.prepare(`UPDATE crawl_jobs SET status='failed', error=?, completed_at=? WHERE tenant_id=? AND city=? AND industry=?`)
+      .run(err.message, now, tenantId, city, industry);
 
     console.error(`[PreCrawler] Failed ${city} × ${industry}: ${err.message}`);
     return { city, industry, companies: [], people: [], duration_ms: Date.now() - startTime, timestamp: now };
@@ -518,16 +685,18 @@ export async function runPreCrawlBatch(
   industries?: string[],
   delayBetweenMs: number = 3000,
   onProgress?: (completed: number, total: number, current: string) => void,
+  scope?: PreCrawlScope,
 ): Promise<{ total_companies: number; total_people: number; duration_ms: number }> {
+  const tenantId = precrawlTenantId(scope);
   const targetCities = cities || KSA_CITIES.slice(0, 5); // Default: top 5 cities
   const targetIndustries = industries || INDUSTRIES.slice(0, 10); // Default: top 10 industries
 
   const jobs: { city: string; industry: string }[] = [];
 
-  // Skip already-completed jobs
+  // Skip already-completed jobs (this tenant's rows only)
   for (const city of targetCities) {
     for (const industry of targetIndustries) {
-      const existing = db.prepare(`SELECT status FROM crawl_jobs WHERE city=? AND industry=?`).get(city, industry) as any;
+      const existing = db.prepare(`SELECT status FROM crawl_jobs WHERE tenant_id=? AND city=? AND industry=?`).get(tenantId, city, industry) as any;
       if (existing?.status === 'done') {
         console.log(`[PreCrawler] Skipping ${city} × ${industry} (already done)`);
         continue;
@@ -547,7 +716,7 @@ export async function runPreCrawlBatch(
 
     onProgress?.(i, jobs.length, `${city} × ${industry}`);
 
-    const result = await crawlCityIndustry(db, city, industry, apiKey);
+    const result = await crawlCityIndustry(db, city, industry, apiKey, { tenantId, userId: scope?.userId ?? null });
     totalCompanies += result.companies.length;
     totalPeople += result.people.length;
 
@@ -808,14 +977,22 @@ export async function runDailyVerification(
   db: any,
   batchSize: number = 100,
   onProgress?: (verified: number, total: number) => void,
+  opts?: { job?: { city: string; industry: string } | null },
 ): Promise<{ total: number; email_valid: number; email_invalid: number; wa_verified: number; linkedin_valid: number }> {
   console.log('[Verify] Daily triple-verification starting...');
+
+  // L4.6: a caller-facing verify is scoped to one owned job, so it only
+  // touches cached people from that job's city×industry. The internal
+  // platform run (no job) keeps its global behaviour.
+  const jobFilter = opts?.job ? 'AND city = ? AND industry = ?' : '';
+  const jobParams = opts?.job ? [opts.job.city, opts.job.industry] : [];
 
   // Get all unverified or stale people (not verified in last 24 hours)
   const people = db.prepare(`
     SELECT id, name, email, linkedin_url, phone, industry FROM person_cache
     WHERE email IS NOT NULL
     AND (email_verified = 0 OR verified_at IS NULL OR verified_at < datetime('now', '-1 day'))
+    ${jobFilter}
     ORDER BY
       CASE
         WHEN industry IN ('Oil & Gas', 'Real Estate & Property Development', 'Fintech & Banking', 'Fashion & Retail') THEN 0
@@ -823,7 +1000,7 @@ export async function runDailyVerification(
       END ASC,
       crawled_at DESC
     LIMIT ?
-  `).all(batchSize) as any[];
+  `).all(...jobParams, batchSize) as any[];
 
   console.log(`[Verify] ${people.length} leads to verify`);
 

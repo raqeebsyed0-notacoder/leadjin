@@ -41,7 +41,7 @@ import {
 } from "./src/services/harvestJobs.js";
 import type { LeadjinLead } from "./src/services/geminiService.ts";
 import { getGenAI, resolveModel, LEADJIN_PROVIDER, type UserAiPreferences, runWithUserAiPreferences, clearUserAiPreferences, runWithCallerContext, clearCallerContext } from "./src/services/genaiClient.js";
-import { installModelUsage } from "./src/services/modelUsage.js";
+import { installModelUsage, getModelUsageTracker } from "./src/services/modelUsage.js";
 import { waterfallEnrichment } from './src/services/waterfallEnrichment.js';
 import { assertDatabaseIntact } from './src/services/dbGuard.js';
 import {
@@ -68,7 +68,7 @@ import {
   InsufficientEnrichmentCreditsError,
   refundEnrichmentCredits,
 } from './src/enrichmentCredits.js';
-import { initPreCrawlTables, runPreCrawlBatch, getPreCrawlStats, lookupCompany, lookupPerson, searchPeople, startPerpetualCrawl, runDailyVerification, KSA_CITIES, INDUSTRIES, CRAWL_PHASES } from './src/services/preCrawler.js';
+import { initPreCrawlTables, runPreCrawlBatch, getPreCrawlStats, lookupCompany, lookupPerson, searchPeople, startPerpetualCrawl, runDailyVerification, ownedCrawlJob, tenantDailyUnits, tenantRunningOps, beginPreCrawlOp, finishPreCrawlOp, precrawlDayKey, KSA_CITIES, INDUSTRIES, CRAWL_PHASES } from './src/services/preCrawler.js';
 import { initEnrichmentTables } from './src/services/enrichmentCache.js';
 import { formatPhone } from "./src/services/whatsappService.js";
 import { intentSignalService } from './src/services/intentSignals.js';
@@ -95,7 +95,7 @@ import { scanMentions, listMentions } from './src/services/mentionsWatch.js';
 import { crmStatus, pushDeal, crmHistory } from './src/services/crmSync.js';
 import { publisherStatus, createPost, listPosts, publishPost } from './src/services/socialPosting.js';
 import { answerTurn as voiceTurn, listCalls } from './src/services/voiceAnswering.js';
-import { createWorkspace, resolveWorkspace, listWorkspaceLeads, workspaceSummary } from './src/services/tenantContext.js';
+import { createWorkspace, resolveWorkspace, ensureTenantSchema, listWorkspaceLeads, workspaceSummary } from './src/services/tenantContext.js';
 import { ownedLead, ownedPost, ownedPrivacyRequest } from './src/services/tenantScope.js';
 // Jin's Telegram channel (settings > integrations).
 import { saveConfig as saveTelegramConfig, status as telegramStatus, testConnection as testTelegram, sendMessage as sendTelegramMessage, SETUP_STEPS as TELEGRAM_SETUP_STEPS } from './src/services/jinTelegram.js';
@@ -3748,6 +3748,101 @@ const PRECRAWL_MAX_JOBS = (() => {
   return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 50;
 })();
 
+// L4.6: per-tenant caps for caller-facing pre-crawl operations, read from
+// config with documented defaults. The daily ceiling counts admitted units
+// per tenant per UTC day in precrawl_ops (crawl jobs for a start, 1 per
+// verify); the concurrency cap counts admitted-but-unfinished ops. Every
+// refusal below happens before any ops/crawl row is written and before any
+// provider call, and answers with the product quota shape (429
+// { error, used, limit }, as at the monthly-search quota) — never a 500
+// and never a silent skip.
+const PRECRAWL_DAILY_TENANT_JOB_CEILING = (() => {
+  const parsed = Number(process.env.PRECRAWL_DAILY_TENANT_JOB_CEILING);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 10;
+})();
+const PRECRAWL_MAX_CONCURRENT_PER_TENANT = (() => {
+  const parsed = Number(process.env.PRECRAWL_MAX_CONCURRENT_PER_TENANT);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 1;
+})();
+const PRECRAWL_MAX_VERIFY_BATCH_SIZE = (() => {
+  const parsed = Number(process.env.PRECRAWL_MAX_VERIFY_BATCH_SIZE);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 100;
+})();
+
+/** The caller's tenant (their workspace). The tenant always comes from the
+ *  session user, never from the request body/query. resolveWorkspace is not
+ *  used here: its shared 'default' slug would put every user who has no
+ *  workspace yet into the first creator's workspace (slug is UNIQUE), which
+ *  would merge distinct callers into one tenant. A caller with no workspace
+ *  gets a per-user default workspace instead. */
+function precrawlCallerTenantId(userId: number): number {
+  ensureTenantSchema(db);
+  const existing = db
+    .prepare('SELECT id FROM client_workspaces WHERE user_id = ? ORDER BY id LIMIT 1')
+    .get(userId) as { id: number } | undefined;
+  if (existing) return existing.id;
+  return createWorkspace(db, { slug: `u${userId}-default`, name: 'Default workspace', userId }).id;
+}
+
+function precrawlConcurrencyRefusal(res: any, used: number) {
+  return res.status(429).json({
+    error: "precrawl concurrency limit exceeded",
+    code: "PRECRAWL_CONCURRENCY_EXCEEDED",
+    used,
+    limit: PRECRAWL_MAX_CONCURRENT_PER_TENANT,
+  });
+}
+
+function precrawlQuotaRefusal(res: any, used: number, requestedUnits: number) {
+  return res.status(429).json({
+    error: "precrawl quota exceeded",
+    code: "PRECRAWL_QUOTA_EXCEEDED",
+    used,
+    limit: PRECRAWL_DAILY_TENANT_JOB_CEILING,
+    requested_units: requestedUnits,
+  });
+}
+
+/**
+ * L4.6 server-key entitlement: pre-crawl model calls spend the server's
+ * provider key, so they are routed through the L4.2 budget path (the
+ * tracker reserves and settles every genaiClient call against the caller's
+ * plan) AND gated to admin callers by requireAdmin at the route. Here we
+ * pre-flight that same ledger: an exhausted daily/monthly plan budget is
+ * refused with the budget_exceeded quota shape before anything is written
+ * or dispatched; an unknown user/plan is refused explicitly. Returns true
+ * when the request was refused (response already sent). Read-only: this
+ * writes no usage row.
+ */
+function precrawlBudgetRefusal(res: any, userId: number): boolean {
+  const tracker = getModelUsageTracker();
+  if (!tracker) {
+    res.status(503).json({ error: "budget_unavailable", code: "budget_unavailable" });
+    return true;
+  }
+  let status: ReturnType<typeof tracker.getBudgetStatus>;
+  try {
+    status = tracker.getBudgetStatus(userId);
+  } catch (err: any) {
+    const code = err?.code === 'unknown_user' || err?.code === 'unknown_plan' ? err.code : 'budget_unavailable';
+    res.status(code === 'budget_unavailable' ? 503 : 403).json({ error: code, code });
+    return true;
+  }
+  for (const [scope, period] of [['daily', status.daily], ['monthly', status.monthly]] as const) {
+    if (period.capMicroUsd > 0 && period.remainingMicroUsd <= 0) {
+      res.status(429).json({
+        error: "budget_exceeded",
+        code: "budget_exceeded",
+        detail: `plan ${scope} budget exhausted for ${period.period}`,
+        used: period.spentMicroUsd + period.reservedMicroUsd,
+        limit: period.capMicroUsd,
+      });
+      return true;
+    }
+  }
+  return false;
+}
+
 function normalizeBatchList(value: unknown): string[] | undefined {
   if (value === undefined || value === null) return undefined;
   const list = Array.isArray(value) ? value : [value];
@@ -3763,8 +3858,14 @@ app.get("/api/precrawl/stats", (req, res) => {
 app.post("/api/precrawl/start", async (req, res) => {
   // LJ-042: starts an operator-wide crawl; only an admin (secret header +
   // is_admin session) may start one. A non-admin gets 403 ADMIN_REQUIRED;
-  // anonymous gets 401.
+  // anonymous gets 401. L4.6: the admin gate is also the server-key
+  // entitlement — a caller who is not entitled to spend the server's
+  // provider key is refused here, before any tenant/counter work.
   if (!requireAdmin(req, res)) return;
+
+  const caller = getUserFromTokenCached(req) as any;
+  if (!caller) return;
+  const tenantId = precrawlCallerTenantId(caller.id);
 
   const apiKey = process.env.GEMINI_API_KEY;
 
@@ -3787,12 +3888,53 @@ app.post("/api/precrawl/start", async (req, res) => {
 
   const { delay_ms } = req.body;
 
-  // Non-blocking — crawl runs in background
-  res.json({ status: 'started', cities: cities || KSA_CITIES.slice(0, 5), industries: industries || INDUSTRIES.slice(0, 10) });
+  // L4.6 admission, in order, all before any row is written or any provider
+  // call is dispatched: per-tenant concurrency, per-tenant daily ceiling
+  // (precrawl_ops units today + this batch), then the L4.2 ledger budget
+  // pre-flight. The ops row is inserted synchronously at admission, so a
+  // concurrent burst cannot both observe headroom and both spend it.
+  const runningOps = tenantRunningOps(db, tenantId);
+  if (runningOps >= PRECRAWL_MAX_CONCURRENT_PER_TENANT) {
+    return precrawlConcurrencyRefusal(res, runningOps);
+  }
+  const usedToday = tenantDailyUnits(db, tenantId, precrawlDayKey());
+  if (usedToday + jobCount > PRECRAWL_DAILY_TENANT_JOB_CEILING) {
+    return precrawlQuotaRefusal(res, usedToday, jobCount);
+  }
+  if (precrawlBudgetRefusal(res, caller.id)) return;
 
+  const opId = beginPreCrawlOp(db, {
+    tenantId,
+    userId: caller.id,
+    kind: 'start',
+    units: jobCount,
+  });
+
+  // Non-blocking — crawl runs in background. The background batch re-enters
+  // the caller's L4.2 identity explicitly, so every model call reserves and
+  // settles against this caller's plan budget and tenant — the server key
+  // is spent through the same budget path as any other call, never around it.
+  res.json({
+    status: 'started',
+    cities: cities || KSA_CITIES.slice(0, 5),
+    industries: industries || INDUSTRIES.slice(0, 10),
+    jobs_requested: jobCount,
+    tenant_id: tenantId,
+  });
+
+  const callerIdentity = { userId: caller.id, tenantId: String(tenantId) };
   setImmediate(() => {
-    runPreCrawlBatch(db, apiKey ?? '', cities, industries, delay_ms || 3000).catch(err => {
-      console.error('[PreCrawl] Batch failed:', err.message);
+    runWithCallerContext(callerIdentity, async () => {
+      try {
+        await runPreCrawlBatch(db, apiKey ?? '', cities, industries, delay_ms || 3000, undefined, {
+          tenantId,
+          userId: caller.id,
+        });
+        finishPreCrawlOp(db, opId, 'done');
+      } catch (err: any) {
+        console.error('[PreCrawl] Batch failed:', err.message);
+        finishPreCrawlOp(db, opId, 'failed');
+      }
     });
   });
 });
@@ -3819,11 +3961,63 @@ app.get("/api/precrawl/company/:domain", (req, res) => {
 app.post("/api/precrawl/verify", async (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
-  const { batch_size } = req.body;
-  res.json({ status: 'started', batch_size: batch_size || 100 });
+
+  // L4.6: verify is job-scoped. The tenant comes from the session; a job id
+  // the caller does not own is indistinguishable from a missing one (404),
+  // and nothing is started, written, or spent for it.
+  const tenantId = precrawlCallerTenantId(user.id);
+  const jobId = req.body?.job_id ?? req.body?.jobId;
+  if (jobId === undefined || jobId === null || jobId === '') {
+    return res.status(400).json({ error: "job_id required", code: "PRECRAWL_JOB_ID_REQUIRED" });
+  }
+  const job = ownedCrawlJob(db, jobId, tenantId);
+  if (!job) return res.status(404).json({ error: "not found" });
+
+  const batchSize = Number(req.body?.batch_size ?? 100);
+  if (!Number.isFinite(batchSize) || batchSize <= 0) {
+    return res.status(400).json({ error: "batch_size must be a positive number", code: "PRECRAWL_BATCH_INVALID" });
+  }
+  if (batchSize > PRECRAWL_MAX_VERIFY_BATCH_SIZE) {
+    return res.status(400).json({
+      error: "batch_too_large",
+      code: "PRECRAWL_BATCH_TOO_LARGE",
+      message: `Verify batch exceeds the maximum of ${PRECRAWL_MAX_VERIFY_BATCH_SIZE}`,
+      requested_batch_size: batchSize,
+      max_batch_size: PRECRAWL_MAX_VERIFY_BATCH_SIZE,
+    });
+  }
+
+  // Same per-tenant admission as start: concurrency, then the daily
+  // ceiling (a verify counts as one unit). All refusals precede any write.
+  const runningOps = tenantRunningOps(db, tenantId);
+  if (runningOps >= PRECRAWL_MAX_CONCURRENT_PER_TENANT) {
+    return precrawlConcurrencyRefusal(res, runningOps);
+  }
+  const usedToday = tenantDailyUnits(db, tenantId, precrawlDayKey());
+  if (usedToday + 1 > PRECRAWL_DAILY_TENANT_JOB_CEILING) {
+    return precrawlQuotaRefusal(res, usedToday, 1);
+  }
+
+  const opId = beginPreCrawlOp(db, {
+    tenantId,
+    userId: user.id,
+    kind: 'verify',
+    jobId: job.id,
+    units: 1,
+  });
+
+  res.json({ status: 'started', batch_size: batchSize, job_id: job.id });
   setImmediate(() => {
-    runDailyVerification(db, batch_size || 100).catch(err => {
-      console.error('[Verify] Manual verification failed:', err.message);
+    runWithCallerContext({ userId: user.id, tenantId: String(tenantId) }, async () => {
+      try {
+        await runDailyVerification(db, batchSize, undefined, {
+          job: { city: job.city, industry: job.industry },
+        });
+        finishPreCrawlOp(db, opId, 'done');
+      } catch (err: any) {
+        console.error('[Verify] Manual verification failed:', err.message);
+        finishPreCrawlOp(db, opId, 'failed');
+      }
     });
   });
 });
@@ -3835,6 +4029,17 @@ app.post("/api/precrawl/verify", async (req, res) => {
 app.get("/api/precrawl/harvest", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
+
+  // L4.6: harvest is job-scoped — it only ever returns rows for a crawl job
+  // the caller's tenant owns. A foreign job id reads exactly like a missing
+  // one (404), and a jobless harvest is refused rather than global.
+  const tenantId = precrawlCallerTenantId(user.id);
+  const jobId = req.query.job_id;
+  if (jobId === undefined || jobId === null || jobId === '') {
+    return res.status(400).json({ error: "job_id required", code: "PRECRAWL_JOB_ID_REQUIRED" });
+  }
+  const job = ownedCrawlJob(db, jobId, tenantId);
+  if (!job) return res.status(404).json({ error: "not found" });
 
   const industry = (req.query.industry as string) || '';
   const city = (req.query.city as string) || '';
@@ -3864,7 +4069,7 @@ app.get("/api/precrawl/harvest", (req, res) => {
     // Query people joined with companies
     const baseArgs: any[] = [];
     if (industry.trim()) { baseArgs.push(industryPattern, industryPattern); }
-    baseArgs.push(...geoParams, limit * 2);
+    baseArgs.push(...geoParams, job.city, job.industry, limit * 2);
 
     const sql = `
       SELECT p.name, p.title, p.company_name, p.domain, p.email, p.email_verified,
@@ -3878,6 +4083,7 @@ app.get("/api/precrawl/harvest", (req, res) => {
       WHERE p.name IS NOT NULL AND p.name != ''
       ${industryFilter}
       ${geoFilter}
+      AND p.city = ? AND p.industry = ?
       ORDER BY p.email_verified DESC, p.crawled_at DESC
       LIMIT ?
     `;
@@ -3894,7 +4100,7 @@ app.get("/api/precrawl/harvest", (req, res) => {
       geoParamsC.push(`%${term}%`);
       geoParamsC.push(`%${term}%`);
     }
-    companyArgs.push(...geoParamsC, limit);
+    companyArgs.push(...geoParamsC, job.city, job.industry, limit);
 
     const companySql = `
       SELECT c.domain, c.company_name, c.city as company_city, c.industry as company_industry,
@@ -3906,6 +4112,7 @@ app.get("/api/precrawl/harvest", (req, res) => {
       FROM company_cache c
       WHERE c.industry LIKE ?
       ${geoFilterC}
+      AND c.city = ? AND c.industry = ?
       ORDER BY c.crawled_at DESC
       LIMIT ?
     `;
@@ -3919,7 +4126,7 @@ app.get("/api/precrawl/harvest", (req, res) => {
       no_email: rows.filter((r: any) => !r.email).length,
     };
 
-    replyOnce(res)(200, { people: rows.slice(0, limit), companies: companyRows, stats, filters: { industry, city, country, limit } });
+    replyOnce(res)(200, { people: rows.slice(0, limit), companies: companyRows, stats, filters: { industry, city, country, limit, job_id: job.id } });
   } catch (err: any) {
     console.error('[PreCrawl Harvest] Query error:', err.message);
     replyOnce(res)(500, { error: 'Query failed' });
