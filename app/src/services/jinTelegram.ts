@@ -196,16 +196,24 @@ export function telegramHasCredential(db: Database.Database, tenantId: number): 
  */
 export function telegramStatus(db: Db, tenantId?: number): TelegramStatus {
   const token = activeToken(db, tenantId);
+  // Global-row fields (allowed users, home channel, last test) are the status
+  // main always reported. L7.5 hardcoded them empty/null, so the admin read
+  // model claimed no allowed users even when the global row held them. They
+  // apply when this is the global config (no tenantId) or when the tenant
+  // falls back to the global row; a tenant with its own credential does not
+  // inherit the global allow-list (mirrors isAllowedUser).
+  const useGlobalRow = tenantId === undefined || !hasCredential(db, tenantId, 'telegram');
+  const current = useGlobalRow ? row(db) : undefined;
   return {
     configured: Boolean(token),
     token_hint: token ? `…${token.slice(-4)}` : null,
-    bot_username: null,
-    bot_name: null,
-    allowed_users: [],
-    home_channel: null,
-    last_test_at: null,
-    last_test_ok: null,
-    last_error: null,
+    bot_username: current?.bot_username ?? null,
+    bot_name: current?.bot_name ?? null,
+    allowed_users: current?.allowed_users ? String(current.allowed_users).split(',').filter(Boolean) : [],
+    home_channel: current?.home_channel ?? null,
+    last_test_at: current?.last_test_at ?? null,
+    last_test_ok: current?.last_test_ok === null || current?.last_test_ok === undefined ? null : Boolean(current.last_test_ok),
+    last_error: current?.last_error ?? null,
     steps: SETUP_STEPS,
   };
 }

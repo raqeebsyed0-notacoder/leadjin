@@ -10,7 +10,7 @@
  */
 
 import type Database from 'better-sqlite3';
-import { hasCredential, resolveCredential } from './integrationCredentials.js';
+import { hasCredential, resolveCredential, MissingIntegrationCredentialError } from './integrationCredentials.js';
 
 type Db = Database.Database;
 
@@ -129,8 +129,19 @@ export async function publishPost(
     .get(postId, options.userId) as SocialPostRow | undefined;
   if (!post) return { ok: false, status: 'failed', reason: 'post_not_found' };
 
-  // The publisher credential is this user's, resolved at call time.
-  const credential = resolveCredential(db, options.userId, 'social', { provider: 'postiz' });
+  // The publisher credential is this user's, resolved at call time. A missing
+  // credential is the honest unconfigured state (route answers 503, post stays
+  // queued), not a thrown 500: main returned unconfigured here, and L7.5's
+  // resolveCredential outside the try turned that into internal_error.
+  let credential: ReturnType<typeof resolveCredential>;
+  try {
+    credential = resolveCredential(db, options.userId, 'social', { provider: 'postiz' });
+  } catch (error) {
+    if (!(error instanceof MissingIntegrationCredentialError)) throw error;
+    const reason = publisherStatus(db, options.userId).reason;
+    db.prepare("UPDATE social_posts SET status = 'queued', error = ? WHERE id = ?").run(`unconfigured:${reason}`, postId);
+    return { ok: false, status: 'unconfigured', reason };
+  }
   const base = String(credential.meta.baseUrl ?? 'https://api.postiz.com').replace(/\/$/, '');
   const fetchImpl = options.fetchImpl ?? fetch;
   try {
