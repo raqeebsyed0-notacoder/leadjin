@@ -1404,6 +1404,20 @@ db.exec(`
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
 
+  -- Mail account storage (L9.15): the mail routes write/read this table, but
+  -- no schema path created it, so create/delete returned 500. Idempotent, same
+  -- boot DDL as every other table.
+  CREATE TABLE IF NOT EXISTS mail_accounts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    address TEXT NOT NULL,
+    smtp_host TEXT NOT NULL,
+    smtp_pass_enc TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (user_id, address)
+  );
+  CREATE INDEX IF NOT EXISTS idx_mail_accounts_user ON mail_accounts (user_id);
+
   -- Harvest job ledger for the asynchronous hunt. One row per POST; the row
   -- moves running -> done | failed and is reaped if a process dies mid-flight.
   CREATE TABLE IF NOT EXISTS harvest_jobs (

@@ -130,21 +130,6 @@ beforeAll(async () => {
   // L9.15: a boot can leave client_workspaces uncreated if that migration is
   // skipped; the fixture owns its schema, so make the workspace insert
   // deterministic rather than depending on migration order.
-  // The mail_accounts table is not created by any migration in this tree (see
-  // tests/tenant-isolation.test.ts:54), so the fixture creates it with the
-  // schema the mail routes use; the 500 below was that missing table.
-  if (!db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='mail_accounts'").get()) {
-    db.exec(`CREATE TABLE IF NOT EXISTS mail_accounts (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      user_id INTEGER NOT NULL REFERENCES users(id),
-      address TEXT NOT NULL,
-      smtp_host TEXT NOT NULL,
-      smtp_pass_enc TEXT NOT NULL,
-      created_at TEXT NOT NULL,
-      UNIQUE (user_id, address)
-    )`);
-  }
-
   if (!db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='client_workspaces'").get()) {
     db.exec(`CREATE TABLE IF NOT EXISTS client_workspaces (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
