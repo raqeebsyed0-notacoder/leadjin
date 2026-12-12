@@ -823,6 +823,16 @@ app.use('/api/verify', writeLimiter);             // canonical name; no handler 
 app.use('/api/verify-lead', writeLimiter);
 app.use('/api/pdpl', writeLimiter);               // covers /basis and /withdraw
 
+// L4.5: the public booking route is rate-bound per client IP. Same library and
+// same app.use(prefix, limiter) shape as authLimiter/writeLimiter; a dedicated
+// instance so a booking flood cannot spend the CRM write budget or exhaust the
+// auth budget. Test builds keep a small, explicit ceiling so a burst is provable.
+const bookingLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: process.env.NODE_ENV === 'test' ? 10 : 20,
+  message: { error: 'Too many booking requests. Please wait a few minutes and try again.' },
+});
+
 // Liveness: proves the process is up and nothing about dependencies. It must
 // stay 200 even when the database is unreachable, or an orchestrator would
 // restart a healthy process on every database blip.
@@ -6168,14 +6178,22 @@ function checkPrayerTimeConflict(startTime: Date): { hasConflict: boolean; praye
 
 // --- Calendar Routes ---
 
+// L4.5: rate-bound per client IP, mounted before the route so refused and
+// accepted attempts spend the same budget.
+app.use("/api/calendar/book", bookingLimiter);
+
 app.post("/api/calendar/book", async (req: express.Request, res: express.Response) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
-  const { lead_id, start_time, end_time, summary, email } = req.body;
+  // L4.5: `email` is deliberately not read from the request body. The only
+  // address a confirmation may be sent to is the one stored on the lead the
+  // caller owns; a caller-chosen address is ignored and never a recipient.
+  const { lead_id, start_time, end_time, summary } = req.body;
 
-  // Validate required fields
-  if (!start_time || !end_time) {
-    return replyOnce(res)(400, { error: "start_time and end_time are required" });
+  // Validate required fields. lead_id is required: the previous code inserted
+  // a booking with a NULL lead when it was absent and mailed the body address.
+  if (!lead_id || !start_time || !end_time) {
+    return replyOnce(res)(400, { error: "lead_id, start_time and end_time are required" });
   }
 
   const startDate = new Date(start_time);
@@ -6200,19 +6218,38 @@ app.post("/api/calendar/book", async (req: express.Request, res: express.Respons
     });
   }
 
-  // R-04c: the booking and its confirmation emails are written against a lead.
-  // A lead the caller does not own is a 404 before the booking or any queue row.
-  if (lead_id && !ownedLead(db, String(lead_id), user.id)) {
+  // L4.5 / R-04c: resolve the target lead before any write. A lead the caller
+  // does not own and a lead id that does not exist are the same 404, and on
+  // both paths no booking and no queue row is written.
+  const lead = ownedLead(db, String(lead_id), user.id);
+  if (!lead) {
     return replyOnce(res)(404, { error: 'lead_not_found' });
   }
 
+  const leadEmail = typeof lead.email === 'string' ? lead.email.trim() : '';
+  const canEmailLead = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(leadEmail);
+  const bookingSummary = typeof summary === 'string' ? summary : null;
+  const formattedDate = startDate.toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
   try {
-    db.prepare("INSERT INTO bookings (lead_id, start_time, end_time, summary, user_id) VALUES (?, ?, ?, ?, ?)").run(
-      lead_id, start_time, end_time, summary, user.id
-    );
+    // The booking and its single confirmation commit together: a refused
+    // booking, or a failed queue insert, leaves no row behind (rollback).
+    db.transaction(() => {
+      db.prepare("INSERT INTO bookings (lead_id, start_time, end_time, summary, user_id) VALUES (?, ?, ?, ?, ?)").run(
+        String(lead_id), start_time, end_time, bookingSummary, user.id
+      );
+
+      if (canEmailLead) {
+        db.prepare("INSERT INTO email_queue (lead_id, user_id, to_email, subject, body) VALUES (?, ?, ?, ?, ?)").run(
+          String(lead_id), user.id, leadEmail,
+          `Meeting Confirmed: ${summary || 'Strategic Partnership'}`,
+          `Dear ${lead.name || 'Contact'},\n\nYour meeting is confirmed for ${formattedDate}.\n\n${summary || 'Looking forward to discussing how we can help your business grow.'}\n\nBest regards`
+        );
+      }
+    })();
 
     // Calendar event stored in bookings table (open-source calendar replacement)
-    // Create Google Calendar event if tokens exist
+    // Create Google Calendar event if tokens exist (best effort, after commit)
     try {
       const tokens = db.prepare('SELECT * FROM google_tokens WHERE user_id = ?').get(user.id) as any;
       if (tokens) {
@@ -6231,25 +6268,12 @@ app.post("/api/calendar/book", async (req: express.Request, res: express.Respons
       }
     } catch (calErr: any) { console.error('Calendar sync failed:', calErr.message); }
 
-    // Get lead and user info for emails
-    const lead = db.prepare("SELECT name FROM leads WHERE lead_id = ? AND user_id = ?").get(lead_id, user.id) as any;
-    const leadName = lead?.name || 'Contact';
-    const userEmail = user.email;
-    const formattedDate = startDate.toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-
-    // Email to lead
-    db.prepare("INSERT INTO email_queue (lead_id, user_id, to_email, subject, body) VALUES (?, ?, ?, ?, ?)").run(
-      lead_id, user.id, email, `Meeting Confirmed: ${summary || 'Strategic Partnership'}`,
-      `Dear ${leadName},\n\nYour meeting is confirmed for ${formattedDate}.\n\n${summary || 'Looking forward to discussing how we can help your business grow.'}\n\nBest regards`
-    );
-
-    // Email to self (user)
-    db.prepare("INSERT INTO email_queue (lead_id, user_id, to_email, subject, body) VALUES (?, ?, ?, ?, ?)").run(
-      lead_id, user.id, userEmail, `Meeting booked with ${leadName}`,
-      `You have a meeting scheduled with ${leadName} on ${formattedDate}.\n\n${summary || ''}\n\nLead ID: ${lead_id}`
-    );
-
-    replyOnce(res)(200, { status: "ok", message: "Booking confirmed and confirmation emails queued." });
+    replyOnce(res)(200, {
+      status: "ok",
+      message: canEmailLead
+        ? "Booking confirmed and confirmation email queued."
+        : "Booking confirmed (the lead has no stored email address, so no confirmation was sent).",
+    });
   } catch (error: any) {
     replyOnce(res)(500, { error: "internal server error" });
   }
