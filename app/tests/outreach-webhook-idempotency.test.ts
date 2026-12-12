@@ -4,6 +4,7 @@ import Database from 'better-sqlite3';
 import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, resolve } from 'path';
+import { parseStoredTime } from '../src/services/webhookDedupe';
 
 /**
  * L2.10 webhook replay protection — proofs (a), (b), (c), (e), (g) and (h).
@@ -453,5 +454,22 @@ describe('L2.10 webhook idempotency and replay protection', () => {
       if (previousTZ === undefined) delete process.env.TZ;
       else process.env.TZ = previousTZ;
     }
+  });
+});
+
+describe('L2.10 stored timestamp parsing', () => {
+  const utc = '2026-12-12T09:01:35.000Z';
+
+  it('reads a bare stored value as UTC and leaves an explicit offset alone', () => {
+    // The shape SQLite writes: no designator, so it must be read as UTC.
+    expect(parseStoredTime('2026-12-12 09:01:35')).toBe(Date.parse(utc));
+    expect(parseStoredTime('2026-12-12T09:01:35Z')).toBe(Date.parse(utc));
+    // An offset-bearing value must not get a second Z appended: that would be
+    // invalid, parse as NaN, and age the claim into "abandoned".
+    expect(parseStoredTime('2026-12-12 09:01:35+00:00')).toBe(Date.parse(utc));
+    expect(parseStoredTime('2026-12-12T09:01:35+02:00')).toBe(
+      Date.parse('2026-12-12T07:01:35.000Z'),
+    );
+    expect(parseStoredTime(null)).toBe(Number.POSITIVE_INFINITY);
   });
 });

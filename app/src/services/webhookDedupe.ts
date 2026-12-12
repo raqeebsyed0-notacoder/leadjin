@@ -75,15 +75,19 @@ export const WEBHOOK_DEDUPE_RETENTION_DAYS = 30;
 /** How long a live claim stays un-reclaimable; longer than any handler run. */
 const CLAIM_IN_FLIGHT_MS = 2 * 60 * 1000;
 
+/** A stored value that already carries a zone designator (Z or ±HH:MM). */
+const HAS_ZONE = /(?:Z|[+-]\d{2}:?\d{2})$/i;
+
 /**
  * Parse a timestamp from this database. SQLite's datetime('now') is UTC and is
  * stored as 'YYYY-MM-DD HH:MM:SS', which Date.parse would read as local time —
  * a timezone mistake there ages a live claim into an abandoned one and lets a
- * duplicate through. ISO strings are parsed as given; bare values are UTC.
+ * duplicate through. ISO strings are parsed as given; bare values are UTC; a
+ * value that already carries an offset is left alone.
  */
-function parseStoredTime(value: string | null | undefined): number {
+export function parseStoredTime(value: string | null | undefined): number {
   if (!value) return Number.POSITIVE_INFINITY;
-  const withZone = value.includes('T') ? value : `${value.replace(' ', 'T')}Z`;
+  const withZone = HAS_ZONE.test(value) ? value : `${value.replace(' ', 'T')}Z`;
   return Date.parse(withZone);
 }
 
