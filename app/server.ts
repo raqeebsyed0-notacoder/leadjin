@@ -156,6 +156,7 @@ import { createModelSettingsRouter, decryptApiKey as decryptStoredApiKey } from 
 import { createModelCatalogRouter } from './src/services/modelCatalogRoutes.js';
 import { createDatasetRouter } from './src/services/datasetRoutes.js';
 import { createMcpRouter } from './src/mcp/router.js'; // L3.2: MCP tool surface (LJ-044)
+import { ensureMcpAuditSchema, runAudited, recordRefusal } from './src/mcp/audit.js'; // L9.15: single audit mechanism
 import { craftOutreach, type LeadProfile, type OutreachContext } from './src/services/visionStrategist.js';
 import { ProtocolManager, type ClassifyOptions } from './src/services/protocolManager.js';
 import { verifyEmailSMTP, verifyPhoneHLR, verifyRegionalHQ } from './src/services/jinHandsVerifier.js';
@@ -2088,17 +2089,53 @@ app.post("/api/auth/reset", async (req, res) => {
   if (password.length < 8) return res.status(400).json({ error: "password must be at least 8 characters" });
 
   const row = findByRawToken(db, 'password_reset_tokens', token) as any;
-  if (!row || Number(row.used) !== 0 || isExpired(row.expires_at)) return res.status(400).json({ error: "invalid or expired token" });
+  if (!row || Number(row.used) !== 0 || isExpired(row.expires_at)) {
+    // L9.15: a refused reset is audited without the token or the new password.
+    try {
+      recordRefusal(db, {
+        actorType: 'user',
+        actorId: 'unknown',
+        action: 'auth.password.reset',
+        targetType: 'user',
+        targetId: 'unknown',
+        refusalReason: 'invalid_or_expired_reset_token',
+      });
+    } catch {
+      return res.status(500).json({ error: "internal server error" });
+    }
+    return res.status(400).json({ error: "invalid or expired token" });
+  }
 
   const password_hash = await hashPassword(password);
-  db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(password_hash, row.user_id);
-  // Delete used token instead of just marking as used
-  db.prepare("DELETE FROM password_reset_tokens WHERE id = ?").run(row.id);
-  // Invalidate all existing sessions for security
-  db.prepare("DELETE FROM sessions WHERE user_id = ?").run(row.user_id);
-  // The 60 s session cache would otherwise keep those tokens usable: drop the
-  // cached entries for this user as well as the rows.
-  revokeCachedSessions(row.user_id);
+
+  // L9.15: the password change, the token destruction and the session
+  // invalidation commit with the audit row in one transaction. The new
+  // password is never read into the row.
+  const result = runAudited(
+    db,
+    {
+      actorType: 'user',
+      actorId: String(row.user_id),
+      action: 'auth.password.reset',
+      targetType: 'user',
+      targetId: String(row.user_id),
+    },
+    () => {
+      db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(password_hash, row.user_id);
+      // Delete used token instead of just marking as used
+      db.prepare("DELETE FROM password_reset_tokens WHERE id = ?").run(row.id);
+      // Invalidate all existing sessions for security
+      db.prepare("DELETE FROM sessions WHERE user_id = ?").run(row.user_id);
+      // The 60 s session cache would otherwise keep those tokens usable: drop the
+      // cached entries for this user as well as the rows.
+      revokeCachedSessions(row.user_id);
+      return { ok: true as const, value: { userId: row.user_id } };
+    },
+  );
+
+  if (result.ok === false) {
+    return res.status(400).json({ error: "reset refused" });
+  }
 
   res.json({ status: "ok" });
 });
@@ -2161,8 +2198,28 @@ app.get("/api/user/api-key", (req, res) => {
 app.delete("/api/user/api-key", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
-  db.prepare("UPDATE users SET api_key = NULL WHERE id = ?").run(user.id);
-  res.json({ status: "ok", message: "API key removed" });
+
+  // L9.15: revoking the stored API key (a credential) and its audit row
+  // commit in one transaction.
+  const result = runAudited(
+    db,
+    {
+      actorType: 'user',
+      actorId: String(user.id),
+      action: 'api_key.revoke',
+      targetType: 'api_key',
+      targetId: String(user.id),
+    },
+    () => {
+      const row = db.prepare("SELECT api_key FROM users WHERE id = ?").get(user.id) as { api_key: string | null } | undefined;
+      if (!row) return { ok: false as const, reason: 'user_not_found' };
+      db.prepare("UPDATE users SET api_key = NULL WHERE id = ?").run(user.id);
+      return { ok: true as const, value: { userId: user.id, already_absent: row.api_key === null } };
+    },
+  );
+
+  if (result.ok === false) return res.status(404).json({ error: "user not found" });
+  res.json({ status: "ok", message: "API key removed", already_absent: result.value.already_absent });
 });
 
 // --- Gemini API Key Management ---
@@ -2493,6 +2550,10 @@ app.use('/api/dataset', createDatasetRouter({ getUserFromToken: getUserFromToken
 // Declarative tools (list_leads, get_lead, search_leads) served over
 // authenticated Streamable HTTP. Credentials are bound to one user + one
 // client workspace, stored hashed, and revoked with no cache in the path.
+// The audit table is created here, before the MCP admin route and every
+// destructive product route can run, so an action can never commit without
+// its row (src/mcp/audit.ts — the single audit mechanism).
+ensureMcpAuditSchema(db);
 app.use('/api/mcp', createMcpRouter({ db, adminSecret: process.env.LEADJIN_ADMIN_SECRET }));
 
 // Shared admin guard helper - requires BOTH admin secret AND valid user session with is_admin flag
@@ -2515,7 +2576,8 @@ const requireAdmin = (req: express.Request, res: express.Response): boolean => {
   if (!user) { res.status(401).json({ error: "unauthorized" }); return false; }
   if (!user.is_admin) { adminDenied(res, "forbidden"); return false; }
   if (!safeSecretEqual(req.headers['x-admin-secret'], adminSecret)) { adminDenied(res, "forbidden"); return false; }
-
+  // Attach the acting administrator so audit rows carry the real user id.
+  res.locals.adminUser = user;
   return true;
 };
 
@@ -2526,11 +2588,33 @@ app.post("/api/admin/set-plan", (req, res) => {
   if (!email || !plan) return res.status(400).json({ error: "email and plan required" });
   if (!['free', 'basic', 'pro', 'trial'].includes(plan)) return res.status(400).json({ error: "plan must be free, basic, pro, or trial" });
   const limit = (plan === 'pro' || plan === 'trial') ? -1 : plan === 'basic' ? 100 : 10;
-  db.prepare("UPDATE users SET subscription_plan = ?, monthly_searches_limit = ?, subscription_expires_at = ?, upgraded_at = CURRENT_TIMESTAMP WHERE email = ?")
-    .run(plan, limit, expires_at || null, email);
-  const user = db.prepare("SELECT id, email, subscription_plan, monthly_searches_limit FROM users WHERE email = ?").get(email);
-  if (!user) return res.status(404).json({ error: "user not found" });
-  res.json({ status: "updated", user });
+  const admin = res.locals.adminUser as { id: number };
+
+  // L9.15: the plan change and its audit row commit in one transaction. A
+  // refused target writes a refusal row and no change.
+  const result = runAudited(
+    db,
+    {
+      actorType: 'admin',
+      actorId: String(admin.id),
+      action: 'admin.plan.set',
+      targetType: 'user',
+      targetId: String(email),
+    },
+    () => {
+      const existing = db.prepare("SELECT id FROM users WHERE email = ?").get(email);
+      if (!existing) return { ok: false as const, reason: 'user_not_found' };
+      db.prepare("UPDATE users SET subscription_plan = ?, monthly_searches_limit = ?, subscription_expires_at = ?, upgraded_at = CURRENT_TIMESTAMP WHERE email = ?")
+        .run(plan, limit, expires_at || null, email);
+      const user = db.prepare("SELECT id, email, subscription_plan, monthly_searches_limit FROM users WHERE email = ?").get(email);
+      return { ok: true as const, value: user };
+    },
+  );
+
+  if (result.ok === false) {
+    return res.status(404).json({ error: "user not found" });
+  }
+  res.json({ status: "updated", user: result.value });
 });
 
 // Admin: legacy set-tier (kept for backwards compat)
@@ -2540,11 +2624,33 @@ app.post("/api/admin/set-tier", (req, res) => {
   if (!email || !tier) return res.status(400).json({ error: "email and tier required" });
   const plan = tier === 'pro' ? 'pro' : 'basic';
   const limit = plan === 'pro' ? -1 : 100;
-  db.prepare("UPDATE users SET subscription_plan = ?, monthly_searches_limit = ?, upgraded_at = CURRENT_TIMESTAMP WHERE email = ?")
-    .run(plan, limit, email);
-  const user = db.prepare("SELECT id, email, subscription_plan FROM users WHERE email = ?").get(email);
-  if (!user) return res.status(404).json({ error: "user not found" });
-  res.json({ status: "updated", user });
+  const admin = res.locals.adminUser as { id: number };
+
+  // L9.15: same atomic guarantee as set-plan; the legacy path is audited
+  // under its own stable action name so the two are distinguishable.
+  const result = runAudited(
+    db,
+    {
+      actorType: 'admin',
+      actorId: String(admin.id),
+      action: 'admin.tier.set',
+      targetType: 'user',
+      targetId: String(email),
+    },
+    () => {
+      const existing = db.prepare("SELECT id FROM users WHERE email = ?").get(email);
+      if (!existing) return { ok: false as const, reason: 'user_not_found' };
+      db.prepare("UPDATE users SET subscription_plan = ?, monthly_searches_limit = ?, upgraded_at = CURRENT_TIMESTAMP WHERE email = ?")
+        .run(plan, limit, email);
+      const user = db.prepare("SELECT id, email, subscription_plan FROM users WHERE email = ?").get(email);
+      return { ok: true as const, value: user };
+    },
+  );
+
+  if (result.ok === false) {
+    return res.status(404).json({ error: "user not found" });
+  }
+  res.json({ status: "updated", user: result.value });
 });
 
 // Admin: list all users
@@ -4910,8 +5016,24 @@ app.delete("/api/templates/:id", (req, res) => {
   const user = requireAuth(req, res);
   if (!user) return;
   try {
-    const result = db.prepare("DELETE FROM email_templates WHERE id = ? AND user_id = ?").run(req.params.id, user.id);
-    if (result.changes === 0) return replyOnce(res)(404, { error: "Template not found" });
+    // L9.15: delete + audit row in one transaction; a missing/foreign
+    // template writes a refusal row and changes nothing.
+    const result = runAudited(
+      db,
+      {
+        actorType: 'user',
+        actorId: String(user.id),
+        action: 'template.delete',
+        targetType: 'template',
+        targetId: String(req.params.id),
+      },
+      () => {
+        const deleted = db.prepare("DELETE FROM email_templates WHERE id = ? AND user_id = ?").run(req.params.id, user.id);
+        if (deleted.changes === 0) return { ok: false as const, reason: 'template_not_found' };
+        return { ok: true as const, value: { id: req.params.id } };
+      },
+    );
+    if (result.ok === false) return replyOnce(res)(404, { error: "Template not found" });
     replyOnce(res)(200, { success: true });
   } catch (error) {
     replyOnce(res)(500, { error: "Failed to delete template" });
@@ -5073,7 +5195,27 @@ app.delete("/api/mail/accounts/:id", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
   const accountId = parseInt(req.params.id as string);
-  db.prepare("DELETE FROM mail_accounts WHERE id = ? AND user_id = ?").run(accountId, user.id);
+
+  // L9.15: delete + audit row in one transaction. Deleting a missing or
+  // foreign account is a refusal (404), not a silent 200 no-op, so every
+  // success row names a row that actually changed.
+  const result = runAudited(
+    db,
+    {
+      actorType: 'user',
+      actorId: String(user.id),
+      action: 'mail_account.delete',
+      targetType: 'mail_account',
+      targetId: String(accountId),
+    },
+    () => {
+      const deleted = db.prepare("DELETE FROM mail_accounts WHERE id = ? AND user_id = ?").run(accountId, user.id);
+      if (deleted.changes === 0) return { ok: false as const, reason: 'mail_account_not_found' };
+      return { ok: true as const, value: { id: accountId } };
+    },
+  );
+
+  if (result.ok === false) return res.status(404).json({ error: "Mail account not found" });
   res.json({ status: "deleted" });
 });
 
@@ -5536,9 +5678,28 @@ app.post("/api/auth/google/test", async (req: express.Request, res: express.Resp
 app.post("/api/auth/google/disconnect", (req, res) => {
   const user = requireAuth(req, res);
   if (!user) return;
-  db.prepare("DELETE FROM google_tokens WHERE user_id = ?").run(user.id);
-  // Clear cached client
-  oauth2Clients.delete(user.id);
+
+  // L9.15: deleting the stored Google credential and its audit row commit in
+  // one transaction; a caller with no connection writes a refusal row.
+  const result = runAudited(
+    db,
+    {
+      actorType: 'user',
+      actorId: String(user.id),
+      action: 'google_account.disconnect',
+      targetType: 'oauth_credential',
+      targetId: String(user.id),
+    },
+    () => {
+      const present = db.prepare("SELECT 1 AS one FROM google_tokens WHERE user_id = ?").get(user.id);
+      if (!present) return { ok: false as const, reason: 'google_token_not_found' };
+      db.prepare("DELETE FROM google_tokens WHERE user_id = ?").run(user.id);
+      oauth2Clients.delete(user.id);
+      return { ok: true as const, value: { userId: user.id } };
+    },
+  );
+
+  if (result.ok === false) return res.status(404).json({ error: "No Google connection found" });
   res.json({ status: "ok" });
 });
 
@@ -5566,23 +5727,37 @@ app.delete("/api/leads/:lead_id", (req, res) => {
   if (!user) return;
   const { lead_id } = req.params;
 
-  // Check lead exists and belongs to user
-  const lead = db.prepare("SELECT lead_id FROM leads WHERE lead_id = ? AND user_id = ?").get(lead_id, user.id) as any;
-  if (!lead) {
-    return res.status(404).json({ error: "Lead not found" });
-  }
+  // L9.15: the cascade delete and its audit row commit in one transaction; a
+  // target that is missing or not owned writes a refusal row and changes nothing.
+  const result = runAudited(
+    db,
+    {
+      actorType: 'user',
+      actorId: String(user.id),
+      action: 'lead.delete',
+      targetType: 'lead',
+      targetId: String(lead_id),
+    },
+    () => {
+      // Check lead exists and belongs to user
+      const lead = db.prepare("SELECT lead_id FROM leads WHERE lead_id = ? AND user_id = ?").get(lead_id, user.id) as any;
+      if (!lead) return { ok: false as const, reason: 'lead_not_found' };
 
-  // Cascade delete from related tables
-  db.prepare("DELETE FROM activity_log WHERE lead_id = ? AND user_id = ?").run(lead_id, user.id);
-  db.prepare("DELETE FROM email_queue WHERE lead_id = ? AND user_id = ?").run(lead_id, user.id);
-  db.prepare("DELETE FROM bookings WHERE lead_id = ? AND user_id = ?").run(lead_id, user.id);
-  db.prepare("DELETE FROM invoices WHERE lead_id = ? AND user_id = ?").run(lead_id, user.id);
-  db.prepare("DELETE FROM proposals WHERE lead_id = ? AND user_id = ?").run(lead_id, user.id);
+      // Cascade delete from related tables
+      db.prepare("DELETE FROM activity_log WHERE lead_id = ? AND user_id = ?").run(lead_id, user.id);
+      db.prepare("DELETE FROM email_queue WHERE lead_id = ? AND user_id = ?").run(lead_id, user.id);
+      db.prepare("DELETE FROM bookings WHERE lead_id = ? AND user_id = ?").run(lead_id, user.id);
+      db.prepare("DELETE FROM invoices WHERE lead_id = ? AND user_id = ?").run(lead_id, user.id);
+      db.prepare("DELETE FROM proposals WHERE lead_id = ? AND user_id = ?").run(lead_id, user.id);
 
-  // Delete the lead
-  const result = db.prepare("DELETE FROM leads WHERE lead_id = ? AND user_id = ?").run(lead_id, user.id);
+      // Delete the lead
+      const deleted = db.prepare("DELETE FROM leads WHERE lead_id = ? AND user_id = ?").run(lead_id, user.id);
+      if (deleted.changes === 0) return { ok: false as const, reason: 'lead_not_found' };
+      return { ok: true as const, value: { lead_id } };
+    },
+  );
 
-  if (result.changes === 0) {
+  if (result.ok === false) {
     return res.status(404).json({ error: "Lead not found" });
   }
 
@@ -6137,17 +6312,37 @@ app.delete("/api/quotations/:id", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
 
-  // Get the invoice to check status
-  const invoice = db.prepare("SELECT * FROM invoices WHERE id = ? AND user_id = ?").get(req.params.id, user.id) as any;
-  if (!invoice) return res.status(404).json({ error: "not found" });
+  // L9.15: the DRAFT check and the delete commit with the audit row in one
+  // transaction; a non-DRAFT or foreign invoice writes a refusal row and
+  // changes nothing.
+  const result = runAudited(
+    db,
+    {
+      actorType: 'user',
+      actorId: String(user.id),
+      action: 'quotation.delete',
+      targetType: 'quotation',
+      targetId: String(req.params.id),
+    },
+    () => {
+      // Get the invoice to check status
+      const invoice = db.prepare("SELECT * FROM invoices WHERE id = ? AND user_id = ?").get(req.params.id, user.id) as any;
+      if (!invoice) return { ok: false as const, reason: 'quotation_not_found' };
 
-  // Only allow deletion of DRAFT quotations
-  if (invoice.status !== 'DRAFT') {
-    return res.status(400).json({ error: "Only DRAFT quotations can be deleted" });
+      // Only allow deletion of DRAFT quotations
+      if (invoice.status !== 'DRAFT') return { ok: false as const, reason: 'not_draft' };
+
+      const deleted = db.prepare("DELETE FROM invoices WHERE id = ? AND user_id = ?").run(req.params.id, user.id);
+      if (deleted.changes === 0) return { ok: false as const, reason: 'quotation_not_found' };
+      return { ok: true as const, value: { id: req.params.id } };
+    },
+  );
+
+  if (result.ok === false) {
+    return result.reason === 'not_draft'
+      ? res.status(400).json({ error: "Only DRAFT quotations can be deleted" })
+      : res.status(404).json({ error: "not found" });
   }
-
-  const result = db.prepare("DELETE FROM invoices WHERE id = ? AND user_id = ?").run(req.params.id, user.id);
-  if (result.changes === 0) return res.status(404).json({ error: "not found" });
 
   res.json({ status: "deleted" });
 });
@@ -6281,8 +6476,26 @@ app.put("/api/proposals/:id", (req, res) => {
 app.delete("/api/proposals/:id", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
-  const result = db.prepare("DELETE FROM proposals WHERE id = ? AND user_id = ?").run(req.params.id, user.id);
-  if (result.changes === 0) return res.status(404).json({ error: "not found" });
+
+  // L9.15: delete + audit row in one transaction; a missing/foreign proposal
+  // writes a refusal row and changes nothing.
+  const result = runAudited(
+    db,
+    {
+      actorType: 'user',
+      actorId: String(user.id),
+      action: 'proposal.delete',
+      targetType: 'proposal',
+      targetId: String(req.params.id),
+    },
+    () => {
+      const deleted = db.prepare("DELETE FROM proposals WHERE id = ? AND user_id = ?").run(req.params.id, user.id);
+      if (deleted.changes === 0) return { ok: false as const, reason: 'proposal_not_found' };
+      return { ok: true as const, value: { id: req.params.id } };
+    },
+  );
+
+  if (result.ok === false) return res.status(404).json({ error: "not found" });
   res.json({ deleted: true });
 });
 
@@ -6325,7 +6538,33 @@ app.post("/api/test/seed", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
 
-  // Check if leads already exist — avoid duplicate seeding
+  // L9.15: the seed is a bulk destructive privilege action (it deletes the
+  // workspace's leads and rows and inserts the case-study dataset), so the
+  // deletes, inserts and the audit row commit in one transaction. The
+  // production founder gate runs BEFORE any early return: a non-founder in
+  // production must be refused, never answered "already_seeded".
+  const FOUNDER_EMAIL = process.env.FOUNDER_EMAIL || '';
+  const isFounder = user.email?.toLowerCase() === FOUNDER_EMAIL.toLowerCase();
+
+  const inProduction = process.env.NODE_ENV === 'production';
+
+  if (inProduction && !isFounder) {
+    try {
+      recordRefusal(db, {
+        actorType: 'user',
+        actorId: String(user.id),
+        action: 'test.seed',
+        targetType: 'workspace',
+        targetId: String(user.id),
+        refusalReason: 'production_non_foundor',
+      });
+    } catch {
+      // The refusal could not be recorded: fail closed rather than seed.
+      return replyOnce(res)(500, { error: "internal server error" });
+    }
+    return replyOnce(res)(403, { error: "Only founder can seed in production" });
+  }
+
   const existingLeads = db.prepare(
     "SELECT COUNT(*) as cnt FROM leads WHERE user_id = ?"
   ).get(user.id) as { cnt: number };
@@ -6334,61 +6573,75 @@ app.post("/api/test/seed", (req, res) => {
     return replyOnce(res)(200, { status: "already_seeded", message: "Leads already exist, no re-seed." });
   }
 
-  // In production, only founders can seed
-  const FOUNDER_EMAIL = process.env.FOUNDER_EMAIL || '';
-  const isFounder = user.email?.toLowerCase() === FOUNDER_EMAIL.toLowerCase();
-
-  if (process.env.NODE_ENV === 'production' && !isFounder) {
-    return replyOnce(res)(403, { error: "Only founder can seed in production" });
-  }
-
   try {
-    // Clear existing test data (optional, but good for a clean case study)
-    db.prepare("DELETE FROM leads WHERE user_id = ?").run(user.id);
-    db.prepare("DELETE FROM email_queue WHERE user_id = ?").run(user.id);
-    db.prepare("DELETE FROM invoices WHERE user_id = ?").run(user.id);
-    db.prepare("DELETE FROM bookings WHERE user_id = ?").run(user.id);
+    const result = runAudited(
+      db,
+      {
+        actorType: 'user',
+        actorId: String(user.id),
+        action: 'test.seed',
+        targetType: 'workspace',
+        targetId: String(user.id),
+      },
+      () => {
+        // Clear existing test data (optional, but good for a clean case study)
+        db.prepare("DELETE FROM leads WHERE user_id = ?").run(user.id);
+        db.prepare("DELETE FROM email_queue WHERE user_id = ?").run(user.id);
+        db.prepare("DELETE FROM invoices WHERE user_id = ?").run(user.id);
+        db.prepare("DELETE FROM bookings WHERE user_id = ?").run(user.id);
 
-    const saudiLeads = [
-      { id: 'l1', name: 'Ahmed Al-Sudairy', company: 'NEOM Tech Solutions', title: 'Director of Innovation', email: 'ahmed@neom.sa', industry: 'Technology', score: 94, status: 'CLOSED', v2030: 95, vProg: 'PIF Program' },
-      { id: 'l2', name: 'Sara Bin Ladin', company: 'Red Sea Global', title: 'VP Strategy', email: 'sara@redseaglobal.com', industry: 'Tourism', score: 88, status: 'PROPOSAL', v2030: 92, vProg: 'Quality of Life' },
-      { id: 'l3', name: 'Khalid Al-Faisal', company: 'Aramco Digital', title: 'Head of AI', email: 'khalid@aramco.sa', industry: 'Energy', score: 91, status: 'MEETING', v2030: 85, vProg: 'NIDLP' },
-      { id: 'l4', name: 'Noura Al-Saud', company: 'PIF (Public Investment Fund)', title: 'Investment Manager', email: 'noura@pif.gov.sa', industry: 'Finance', score: 96, status: 'REPLIED', v2030: 98, vProg: 'PIF Program' },
-      { id: 'l5', name: 'Fahad Al-Rashid', company: 'King Abdullah Financial District', title: 'CEO', email: 'fahad@kafd.sa', industry: 'Real Estate', score: 85, status: 'CONTACTED', v2030: 80, vProg: 'Housing Program' },
-      { id: 'l6', name: 'Mona Al-Zahrani', company: 'STC Solutions', title: 'CTO', email: 'mona@stc.com.sa', industry: 'Telecom', score: 82, status: 'NEW', v2030: 75, vProg: 'Digital Transformation' },
-      { id: 'l7', name: 'Omar Al-Ghamdi', company: 'SABIC', title: 'Supply Chain Director', email: 'omar@sabic.com', industry: 'Manufacturing', score: 79, status: 'NEW', v2030: 70, vProg: 'NIDLP' },
-      { id: 'l8', name: 'Laila Al-Otaibi', company: 'Ministry of Investment', title: 'Advisor', email: 'laila@misa.gov.sa', industry: 'Government', score: 92, status: 'CONTACTED', v2030: 90, vProg: 'Privatization' },
-      { id: 'l9', name: 'Yousef Al-Harbi', company: 'Riyadh Air', title: 'Digital Transformation Lead', email: 'yousef@riyadhair.sa', industry: 'Aviation', score: 87, status: 'NEW', v2030: 88, vProg: 'NIDLP' },
-      { id: 'l10', name: 'Reem Al-Dossary', company: 'Lucid Motors Middle East', title: 'Regional Manager', email: 'reem@lucidmotors.com', industry: 'Automotive', score: 84, status: 'NEW', v2030: 82, vProg: 'Sustainability' }
-    ];
+        const saudiLeads = [
+          { id: 'l1', name: 'Ahmed Al-Sudairy', company: 'NEOM Tech Solutions', title: 'Director of Innovation', email: 'ahmed@neom.sa', industry: 'Technology', score: 94, status: 'CLOSED', v2030: 95, vProg: 'PIF Program' },
+          { id: 'l2', name: 'Sara Bin Ladin', company: 'Red Sea Global', title: 'VP Strategy', email: 'sara@redseaglobal.com', industry: 'Tourism', score: 88, status: 'PROPOSAL', v2030: 92, vProg: 'Quality of Life' },
+          { id: 'l3', name: 'Khalid Al-Faisal', company: 'Aramco Digital', title: 'Head of AI', email: 'khalid@aramco.sa', industry: 'Energy', score: 91, status: 'MEETING', v2030: 85, vProg: 'NIDLP' },
+          { id: 'l4', name: 'Noura Al-Saud', company: 'PIF (Public Investment Fund)', title: 'Investment Manager', email: 'noura@pif.gov.sa', industry: 'Finance', score: 96, status: 'REPLIED', v2030: 98, vProg: 'PIF Program' },
+          { id: 'l5', name: 'Fahad Al-Rashid', company: 'King Abdullah Financial District', title: 'CEO', email: 'fahad@kafd.sa', industry: 'Real Estate', score: 85, status: 'CONTACTED', v2030: 80, vProg: 'Housing Program' },
+          { id: 'l6', name: 'Mona Al-Zahrani', company: 'STC Solutions', title: 'CTO', email: 'mona@stc.com.sa', industry: 'Telecom', score: 82, status: 'NEW', v2030: 75, vProg: 'Digital Transformation' },
+          { id: 'l7', name: 'Omar Al-Ghamdi', company: 'SABIC', title: 'Supply Chain Director', email: 'omar@sabic.com', industry: 'Manufacturing', score: 79, status: 'NEW', v2030: 70, vProg: 'NIDLP' },
+          { id: 'l8', name: 'Laila Al-Otaibi', company: 'Ministry of Investment', title: 'Advisor', email: 'laila@misa.gov.sa', industry: 'Government', score: 92, status: 'CONTACTED', v2030: 90, vProg: 'Privatization' },
+          { id: 'l9', name: 'Yousef Al-Harbi', company: 'Riyadh Air', title: 'Digital Transformation Lead', email: 'yousef@riyadhair.sa', industry: 'Aviation', score: 87, status: 'NEW', v2030: 88, vProg: 'NIDLP' },
+          { id: 'l10', name: 'Reem Al-Dossary', company: 'Lucid Motors Middle East', title: 'Regional Manager', email: 'reem@lucidmotors.com', industry: 'Automotive', score: 84, status: 'NEW', v2030: 82, vProg: 'Sustainability' },
+        ];
 
-    const insertLead = db.prepare("INSERT INTO leads (lead_id, name, company, title, email, industry, lead_score, status, vision_2030_score, vision_2030_program, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        const insertLead = db.prepare("INSERT INTO leads (lead_id, name, company, title, email, industry, lead_score, status, vision_2030_score, vision_2030_program, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        for (const l of saudiLeads) {
+          insertLead.run(l.id, l.name, l.company, l.title, l.email, l.industry, l.score, l.status, l.v2030, l.vProg, user.id);
+        }
 
-    saudiLeads.forEach((l: any) => {
-      insertLead.run(l.id, l.name, l.company, l.title, l.email, l.industry, l.score, l.status, l.v2030, l.vProg, user.id);
+        for (const l of saudiLeads) {
+          // Add email queue entries for testing
+          if (l.status === 'REPLIED' || l.status === 'MEETING') {
+            db.prepare("INSERT INTO email_queue (lead_id, to_email, subject, body, status, sent_at, user_id) VALUES (?, ?, ?, ?, 'SENT', datetime('now', '-1 day'), ?)").run(
+              l.id, l.email, `Follow-up with ${l.company}`, 'Automated follow-up message from LeadJin.', user.id
+            );
+          }
 
-      if (l.status !== 'NEW') {
-        db.prepare("INSERT INTO email_queue (lead_id, to_email, subject, body, status, sent_at, user_id) VALUES (?, ?, ?, ?, 'SENT', datetime('now', '-1 day'), ?)").run(
-          l.id, l.email, 'Strategic Partnership', 'Test body', user.id
-        );
-      }
+          // Add bookings for testing
+          if (l.status === 'MEETING' || l.status === 'REPLIED') {
+            db.prepare("INSERT INTO bookings (lead_id, start_time, end_time, summary, user_id) VALUES (?, datetime('now', '+1 day'), datetime('now', '+1 day', '+1 hour'), ?, ?)").run(
+              l.id, `Intro call with ${l.name}`, user.id
+            );
+          }
 
-      if (l.status === 'MEETING' || l.status === 'PROPOSAL' || l.status === 'CLOSED') {
-        db.prepare("INSERT INTO bookings (lead_id, start_time, end_time, summary, user_id) VALUES (?, datetime('now', '+1 day'), datetime('now', '+1 day', '+1 hour'), ?, ?)").run(
-          l.id, `Discovery Call with ${l.company}`, user.id
-        );
-      }
+          // Add invoices for testing
+          if (l.status === 'PROPOSAL' || l.status === 'CLOSED') {
+            const invStatus = l.status === 'CLOSED' ? 'PAID' : 'PENDING';
+            db.prepare("INSERT INTO invoices (lead_id, amount, status, user_id) VALUES (?, ?, ?, ?)").run(
+              l.id, 100000, invStatus, user.id
+            );
+          }
+        }
 
-      if (l.status === 'PROPOSAL' || l.status === 'CLOSED') {
-        const invStatus = l.status === 'CLOSED' ? 'PAID' : 'PENDING';
-        db.prepare("INSERT INTO invoices (lead_id, amount, status, user_id) VALUES (?, ?, ?, ?)").run(
-          l.id, 100000, invStatus, user.id
-        );
-      }
-    });
+        return { ok: true as const, value: { seeded_leads: saudiLeads.length } };
+      },
+    );
 
+    if (result.ok === false) {
+      return replyOnce(res)(500, { error: "seed refused" });
+    }
     replyOnce(res)(200, { status: "success", message: "Case study data seeded successfully." });
   } catch (err: any) {
+    // The audit insert failed: the transaction rolled back, so nothing changed.
     replyOnce(res)(500, { error: "internal server error" });
   }
 });
@@ -6677,8 +6930,24 @@ app.delete("/api/services/:id", (req, res) => {
   const user = requireAuth(req, res);
   if (!user) return;
   try {
-    const result = db.prepare("DELETE FROM service_catalog WHERE id = ? AND user_id = ?").run(req.params.id, user.id);
-    if (result.changes === 0) return replyOnce(res)(404, { error: "Service not found" });
+    // L9.15: delete + audit row in one transaction; a missing/foreign service
+    // writes a refusal row and changes nothing.
+    const result = runAudited(
+      db,
+      {
+        actorType: 'user',
+        actorId: String(user.id),
+        action: 'service.delete',
+        targetType: 'service',
+        targetId: String(req.params.id),
+      },
+      () => {
+        const deleted = db.prepare("DELETE FROM service_catalog WHERE id = ? AND user_id = ?").run(req.params.id, user.id);
+        if (deleted.changes === 0) return { ok: false as const, reason: 'service_not_found' };
+        return { ok: true as const, value: { id: req.params.id } };
+      },
+    );
+    if (result.ok === false) return replyOnce(res)(404, { error: "Service not found" });
     replyOnce(res)(200, { success: true });
   } catch (error) {
     replyOnce(res)(500, { error: "Failed to delete service" });
@@ -7068,7 +7337,7 @@ app.get("/api/whatsapp/webhook", (req, res) => {
     return res.status(500).send('Webhook verify token not configured');
   }
 
-  if (mode === 'subscribe' && token === expectedToken) {
+  if (mode === 'subscribe' && safeSecretEqual(token, expectedToken)) {
     console.log('[WhatsApp Webhook] Verification successful');
     return res.status(200).send(challenge);
   }
@@ -7224,11 +7493,29 @@ app.delete("/api/wa-sequences/:id", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
 
-  const seq = db.prepare("SELECT * FROM wa_sequences WHERE id = ? AND user_id = ?").get(req.params.id, user.id) as any;
-  if (!seq) return res.status(404).json({ error: 'Sequence not found' });
+  // L9.15: enrollments + sequence + audit row in one transaction; a missing
+  // or foreign sequence writes a refusal row and changes nothing.
+  const result = runAudited(
+    db,
+    {
+      actorType: 'user',
+      actorId: String(user.id),
+      action: 'wa_sequence.delete',
+      targetType: 'wa_sequence',
+      targetId: String(req.params.id),
+    },
+    () => {
+      const seq = db.prepare("SELECT * FROM wa_sequences WHERE id = ? AND user_id = ?").get(req.params.id, user.id) as any;
+      if (!seq) return { ok: false as const, reason: 'sequence_not_found' };
 
-  db.prepare("DELETE FROM wa_enrollments WHERE sequence_id = ?").run(seq.id);
-  db.prepare("DELETE FROM wa_sequences WHERE id = ? AND user_id = ?").run(seq.id, user.id);
+      db.prepare("DELETE FROM wa_enrollments WHERE sequence_id = ?").run(seq.id);
+      const deleted = db.prepare("DELETE FROM wa_sequences WHERE id = ? AND user_id = ?").run(seq.id, user.id);
+      if (deleted.changes === 0) return { ok: false as const, reason: 'sequence_not_found' };
+      return { ok: true as const, value: { id: seq.id } };
+    },
+  );
+
+  if (result.ok === false) return res.status(404).json({ error: 'Sequence not found' });
   res.json({ status: 'ok' });
 });
 
@@ -7388,22 +7675,33 @@ app.post("/api/admin/grant-credits", (req, res) => {
   if (!userId || !amount || typeof amount !== 'number' || amount <= 0) {
     return res.status(400).json({ error: "userId and positive amount required" });
   }
+  const admin = res.locals.adminUser as { id: number };
 
-  const targetUser = db.prepare("SELECT id, email, enrichment_credits, enrichment_credits_used FROM users WHERE id = ?").get(userId) as any;
-  if (!targetUser) return res.status(404).json({ error: "user not found" });
+  // L9.15: the credit grant (balance + ledger row) and its audit row commit
+  // in one transaction. A missing target writes a refusal row and no credit.
+  const result = runAudited(
+    db,
+    {
+      actorType: 'admin',
+      actorId: String(admin.id),
+      action: 'admin.credit.grant',
+      targetType: 'user',
+      targetId: String(userId),
+    },
+    () => {
+      const targetUser = db.prepare("SELECT id, email FROM users WHERE id = ?").get(userId) as { id: number; email: string } | undefined;
+      if (!targetUser) return { ok: false as const, reason: 'user_not_found' };
+      grantEnrichmentCredits(userId, amount, 'admin_grant', reason || `Admin grant of ${amount} credits`);
+      const updated = db.prepare("SELECT enrichment_credits, enrichment_credits_used FROM users WHERE id = ?").get(userId) as any;
+      const newBalance = (updated?.enrichment_credits ?? 0) - (updated?.enrichment_credits_used ?? 0);
+      return { ok: true as const, value: { userId, email: targetUser.email, granted: amount, newBalance } };
+    },
+  );
 
-  grantEnrichmentCredits(userId, amount, 'admin_grant', reason || `Admin grant of ${amount} credits`);
-
-  const updated = db.prepare("SELECT enrichment_credits, enrichment_credits_used FROM users WHERE id = ?").get(userId) as any;
-  const newBalance = (updated?.enrichment_credits ?? 0) - (updated?.enrichment_credits_used ?? 0);
-
-  res.json({
-    status: "ok",
-    userId,
-    email: targetUser.email,
-    granted: amount,
-    newBalance,
-  });
+  if (result.ok === false) {
+    return res.status(404).json({ error: "user not found" });
+  }
+  res.json({ status: "ok", ...result.value });
 });
 
 // --- Intent Signals Endpoints ---
@@ -7960,8 +8258,14 @@ app.post("/api/classify-reply", async (req, res) => {
       };
     }
 
-    // If lead_id is provided in options, auto-process through Intelligence Hub
+    // If lead_id is provided in options, auto-process through Intelligence Hub.
+    // The lead is ownership-checked first: processReplyReceived writes by id,
+    // so an id that is not the caller's must be refused rather than processed.
     if (options?.lead_id) {
+      const ownedLead = db.prepare("SELECT 1 AS one FROM leads WHERE lead_id = ? AND user_id = ?").get(options.lead_id, user.id);
+      if (!ownedLead) {
+        return replyOnce(res)(404, { error: "lead not found" });
+      }
       try {
         await processReplyReceived(options.lead_id, result, emailBody);
         (result as any).intelligenceHub = { processed: true, lead_id: options.lead_id };
@@ -7991,18 +8295,24 @@ async function runIntentSignalsScan() {
   try {
     const TARGET_NICHES = ['Oil & Gas', 'Real Estate & Property Development', 'Fintech & Banking', 'Fashion & Retail'];
 
-    const leads = db.prepare(
-      "SELECT lead_id, company, industry, user_id FROM leads WHERE status != 'CLOSED' AND company IS NOT NULL AND company != ''"
-    ).all() as { lead_id: string; company: string; industry: string; user_id: number }[];
-
-    if (leads.length === 0) return;
-
-    const companyMap = new Map<string, { lead_id: string; user_id: number; industry: string }[]>();
-    for (const lead of leads) {
-      const key = lead.company.toLowerCase();
-      if (!companyMap.has(key)) companyMap.set(key, []);
-      companyMap.get(key)!.push({ lead_id: lead.lead_id, user_id: lead.user_id, industry: lead.industry });
+    // LJ-011: per-workspace scan. Every read of a tenant table carries its
+    // workspace filter (security invariants, L9.15); the background job
+    // iterates the workspace list instead of reading one global set, so a
+    // scheduled scan can never aggregate another tenant's rows.
+    const companyMap = new Map<string, { lead_id: string; user_id: number; industry: string; company: string }[]>();
+    const workspaceIds = db.prepare("SELECT id FROM users").all() as { id: number }[];
+    for (const workspace of workspaceIds) {
+      const leads = db.prepare(
+        "SELECT lead_id, company, industry, user_id FROM leads WHERE status != 'CLOSED' AND company IS NOT NULL AND company != '' AND user_id = ?"
+      ).all(workspace.id) as { lead_id: string; company: string; industry: string; user_id: number }[];
+      for (const lead of leads) {
+        const key = lead.company.toLowerCase();
+        if (!companyMap.has(key)) companyMap.set(key, []);
+        companyMap.get(key)!.push({ lead_id: lead.lead_id, user_id: lead.user_id, industry: lead.industry, company: lead.company });
+      }
     }
+
+    if (companyMap.size === 0) return;
 
     // Sort: target niche companies first, then others
     const companies = [...companyMap.keys()].sort((a, b) => {
@@ -8018,7 +8328,7 @@ async function runIntentSignalsScan() {
       const batch = companies.slice(i, i + CONCURRENCY);
       await Promise.all(batch.map(async (companyKey) => {
         const entries = companyMap.get(companyKey)!;
-        const companyName = leads.find(l => l.company.toLowerCase() === companyKey)?.company || companyKey;
+        const companyName = entries[0].company || companyKey;
         const isTargetNiche = entries.some(e => TARGET_NICHES.some(n => (e.industry || '').includes(n.split(' ')[0])));
         try {
           // Target niche companies get KSA-specific signal detection PLUS general
@@ -8391,21 +8701,46 @@ app.delete("/api/sequences/:id", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
 
-  const seq = db.prepare("SELECT * FROM email_sequences WHERE id = ? AND user_id = ?").get(req.params.id, user.id) as any;
-  if (!seq) return res.status(404).json({ error: "Sequence not found" });
+  // L9.15: the active-enrollment guard, the enrollment/sequence deletes and
+  // the audit row commit in one transaction. The 409 is a refusal: no rows
+  // and no success audit row.
+  const result = runAudited(
+    db,
+    {
+      actorType: 'user',
+      actorId: String(user.id),
+      action: 'sequence.delete',
+      targetType: 'sequence',
+      targetId: String(req.params.id),
+    },
+    () => {
+      const seq = db.prepare("SELECT * FROM email_sequences WHERE id = ? AND user_id = ?").get(req.params.id, user.id) as any;
+      if (!seq) return { ok: false as const, reason: 'sequence_not_found' };
 
-  const activeCount = (db.prepare(
-    "SELECT COUNT(*) as c FROM sequence_enrollments WHERE sequence_id = ? AND status = 'active'"
-  ).get(seq.id) as any).c;
+      const activeCount = (db.prepare(
+        "SELECT COUNT(*) as c FROM sequence_enrollments WHERE sequence_id = ? AND status = 'active'"
+      ).get(seq.id) as any).c;
 
-  if (activeCount > 0) {
-    return res.status(409).json({
-      error: `Cannot delete sequence with ${activeCount} active enrollment(s). Pause or unenroll leads first.`,
-    });
+      if (activeCount > 0) {
+        return { ok: false as const, reason: `active_enrollments:${activeCount}` };
+      }
+
+      db.prepare("DELETE FROM sequence_enrollments WHERE sequence_id = ?").run(seq.id);
+      const deleted = db.prepare("DELETE FROM email_sequences WHERE id = ? AND user_id = ?").run(req.params.id, user.id);
+      if (deleted.changes === 0) return { ok: false as const, reason: 'sequence_not_found' };
+      return { ok: true as const, value: { id: seq.id } };
+    },
+  );
+
+  if (result.ok === false) {
+    if (result.reason.startsWith('active_enrollments:')) {
+      const count = result.reason.split(':')[1];
+      return res.status(409).json({
+        error: `Cannot delete sequence with ${count} active enrollment(s). Pause or unenroll leads first.`,
+      });
+    }
+    return res.status(404).json({ error: "Sequence not found" });
   }
-
-  db.prepare("DELETE FROM sequence_enrollments WHERE sequence_id = ?").run(seq.id);
-  db.prepare("DELETE FROM email_sequences WHERE id = ? AND user_id = ?").run(req.params.id, user.id);
   res.json({ deleted: true });
 });
 
@@ -8993,12 +9328,34 @@ app.post('/api/privacy/requests/:id/delete', (req, res) => {
   if (!ownedPrivacyRequest(db, req.params.id, user.id)) {
     return res.status(404).json({ error: 'request_not_found' });
   }
-  const result = db.transaction(() => deleteData(db, String(req.params.id)))();
-  if (!result.ok) {
-    const failure = result as Extract<typeof result, { ok: false }>;
-    return res.status(400).json({ error: failure.reason });
+  const result = runAudited(
+    db,
+    {
+      actorType: 'user',
+      actorId: String(user.id),
+      action: 'privacy.delete_data',
+      targetType: 'privacy_request',
+      targetId: String(req.params.id),
+    },
+    () => {
+      // deleteData writes consent events, suppression rows and nulled person
+      // fields. It runs inside this transaction (better-sqlite3 savepoint), so
+      // the audit row commits with the data changes and an audit failure
+      // rolls the deletion back.
+      const outcome = deleteData(db, String(req.params.id));
+      if (outcome.ok === false) {
+        // The refusal reason is logged for operators; the audit row carries a
+        // stable reason, never a payload.
+        console.warn('[privacy.delete_data] refused:', (outcome as { reason?: string }).reason);
+        return { ok: false as const, reason: 'delete_failed' };
+      }
+      return { ok: true as const, value: outcome };
+    },
+  );
+  if (result.ok === false) {
+    return res.status(400).json({ error: result.reason });
   }
-  res.json(result);
+  res.json(result.value);
 });
 
 app.post('/api/privacy/requests/:id/refuse', (req, res) => {

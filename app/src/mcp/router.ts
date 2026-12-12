@@ -24,6 +24,8 @@ import {
   verifyCredential,
   type RevokeResult,
 } from './credentials.js';
+import { constantTimeEqual } from './secret.js';
+import { runAudited, recordRefusal, writeAdminAudit, type AdminAuditEntry, type AuditedResult } from './audit.js';
 import type { McpServerInfo, ResolvedScope } from './types.js';
 
 export interface McpRouterDeps {
@@ -31,6 +33,12 @@ export interface McpRouterDeps {
   /** Deployment admin secret for operator revoke. Required for that route; unset disables it. */
   adminSecret?: string;
   serverInfo?: McpServerInfo;
+  /**
+   * Injection seam for tests: every admin-secret comparison goes through this.
+   * Defaults to the constant-time comparator; a test can pass a wrapper around
+   * it to prove the route calls the helper rather than comparing inline.
+   */
+  compareSecrets?: (provided: unknown, expected: string) => boolean;
 }
 
 interface AuthRequest extends express.Request {
@@ -99,28 +107,72 @@ export function createMcpRouter(deps: McpRouterDeps): Router {
   // it must be reachable without a (possibly revoked) MCP credential, so it
   // is registered before the credential-authenticate middleware below.
   router.post('/admin/credentials/:id/revoke', (req, res) => {
+    const compareSecrets = deps.compareSecrets ?? constantTimeEqual;
+    const rawId = String(req.params.id ?? '').slice(0, 64);
+    const id = Number(rawId);
+
+    // One audit row for every attempt, in the same transaction as the revoke:
+    // a revoke that cannot be recorded cannot happen.
+    const refuse = (reason: string, status: number, code: string, message: string) => {
+      try {
+        runAudited(
+          deps.db,
+          {
+            actorType: 'admin',
+            actorId: 'admin',
+            action: 'mcp.admin.credential.revoke',
+            targetType: 'credential',
+            targetId: rawId,
+          },
+          () => ({ ok: false as const, reason }),
+        );
+      } catch {
+        // The refusal could not be recorded: fail closed rather than answer.
+        res.status(500).json(jsonRpcError(null, -32603, 'internal error'));
+        return;
+      }
+      res.status(status).json(jsonRpcError(null, -32602, message, { code }));
+    };
+
     const expected = deps.adminSecret;
     if (!expected) {
-      res.status(503).json(jsonRpcError(null, -32001, 'admin revoke is not configured', { code: 'admin_secret_not_configured' }));
-      return;
-    }
-    const provided = req.headers['x-admin-secret'];
-    if (typeof provided !== 'string' || !sameSecret(provided, expected)) {
-      res.status(403).json(jsonRpcError(null, -32001, 'administrator credential required'));
+      refuse('admin_secret_not_configured', 503, 'admin_secret_not_configured', 'admin revoke is not configured');
       return;
     }
 
-    const id = Number(req.params.id);
-    const result = revokeCredential(deps.db, id, { reason: 'admin_revoke', revokedBy: 'admin' });
-    if (!result) {
+    const provided = req.headers['x-admin-secret'];
+    if (!compareSecrets(provided, expected)) {
+      // Same status and body for a wrong-length and a wrong-value secret: the
+      // difference is not observable, and neither value is logged.
+      refuse('invalid_admin_secret', 403, 'administrator_credential_required', 'administrator credential required');
+      return;
+    }
+
+    const result = runAudited(
+      deps.db,
+      {
+        actorType: 'admin',
+        actorId: 'admin',
+        action: 'mcp.admin.credential.revoke',
+        targetType: 'credential',
+        targetId: rawId,
+      },
+      () => {
+        const revoked = revokeCredential(deps.db, id, { reason: 'admin_revoke', revokedBy: 'admin' });
+        return revoked ? { ok: true as const, value: revoked } : { ok: false as const, reason: 'credential_not_found' };
+      },
+    );
+
+    if (result.ok === false) {
       res.status(404).json(jsonRpcError(null, -32602, 'credential not found', { code: 'credential_not_found' }));
       return;
     }
+
     res.status(200).json({
       revoked: true,
-      credential_id: result.id,
-      revoked_at: result.revoked_at,
-      already_revoked: result.already_revoked,
+      credential_id: result.value.id,
+      revoked_at: result.value.revoked_at,
+      already_revoked: result.value.already_revoked,
     });
   });
 
@@ -183,16 +235,49 @@ export function createMcpRouter(deps: McpRouterDeps): Router {
     const token = res.locals.mcpToken as string;
     const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
     const reason = typeof body.reason === 'string' && body.reason.trim() ? body.reason.slice(0, 200) : 'self_revoke';
-    const result: RevokeResult | null = selfRevoke(deps.db, token, reason);
-    if (!result) {
+    const result = (() => {
+      // The credential id is only known once the row is revoked, so the audit
+      // row is written inside the same transaction with the real ids. The
+      // token itself is never read into the row.
+      return deps.db.transaction((): AuditedResult<RevokeResult> => {
+        const revoked = selfRevoke(deps.db, token, reason);
+        if (!revoked) return { ok: false as const, reason: 'invalid_or_revoked_credential' };
+        writeAdminAudit(deps.db, {
+          actorType: 'credential',
+          actorId: `credential:${revoked.id}`,
+          action: 'mcp.credential.self_revoke',
+          targetType: 'credential',
+          targetId: String(revoked.id),
+          outcome: 'success',
+        });
+        return { ok: true as const, value: revoked };
+      })();
+    })();
+    if (result.ok === false) {
+      // The credential could not be resolved, so its id is unknown; the row
+      // records the refusal without the token or a guessed id.
+      try {
+        recordRefusal(deps.db, {
+          actorType: 'credential',
+          actorId: 'credential:unknown',
+          action: 'mcp.credential.self_revoke',
+          targetType: 'credential',
+          targetId: 'unknown',
+          refusalReason: result.reason,
+        });
+      } catch {
+        res.status(500).json(jsonRpcError(null, -32603, 'internal error'));
+        return;
+      }
       res.status(401).json(jsonRpcError(null, UNAUTHORIZED_CODE, 'invalid or revoked MCP credential'));
       return;
     }
+
     res.status(200).json({
       revoked: true,
-      credential_id: result.id,
-      revoked_at: result.revoked_at,
-      already_revoked: result.already_revoked,
+      credential_id: result.value.id,
+      revoked_at: result.value.revoked_at,
+      already_revoked: result.value.already_revoked,
       next_call: 'will_fail_with_401',
     });
   });
