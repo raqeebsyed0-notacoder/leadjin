@@ -765,7 +765,7 @@ const BULK_ENRICH_MAX_CONCURRENCY = 5;
 // Strict limiter for login/register/password reset only (not for /me or /google/*)
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: process.env.NODE_ENV === 'test' ? 10000 : 100,
+  max: process.env.NODE_ENV === 'test' ? 100000 : 100,
   message: { error: 'Too many requests, please try again in 15 minutes.' },
   skip: (req) => {
     const email = req.body?.email;
