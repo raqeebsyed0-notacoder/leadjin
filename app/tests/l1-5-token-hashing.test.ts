@@ -76,10 +76,51 @@ async function waitForHealth(url: string, timeoutMs = 30_000): Promise<void> {
   throw new Error(`server did not become healthy at ${url}: ${String(lastErr)}`);
 }
 
+interface IsolatedServer {
+  base: string;
+  logPath: string;
+  stop: () => Promise<void>;
+}
+
+/**
+ * Start a server the test owns: its own database and its own log file, so the
+ * log surface can be observed directly. Used by (d), where the assertion is
+ * about what the product writes to its log — an external server's log path is
+ * not knowable to the test, and reading a fixed repo path yields zero new
+ * bytes and makes the token assertions vacuous.
+ */
+async function startIsolatedServer(tag: string): Promise<IsolatedServer> {
+  const port = await freePort();
+  const stamp = `${process.pid}-${Date.now()}-${tag}`;
+  const dbPath = resolve(process.env.TMPDIR || '/tmp', `l15-log-surface-${stamp}.db`);
+  const logPath = resolve(process.env.TMPDIR || '/tmp', `l15-log-surface-${stamp}.jsonl`);
+  rmSync(dbPath, { force: true });
+  const env = {
+    ...process.env,
+    DATABASE_PATH: dbPath,
+    PORT: String(port),
+    NODE_ENV: 'test',
+    LEADJIN_LOG_FILE: logPath,
+    LEADJIN_ADMIN_SECRET: process.env.LEADJIN_ADMIN_SECRET || 'leadjin-unsubscribe-fallback',
+    LEADJIN_TRUSTED_PROXIES: '127.0.0.2',
+  };
+  const proc = spawn(TSX_BIN, ['server.ts'], { cwd: APP_DIR, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  proc.stderr?.on('data', (d) => process.stderr.write(d));
+  const base = `http://127.0.0.1:${port}`;
+  await waitForHealth(base);
+  return {
+    base,
+    logPath,
+    stop: async () => {
+      proc.kill('SIGTERM');
+      await new Promise((r) => setTimeout(r, 300));
+      if (!proc.killed) proc.kill('SIGKILL');
+    },
+  };
+}
+
 let base = '';
 let serverProc: ChildProcess | undefined;
-let logPath = '';
-let logOffset = 0;
 
 beforeAll(async () => {
   let externalHealthy = false;
@@ -93,18 +134,17 @@ beforeAll(async () => {
 
   if (externalHealthy) {
     base = EXTERNAL_API_URL;
-    logPath = process.env.LEADJIN_LOG_FILE || resolve(__dirname, '../../../logs/leadjin/server.jsonl');
   } else {
     // Own isolated server: fresh database + fresh log, never the live runtime.
     rmSync(DB_PATH, { force: true });
     const port = await freePort();
-    logPath = resolve(process.env.TMPDIR || '/tmp', `l15-server-${process.pid}-${Date.now()}.jsonl`);
+    const serverLog = resolve(process.env.TMPDIR || '/tmp', `l15-server-${process.pid}-${Date.now()}.jsonl`);
     const env = {
       ...process.env,
       DATABASE_PATH: DB_PATH,
       PORT: String(port),
       NODE_ENV: 'test',
-      LEADJIN_LOG_FILE: logPath,
+      LEADJIN_LOG_FILE: serverLog,
       LEADJIN_ADMIN_SECRET: process.env.LEADJIN_ADMIN_SECRET || 'leadjin-unsubscribe-fallback',
       LEADJIN_TRUSTED_PROXIES: '127.0.0.2',
     };
@@ -114,7 +154,6 @@ beforeAll(async () => {
     base = `http://127.0.0.1:${port}`;
     await waitForHealth(base);
   }
-  logOffset = existsSync(logPath) ? statSync(logPath).size : 0;
 }, 60_000);
 
 afterAll(async () => {
@@ -383,21 +422,39 @@ describe('L1.5 hashed tokens', () => {
   });
 
   it('d) access-log surface writes no raw token', async () => {
-    const user = await registerUser();
-    const marker = `secretmarker${unique().replace(/\W/g, '')}`;
-    // Drive the surfaces that log URLs: the stream with a ticket, and a page
-    // URL carrying ?reset= (the SPA fallback logs the request URL, and the
-    // redaction runs before it reaches the log).
-    const mint = await request(base).post('/api/auth/stream-ticket').set(auth(user.token)).send({});
-    const ticket = String(mint.body?.ticket || marker);
-    await rawGet(`/api/jin/hunt/stream?ticket=${ticket}`);
-    await rawGet(`/reset?reset=${marker}`, { Accept: 'text/html' });
+    // The log surface must be observed on a log this test owns. When the file
+    // points at an external server (API_URL), that server's log path is not
+    // knowable to the test — reading a fixed repo path yields zero new bytes
+    // and would make the token assertions vacuous. Provision an isolated
+    // server with its own log and drive the same two URL surfaces against it.
+    const surface = await startIsolatedServer('d');
+    const previousBase = base;
+    base = surface.base;
+    try {
+      const user = await registerUser();
+      const marker = `secretmarker${unique().replace(/\W/g, '')}`;
+      // Drive the surfaces that log URLs: the stream with a ticket, and a page
+      // URL carrying ?reset= (the SPA/VITE fallback logs the request URL, and
+      // the redaction runs before it reaches the log).
+      const mint = await request(base).post('/api/auth/stream-ticket').set(auth(user.token)).send({});
+      const ticket = String(mint.body?.ticket || marker);
+      const offset = existsSync(surface.logPath) ? statSync(surface.logPath).size : 0;
+      await rawGet(`/api/jin/hunt/stream?ticket=${ticket}`);
+      await rawGet(`/reset?reset=${marker}`, { Accept: 'text/html' });
 
-    expect(existsSync(logPath), `log file must exist at ${logPath}`).toBe(true);
-    const log = readFileSync(logPath, 'utf8').slice(logOffset);
-    expect(log.length, 'the log surface must have produced a line for this request').toBeGreaterThan(0);
-    expect(log.includes(user.token), 'raw session token must not appear in the access log').toBe(false);
-    expect(log.includes(ticket), 'raw stream ticket must not appear in the access log').toBe(false);
-    expect(log.includes(marker), 'raw reset token must not appear in the access log').toBe(false);
-  });
+      expect(existsSync(surface.logPath), `log file must exist at ${surface.logPath}`).toBe(true);
+      const log = readFileSync(surface.logPath, 'utf8').slice(offset);
+      expect(log.length, 'the log surface must have produced a line for these requests').toBeGreaterThan(0);
+      // The /reset URL must actually have been logged, with its query value
+      // redacted — otherwise the absence of the marker would be vacuous.
+      const resetLine = log.split('\n').find((line) => line.includes('/reset?') && line.includes('[redacted]'));
+      expect(resetLine, 'the /reset? URL must be logged with its query value redacted').toBeTruthy();
+      expect(log.includes(user.token), 'raw session token must not appear in the access log').toBe(false);
+      expect(log.includes(ticket), 'raw stream ticket must not appear in the access log').toBe(false);
+      expect(log.includes(marker), 'raw reset token must not appear in the access log').toBe(false);
+    } finally {
+      base = previousBase;
+      await surface.stop();
+    }
+  }, 20_000);
 });
