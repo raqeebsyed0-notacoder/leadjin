@@ -46,7 +46,11 @@ function encryptApiKey(key: string): string {
 }
 
 export function decryptApiKey(encryptedKey: string): string {
-  if (!ADMIN_ENCRYPTION_KEY || !encryptedKey.includes(':')) return encryptedKey; // Fallback
+  if (!ADMIN_ENCRYPTION_KEY || !encryptedKey.includes(':')) {
+    throw new Error(
+      'ApiKey is not encrypted (missing "version:key" prefix); run migration to encrypt stored keys.'
+    );
+  }
   const [ivHex, authTagHex, encrypted] = encryptedKey.split(':');
   const decipher = createDecipheriv(
     'aes-256-gcm',
