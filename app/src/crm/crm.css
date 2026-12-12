@@ -206,7 +206,7 @@
 .crm-th__resize { position: absolute; inset-block: 0; inset-inline-end: -3px; width: 6px; cursor: col-resize; }
 .crm-table td {
   padding: 8px 12px; border-bottom: 1px solid var(--border-subtle);
-  max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: anywhere;
 }
 .crm-table tbody tr { background: var(--surface-base); }
 .crm-table tbody tr:hover { background: var(--surface-raised); }
@@ -239,9 +239,29 @@
 }
 .crm-tab[aria-selected="true"] { color: var(--text-primary); border-bottom-color: var(--accent-default); font-weight: 600; }
 .crm-panel__body { flex: 1; overflow-y: auto; padding: 16px; }
-.crm-field { display: grid; grid-template-columns: 112px 1fr; gap: 8px; padding-block: 6px; border-bottom: 1px solid var(--border-subtle); font-size: var(--type-label); }
-.crm-field dt { color: var(--text-tertiary); }
-.crm-field dd { margin: 0; overflow-wrap: anywhere; }
+/* Label/value fact row. Wide screens: a fixed 112px label column and a value
+   that takes the rest. Both tracks can shrink (min-width: 0) and both wrap
+   long unbroken tokens (emails, ids, urls, tokens), so a long value cannot
+   widen the row or clip. */
+.crm-field {
+  display: grid;
+  grid-template-columns: 112px 1fr;
+  gap: 8px;
+  padding-block: 6px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: var(--type-label);
+  min-width: 0;
+}
+.crm-field dt {
+  color: var(--text-tertiary);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.crm-field dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .crm-timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .crm-timeline li { padding: 8px 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-raised); }
 .crm-timeline time { display: block; font-size: var(--type-caption); color: var(--text-tertiary); }
@@ -350,14 +370,13 @@
   .crm-panel { width: 100%; }
 }
 
-/* ---- compliance block: phone width stacks label above value -------------- */
-/* The record panel is full-width below 768px, but its fixed 112px label column
-   leaves only ~209px for the value at 390px (139px at 320px), which crushes
-   the consent wording onto two lines at 390 and three at 320. Below 480px the
-   facts stack, as the table stacks into labelled cards at 768px — the page's
-   own phone step. */
+/* ---- responsive: every CRM fact grid stacks at phone width ---------------- */
+/* One mechanism for the record panel details and the compliance block: below
+   480px the fixed 112px label column would leave 167px at 320 / 237px at
+   390, so the label sits above a full-width value. The table stacks at 768
+   because it is a matrix, not a fact list. */
 @media (max-width: 480px) {
-  .crm-compliance .crm-field { grid-template-columns: 1fr; gap: 2px; }
+  .crm-field { grid-template-columns: 1fr; gap: 2px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
