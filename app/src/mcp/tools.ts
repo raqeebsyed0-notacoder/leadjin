@@ -12,8 +12,9 @@
  * so the published contract cannot drift from the implementation.
  */
 
-import { createHmac, timingSafeEqual } from 'crypto';
+import { createHmac } from 'crypto';
 import type Database from 'better-sqlite3';
+import { constantTimeEqual } from './secret.js';
 import { validateSchema, type JsonSchema } from './schema.js';
 import { ToolError, type ToolContext, type ToolDefinition } from './types.js';
 
@@ -150,9 +151,10 @@ function decodeCursor(cursor: string): string {
   const expected = createHmac('sha256', process.env.MCP_TOKEN_PEPPER ?? '')
     .update(`cursor-v1.${leadId}`)
     .digest('base64url');
-  const a = Buffer.from(signature);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length || !timingSafeEqual(a, b)) {
+  // constantTimeEqual hashes both sides to fixed 32-byte digests before
+  // timingSafeEqual, so a wrong-length signature costs the same work and no
+  // length check can short-circuit the comparison.
+  if (!constantTimeEqual(signature, expected)) {
     throw new ToolError('invalid_cursor', 'cursor is not a valid continuation token');
   }
   return leadId;

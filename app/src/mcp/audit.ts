@@ -3,7 +3,8 @@
  *
  * Every admin action on the MCP surface writes exactly one row, including
  * refused ones, with the refusal reason. Rows never contain the admin secret
- * or an MCP token: the actor is recorded as 'admin' or as
+ * or an MCP token: the actor is recorded as 'admin' (HTTP operator), as
+ * 'operator' with an explicit id (the CLI revoke, L3.3.1), or as
  * `credential:<id>` (the credential id, not its token), the target is a
  * credential id or tenant id, and details only ever carry booleans derived
  * from the outcome.
@@ -14,12 +15,14 @@
 
 import type Database from 'better-sqlite3';
 
-export type AuditActorType = 'admin' | 'credential';
+export type AuditActorType = 'admin' | 'credential' | 'operator';
 export type AuditTargetType = 'credential' | 'tenant';
 export type AuditOutcome = 'success' | 'refused';
 
 export interface AdminAuditEntry {
-  /** 'admin' for operator actions, 'credential' when the acting principal is the credential itself. */
+  /** 'admin' for HTTP operator actions, 'operator' for the CLI revoke with an
+   * explicit operator id, 'credential' when the acting principal is the
+   * credential itself. */
   actorType: AuditActorType;
   /** 'admin', or `credential:<id>`. Never a token or a secret. */
   actorId: string;
