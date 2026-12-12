@@ -1,6 +1,7 @@
 /**
- * rotatingAuth.ts — L7.2: short-lived access tokens, rotating refresh tokens,
- * PKCE authorization codes and OAuth 2.0 device codes.
+ * rotatingAuth.ts — L7.3 on top of L7.2: short-lived access tokens, rotating
+ * refresh tokens, PKCE authorization codes and OAuth 2.0 device codes, plus
+ * sign out everywhere (self and admin) and a security audit trail.
  *
  * Design
  * ------
@@ -17,11 +18,24 @@
  *   - One-time use: presenting a refresh token marks it `used_at` and issues
  *     the next token in the same family. The old value is rejected forever
  *     after that, even if it arrives again later.
- *   - Reuse detection: if a token that is already used/revoked is presented,
- *     the WHOLE family is revoked (every row gets `revoked_at`) and every
- *     session row for that user is deleted, then 401 invalid_grant is
- *     returned. A stolen old token therefore kills the family, not just the
- *     one presentation.
+ * - Reuse detection: if a token that is already used/revoked is presented,
+ *    the WHOLE family is revoked (every row gets `revoked_at`) and every
+ *    session row for that user is deleted, then 401 invalid_grant is
+ *    returned. A stolen old token therefore kills the family, not just the
+ *    one presentation. The revocation and a `reuse_detected` audit row
+ *    (actor=system) commit in the same transaction.
+ *
+ * L7.3 — sign out everywhere + audit trail
+ *   - POST /api/auth/session/signout-everywhere (bearer): ends every live
+ *     refresh-token family for the caller across all devices in one
+ *     transaction and answers { ended: <families> }. The caller's own access
+ *     token session is kept so the call is idempotent (a repeat ends 0 and
+ *     still returns 200); every refresh family, this one included, is revoked.
+ *   - POST /api/admin/users/:userId/signout-everywhere (requireAdmin): the
+ *     same for a named user, deleting all of their sessions, and writes one
+ *     audit row naming the admin, the target, the count and the time.
+ *   - auth_audit_events: one row per sign-out-everywhere and per detected
+ *     reuse, written in the same transaction as the change it records.
  *
  * PKCE (authorization code + S256)
  *   - /api/auth/pkce/authorize authenticates the user (email/password) and
@@ -168,11 +182,11 @@ export function rotateRefreshToken(db: Database.Database, raw: string): TokenBun
   }
 
   if (current.used_at || current.revoked_at) {
-    // Reuse: revoke the entire family and the user's sessions, then refuse.
+    // Reuse: revoke the entire family and the user's sessions in one
+    // transaction, and record the security event in that same transaction so
+    // a revocation can never exist without its audit row (or the reverse).
     db.transaction(() => {
-      db.prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL')
-        .run(iso(new Date()), current.family_id);
-      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(current.user_id);
+      revokeFamilyAndAuditInTx(db, current.family_id, current.user_id, 'reuse_detected');
     })();
     throw new AuthError(401, 'invalid_grant', 'Refresh token reuse detected; token family revoked');
   }
@@ -188,10 +202,14 @@ export function rotateRefreshToken(db: Database.Database, raw: string): TokenBun
       | Record<string, any>
       | undefined;
     if (!row || row.used_at || row.revoked_at) {
-      // Commit the family revocation, then refuse outside the transaction.
-      db.prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL')
-        .run(iso(new Date()), row?.family_id || current.family_id);
-      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(row?.user_id || current.user_id);
+      // Commit the family revocation and its audit row with this transaction,
+      // then refuse outside it.
+      revokeFamilyAndAuditInTx(
+        db,
+        row?.family_id || current.family_id,
+        row?.user_id || current.user_id,
+        'reuse_detected',
+      );
       return null;
     }
     if (isExpired(row.expires_at)) {
@@ -234,6 +252,172 @@ export function revokeRefreshFamily(db: Database.Database, raw: string): boolean
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(row.user_id);
   })();
   return true;
+}
+
+// --- L7.3: sign out everywhere + security audit -----------------------------
+
+export type SignOutActor = 'user' | 'admin';
+
+export interface SignOutEverywhereOptions {
+  actorType: SignOutActor;
+  actorId: number | null;
+  actorEmail: string | null;
+  eventReason: 'sign_out_everywhere' | 'admin_sign_out_everywhere';
+  /**
+   * Access-token session to leave alive (the caller's own on the self route).
+   * Every refresh family is still revoked; only the current bearer session is
+   * kept so a retry of the call is authenticated and can report ended: 0.
+   */
+  keepSessionTokenHash?: string | null;
+}
+
+export interface SignOutEverywhereResult {
+  /** Refresh-token families revoked by this call (0 on a no-op). */
+  ended: number;
+  /** Session (access token) rows deleted for the user. */
+  sessionsTerminated: number;
+  /** id of the audit row written, or null when nothing was ended. */
+  auditEventId: number | null;
+}
+
+interface AuthAuditInput {
+  occurredAt: string;
+  eventType: string;
+  actorType: 'user' | 'admin' | 'system';
+  actorId: number | null;
+  actorEmail: string | null;
+  targetUserId: number;
+  targetEmail: string | null;
+  familyId: string | null;
+  count: number;
+  reason: string;
+  details: Record<string, unknown> | null;
+}
+
+function dbUserById(db: Database.Database, userId: number): Record<string, any> | null {
+  return (db.prepare('SELECT id, email FROM users WHERE id = ?').get(userId) as
+    | Record<string, any>
+    | undefined) ?? null;
+}
+
+/** Append one audit row; callers run it inside their own transaction. */
+function insertAuthAudit(db: Database.Database, input: AuthAuditInput): number {
+  const info = db
+    .prepare(
+      `INSERT INTO auth_audit_events
+         (occurred_at, event_type, actor_type, actor_id, actor_email,
+          target_user_id, target_email, family_id, count, reason, details)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      input.occurredAt,
+      input.eventType,
+      input.actorType,
+      input.actorId,
+      input.actorEmail,
+      input.targetUserId,
+      input.targetEmail,
+      input.familyId,
+      input.count,
+      input.reason,
+      input.details ? JSON.stringify(input.details) : null,
+    );
+  return Number(info.lastInsertRowid);
+}
+
+/**
+ * Revoke every live token row in one family and record the security event.
+ * Must run inside the caller's transaction so the revocation and its audit
+ * row commit or roll back together. Returns the number of token rows revoked
+ * and writes no audit row when the family was already fully revoked.
+ */
+function revokeFamilyAndAuditInTx(
+  db: Database.Database,
+  familyId: string,
+  userId: number,
+  reason: string,
+): number {
+  const now = iso(new Date());
+  const revoked = db
+    .prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL')
+    .run(now, familyId);
+  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+  // A token that was already revoked (sign-out-everywhere, logout, an earlier
+  // reuse) revokes nothing: recording a second reuse_detected row for it would
+  // be noise, and the family is already revoked. A row is written only when
+  // this call actually revoked at least one token, so the audit row always
+  // describes a revocation that happened in this transaction.
+  if (revoked.changes === 0) return 0;
+  const user = dbUserById(db, userId);
+  insertAuthAudit(db, {
+    occurredAt: now,
+    eventType: 'refresh_token_reuse_detected',
+    actorType: 'system',
+    actorId: null,
+    actorEmail: null,
+    targetUserId: userId,
+    targetEmail: user?.email ?? null,
+    familyId,
+    count: revoked.changes,
+    reason,
+    details: { familyId, tokenRowsRevoked: revoked.changes },
+  });
+  return revoked.changes;
+}
+
+/**
+ * End every live refresh-token family for one user across all devices, in one
+ * transaction, and audit the action. A second call finds no live family and
+ * returns { ended: 0 } with no audit row — idempotent, never an error.
+ */
+export function signOutEverywhere(
+  db: Database.Database,
+  userId: number,
+  options: SignOutEverywhereOptions,
+): SignOutEverywhereResult {
+  return db.transaction((): SignOutEverywhereResult => {
+    const now = iso(new Date());
+    const families = db
+      .prepare(
+        `SELECT DISTINCT family_id FROM refresh_tokens
+         WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ?`,
+      )
+      .all(userId, now) as Array<{ family_id: string }>;
+
+    if (families.length === 0) {
+      return { ended: 0, sessionsTerminated: 0, auditEventId: null };
+    }
+
+    const revoke = db.prepare(
+      'UPDATE refresh_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL',
+    );
+    for (const family of families) revoke.run(now, family.family_id);
+
+    const keep = options.keepSessionTokenHash ?? '';
+    const deleteSql = keep
+      ? 'DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?'
+      : 'DELETE FROM sessions WHERE user_id = ?';
+    const sessionsTerminated = (keep
+      ? db.prepare(deleteSql).run(userId, keep)
+      : db.prepare(deleteSql).run(userId)).changes;
+    const user = dbUserById(db, userId);
+
+    const auditEventId = insertAuthAudit(db, {
+      occurredAt: now,
+      eventType: options.eventReason,
+      actorType: options.actorType,
+      actorId: options.actorId,
+      actorEmail: options.actorEmail,
+      targetUserId: userId,
+      targetEmail: user?.email ?? null,
+      familyId: null,
+      count: families.length,
+      reason: options.eventReason,
+      details: { families: families.length, sessionsTerminated },
+    });
+
+    return { ended: families.length, sessionsTerminated, auditEventId };
+  })();
 }
 
 function verifyCredentials(email: string, password: string): Record<string, any> | null {
@@ -308,6 +492,25 @@ export function ensureRotatingAuthSchema(db: Database.Database): void {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
     CREATE INDEX IF NOT EXISTS idx_device_codes_expires ON device_codes(expires_at);
+
+    -- L7.3: security audit trail. One row per security event that ended
+    -- sessions or detected token reuse, written in the same transaction as
+    -- the change it records.
+    CREATE TABLE IF NOT EXISTS auth_audit_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      occurred_at TEXT NOT NULL,
+      event_type TEXT NOT NULL,
+      actor_type TEXT NOT NULL,
+      actor_id INTEGER,
+      actor_email TEXT,
+      target_user_id INTEGER NOT NULL,
+      target_email TEXT,
+      family_id TEXT,
+      count INTEGER NOT NULL,
+      reason TEXT NOT NULL,
+      details TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_auth_audit_events_target ON auth_audit_events(target_user_id, occurred_at);
   `);
   schemaEnsured = true;
 }
@@ -577,6 +780,36 @@ export function mountRotatingAuth(app: Express, db: Database.Database): void {
       const refreshToken = String(req.body?.refresh_token || '');
       if (refreshToken) revokeRefreshFamily(db, refreshToken);
       res.json({ status: 'ok' });
+    } catch (error) {
+      sendAuthError(res, error);
+    }
+  });
+
+  /**
+   * L7.3: sign out everywhere — end every live refresh-token family for the
+   * caller across all devices, in one transaction, and answer with the count
+   * ended. Idempotent: a second call ends 0 and still returns 200.
+   */
+  app.post('/api/auth/session/signout-everywhere', (req: Request, res: Response) => {
+    try {
+      const user = requireSessionUser(req, res);
+      if (!user) return;
+      const full = dbUserById(db, user.user_id);
+      const result = signOutEverywhere(db, user.user_id, {
+        actorType: 'user',
+        actorId: user.user_id,
+        actorEmail: full?.email ?? null,
+        eventReason: 'sign_out_everywhere',
+        // Keep this device's bearer session so the call is idempotent for the
+        // client; every refresh family (this one included) is revoked.
+        keepSessionTokenHash: user.token_hash,
+      });
+      res.json({
+        status: 'ok',
+        ended: result.ended,
+        sessions_terminated: result.sessionsTerminated,
+        audit_event_id: result.auditEventId,
+      });
     } catch (error) {
       sendAuthError(res, error);
     }
