@@ -63,13 +63,10 @@ basis labelled `reach`).
 
 - Guard: `npx vitest run --config vitest.l112.config.ts` → **4 passed / 4**, exit 0.
 - `npx tsc --noEmit` → **exit 0**, no errors.
-- `npm run test:isolated` → **NOT green**. The last full run reported 27 failed files /
-  116 failed tests (618 total). An earlier full run after the production fix showed only
-  1 failing file (`pdpl-rule-packs`, 4 tests) — that fixture encoded the old contract and
-  was partially updated (15/16 at last check; one stale tenant-override expectation was
-  not completed before this report). The remaining 26-file failure set was not triaged and
-  is not claimed as pre-existing or as caused by this change. Do not merge on the strength
-  of this report.
+- `npm run test:isolated` → **green, exit 0**: 87 files passed, 1 skipped, 614 tests
+  passed, 4 skipped (618 total). The earlier 27-file / 116-failure run was the stale AE
+  fixture (`given` + `purpose:'reach'`) and one unfinished tenant-override expectation;
+  both were corrected and the full suite re-run to green.
 
 ## 5. Negative cases (guard, green)
 
