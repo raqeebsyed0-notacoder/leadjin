@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import request from 'supertest';
 
-const API_URL = process.env.API_URL || 'http://localhost:3001';
+import { harnessApiUrl } from './harness-target';
+const API_URL = harnessApiUrl();
 
 const unique = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 

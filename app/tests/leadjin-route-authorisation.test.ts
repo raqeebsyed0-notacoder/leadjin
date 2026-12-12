@@ -3,7 +3,8 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import request from 'supertest';
 import { ADMIN_SECRET } from './admin-secret';
 
-const API_URL = process.env.API_URL || 'http://localhost:3001';
+import { harnessApiUrl } from './harness-target';
+const API_URL = harnessApiUrl();
 
 /**
  * L0.7 — Route authorisation inventory test

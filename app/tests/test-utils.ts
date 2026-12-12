@@ -17,6 +17,11 @@ import { fileURLToPath } from 'url';
 import { setTimeout as sleep } from 'timers/promises';
 import { ADMIN_SECRET } from './admin-secret';
 import Database from 'better-sqlite3';
+import {
+  assertIsolatedTestTarget,
+  assertTestUserDatabaseIsNotLive,
+  type HarnessTarget,
+} from './harness-target';
 
 const __filename = fileURLToPath(import.meta.url);
 const HERE = dirname(__filename);
@@ -92,6 +97,15 @@ export function startTestServer(
   dbPath: string,
   extraEnv: Record<string, string> = {}
 ): ChildProcess {
+  // Guard before the child boots: never the live port, never the live database.
+  assertIsolatedTestTarget({
+    apiUrl: `http://127.0.0.1:${port}`,
+    apiPort: port,
+    databasePath: dbPath,
+    generated: false,
+    source: 'explicit',
+  });
+  assertTestUserDatabaseIsNotLive(dbPath);
   const env = buildTestServerEnv(port, dbPath, extraEnv);
   const child = spawn(process.execPath, ['--import', 'tsx', join(APP, 'server.ts')], {
     cwd: APP,
@@ -120,6 +134,16 @@ export async function startInProcessServer(
   dbPath: string,
   extraEnv: Record<string, string> = {}
 ): Promise<{ app: any; stopServer: () => void }> {
+  // Guard before the server module is imported or the env is published: never
+  // the live port, never the live database.
+  assertIsolatedTestTarget({
+    apiUrl: `http://127.0.0.1:${port}`,
+    apiPort: port,
+    databasePath: dbPath,
+    generated: false,
+    source: 'explicit',
+  });
+  assertTestUserDatabaseIsNotLive(dbPath);
   // Set env before importing server module
   Object.assign(process.env, buildTestServerEnv(port, dbPath, extraEnv));
   const mod = await import('../server.js');
@@ -174,8 +198,34 @@ export function cleanupTempDirs(dirs: string[]): void {
   }
 }
 
-/** Registers a test user on the given port. */
-export async function registerTestUser(port: number): Promise<{ email: string; token: string }> {
+/**
+ * Registers a test user on the given throwaway port and database.
+ *
+ * Refuses when the port is 3001 or the database resolves to the live one, so
+ * this helper cannot be pointed at the live runtime by a stray argument.
+ */
+export async function registerTestUser(
+  port: number,
+  databasePath?: string,
+): Promise<{ email: string; token: string }> {
+  const resolvedDb = resolve(
+    databasePath ?? process.env.LEADJIN_TEST_DB_PATH ?? process.env.TEST_DB_PATH ?? '',
+  );
+  if (!resolvedDb) {
+    throw new Error(
+      'registerTestUser needs a throwaway database: pass TEST_DB_PATH/DATABASE_PATH or a databasePath argument',
+    );
+  }
+  const target: HarnessTarget = {
+    apiUrl: `http://127.0.0.1:${port}`,
+    apiPort: port,
+    databasePath: resolvedDb,
+    generated: false,
+    source: 'explicit',
+  };
+  assertIsolatedTestTarget(target);
+  assertTestUserDatabaseIsNotLive(resolvedDb);
+
   const email = `test_${Date.now()}_${Math.random().toString(36).slice(2, 8)}@example.test`;
   const password = `Test-${Date.now()}-Ab9!`;
   const res = await fetch(`http://127.0.0.1:${port}/api/auth/register`, {
