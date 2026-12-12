@@ -89,6 +89,7 @@ export default defineConfig({
       'tests/reset-and-unsubscribe.test.ts',
       'tests/l1-5-token-hashing.test.ts',
       'tests/l7-2-rotating-refresh-oauth.test.ts',
+      'tests/l7-3-signout-everywhere.test.ts',
       'tests/agentmail-transport.test.ts',
       'tests/security-hardening.test.ts',
       'tests/agentmail-worker.test.ts',
@@ -184,6 +185,7 @@ export const isolatedTestConfig = defineConfig({
       'tests/leadjin-route-authorisation.test.ts',
       'tests/upsert-id-stability.test.ts',
       'tests/l7-2-rotating-refresh-oauth.test.ts',
+      'tests/l7-3-signout-everywhere.test.ts',
     ],
   },
 });

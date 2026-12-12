@@ -75,7 +75,7 @@ import { intentSignalService } from './src/services/intentSignals.js';
 import { createCompleteJinRouter } from './src/services/jinCompleteRoutes.js';
 import { createJinHuntStreamRouter } from './src/services/jinHuntStream.js';
 import { hashToken, newRawToken, findByRawToken, ensureHashedTokenSchema, issueStreamTicket, resolveStreamTicket, isExpired } from './src/services/tokenHash.js';
-import { ensureRotatingAuthSchema, mountRotatingAuth, issueSessionBundle } from './src/services/rotatingAuth.js';
+import { ensureRotatingAuthSchema, mountRotatingAuth, issueSessionBundle, signOutEverywhere } from './src/services/rotatingAuth.js';
 import { createArtisanRouter } from './src/services/artisanRoutes.js';
 import { assertSendable, ensureSuppressionSchema, suppress } from './src/services/suppressionGate.js';
 // Autopilot v1 producers (wiring lane). All routes below use the existing requireAuth helper.
@@ -2472,6 +2472,37 @@ const requireAdmin = (req: express.Request, res: express.Response): boolean => {
 
   return true;
 };
+
+// Admin: end every session a named user holds, across all devices, in one
+// transaction. Gated by the same requireAdmin as the rest of /api/admin
+// (admin secret + authenticated admin session). The audit row is written
+// inside the revocation transaction, so the count and the revocation agree.
+app.post("/api/admin/users/:userId/signout-everywhere", (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const userId = Number(req.params.userId);
+  if (!Number.isInteger(userId) || userId <= 0) {
+    return res.status(400).json({ error: "invalid_request", message: "userId must be a positive integer" });
+  }
+  const admin = getUserFromTokenCached(req);
+  const target = db.prepare("SELECT id, email FROM users WHERE id = ?").get(userId) as
+    | { id: number; email: string }
+    | undefined;
+  if (!target) return res.status(404).json({ error: "user_not_found" });
+  const result = signOutEverywhere(db, userId, {
+    actorType: "admin",
+    actorId: admin?.id ?? null,
+    actorEmail: admin?.email ?? null,
+    eventReason: "admin_sign_out_everywhere",
+  });
+  res.json({
+    status: "ok",
+    ended: result.ended,
+    sessions_terminated: result.sessionsTerminated,
+    audit_event_id: result.auditEventId,
+    target_user_id: target.id,
+    target_email: target.email,
+  });
+});
 
 // Admin: set subscription plan (protected by LEADJIN_ADMIN_SECRET)
 app.post("/api/admin/set-plan", (req, res) => {
