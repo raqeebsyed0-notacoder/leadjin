@@ -293,4 +293,13 @@ describe('L9.9 security invariants (static reflection, no server, no DB)', () =>
     );
     expect(routes.length).toBeGreaterThan(0);
   });
+
+  it('KNOWN_VIOLATIONS is empty, and the ratchet stays armed for any future violation', () => {
+    // The list is empty because every known violation was fixed, not because
+    // the check was deleted: with zero known ids, any current violation is
+    // "grown" and the ratchet test above fails. This assertion keeps the
+    // empty state explicit so the list cannot be emptied by accident.
+    expect(KNOWN_VIOLATIONS, 'KNOWN_VIOLATIONS must stay empty once fixed').toEqual([]);
+    expect(unknownViolations(allViolations())).toEqual([]);
+  });
 });

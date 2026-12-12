@@ -84,6 +84,9 @@ import { intentSignalService } from './src/services/intentSignals.js';
 import { createCompleteJinRouter } from './src/services/jinCompleteRoutes.js';
 import { createJinHuntStreamRouter } from './src/services/jinHuntStream.js';
 import { hashToken, newRawToken, findByRawToken, ensureHashedTokenSchema, issueStreamTicket, resolveStreamTicket, isExpired } from './src/services/tokenHash.js';
+// L10.1: additive boot guard for the columns current code reads but an existing
+// database may not have. Runs before the routes serve; no-op when present.
+import { ensureBootColumns } from './src/db/bootColumns.js';
 import { ensureRotatingAuthSchema, mountRotatingAuth, issueSessionBundle, signOutEverywhere } from './src/services/rotatingAuth.js';
 import { createArtisanRouter } from './src/services/artisanRoutes.js';
 import { ensureSuppressionSchema, suppress } from './src/services/suppressionGate.js';
@@ -1569,6 +1572,30 @@ ensureSuppressionSchema(db);
 // without one is rehashed on first use (see findByRawToken). Plaintext is
 // cleared by the writers below; legacy reads clear it on rehash.
 ensureHashedTokenSchema(db);
+// L10.1: additive, idempotent boot guard. Adds any required column an existing
+// database lacks (PRAGMA table_info then ALTER TABLE ADD COLUMN, one
+// transaction). Never drops, renames or rewrites data; a complete no-op when
+// every column is present. Logs the exact outcome for the evidence report.
+{
+  const bootColumns = ensureBootColumns(db);
+  const added = bootColumns.filter((row) => row.action === 'added');
+  const skipped = bootColumns.filter((row) => row.action === 'skipped-table-absent');
+  const present = bootColumns.filter((row) => row.action === 'present');
+  if (added.length > 0) {
+    console.log(`[BootColumns] added: ${added.map((row) => `${row.table}.${row.column}`).join(', ')}`);
+  }
+  if (added.length === 0) {
+    console.log(
+      `[BootColumns] no-op: nothing to add (${present.length} present, ${skipped.length} table(s) absent)`,
+    );
+  } else if (skipped.length > 0) {
+    console.log(
+      `[BootColumns] skipped (table absent, created by migration/boot DDL): ${skipped
+        .map((row) => row.table)
+        .join(', ')}`,
+    );
+  }
+}
 // Autopilot v1 schema boot — idempotent CREATE TABLE IF NOT EXISTS, same DB handle.
 ensureConsentSchema(db);
 ensureAutopilotRunsSchema(db);
@@ -7405,7 +7432,7 @@ app.get("/api/whatsapp/webhook", (req, res) => {
     return res.status(500).send('Webhook verify token not configured');
   }
 
-  if (mode === 'subscribe' && safeEqualHex(sha256Hex(token), sha256Hex(expectedToken))) {
+if (mode === 'subscribe' && safeSecretEqual(token, expectedToken)) {
     console.log('[WhatsApp Webhook] Verification successful');
     return res.status(200).send(challenge);
   }
