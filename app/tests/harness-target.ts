@@ -134,7 +134,7 @@ export async function resolveHarnessTarget(): Promise<HarnessTarget> {
   if (explicitDb) {
     const port = await getFreePort();
     return {
-      apiUrl: `http://localhost:${port}`,
+      apiUrl: `http://127.0.0.1:${port}`,
       apiPort: port,
       databasePath: resolve(explicitDb),
       generated: false,
@@ -146,7 +146,7 @@ export async function resolveHarnessTarget(): Promise<HarnessTarget> {
   // the live file, never a repository database.
   const port = await getFreePort();
   return {
-    apiUrl: `http://localhost:${port}`,
+    apiUrl: `http://127.0.0.1:${port}`,
     apiPort: port,
     databasePath: throwawayDatabasePath(),
     generated: true,
