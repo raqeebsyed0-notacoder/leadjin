@@ -1,0 +1,10 @@
+[Unit]
+Description=LeadJin runtime DB backup (sqlite3 .backup, verified, retained)
+Documentation=file:///home/euphoria/euphoria-v2/work/leadjin/ops/backup-leadjin.sh
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /home/euphoria/euphoria-v2/work/leadjin/main-ci/backup/backup-wrapper.sh
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
