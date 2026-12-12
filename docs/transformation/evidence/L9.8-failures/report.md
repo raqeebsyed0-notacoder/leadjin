@@ -47,7 +47,17 @@ The gate is correct and is L2.4 commit `b29b8b9`, which is not in `origin/transf
 
 `app/tests/outreach-webhook-idempotency.test.ts:114-131` (`seedBasis`) called at `:130` inside `queueMail`. It inserts the same consented basis the L2.7 suite grants its leads (`tests/outreach-webhook.test.ts:78-83`: basis `given`, key `pdpl.consent`, jurisdiction `SA`, purpose `service`, channel `["email"]`) with `INSERT OR IGNORE`, before the queue request. The gate is untouched, no test is skipped, no production bypass is added, and the idempotency assertions are unchanged. The fixture now exercises the webhook path on an address the gate allows.
 
-Committed in `593657f` (`fix(tests): seed PDPL basis for L2.10 queue fixture; align AgentMail child admin secret`, 28 insertions in this file). The working tree was already clean at that commit when this pass checked; no duplicate commit was made.
+Committed in `593657f` (`fix(tests): seed PDPL basis for L2.10 queue fixture; align AgentMail child admin secret`, 28 insertions in this file). This pass adds regression test `(i)` on top of it (below) and commits that separately; the working tree was clean at `593657f` when checked, so no duplicate fixture-fix commit was made.
+
+### Regression guard added in this pass
+
+`app/tests/outreach-webhook-idempotency.test.ts:487-500` — test `(i)` queues to a basis-less address and asserts the product still refuses it: `409` / `error: 'address_blocked'` and **zero** queue rows. It fails if someone "fixes" the L2.10 suite by removing or bypassing the L2.4 send gate, which the task forbade. Before this guard the file had 9 tests; now 10.
+
+```
+$ LEADJIN_OPT_OUT_KEY=<dummy> npx vitest run tests/outreach-webhook-idempotency.test.ts
+Test Files  1 passed (1)
+     Tests  10 passed (10)
+```
 
 ### Before / after
 
@@ -80,7 +90,7 @@ The assertions bite: (a), (a2), (c), (g) and (h) fail; (b) and (e) pass because 
 $ npm run test:isolated
 exit=0
  Test Files  87 passed | 1 skipped (88)
-      Tests  613 passed | 4 skipped (617)
+      Tests  614 passed | 4 skipped (618)
 ```
 
 No failures remain in the full suite. (An intermediate run against the corrupted fixture gave 129 failures; that was harness state, not code — see the top of this report.)
@@ -148,7 +158,7 @@ Password-reset 500 (`security-hardening`, "password reset revokes every existing
 $ npm run test:isolated     # clean fixture, fresh 3456 server, after the A fix
 exit=0
  Test Files  87 passed | 1 skipped (88)
-      Tests  613 passed | 4 skipped (617)
+      Tests  614 passed | 4 skipped (618)
 ```
 
 Remaining failures: **none**. (The two mass-failure runs in this report — 129 and 99 — were harness-state artifacts: malformed fixture and/or replacing it under the live server; both were discarded and re-run clean.)
@@ -169,6 +179,6 @@ $ npm run test:billing-invariants    Test Files 1 passed (1)  Tests 10 passed (1
 
 ## Commit / tree
 
-* HEAD `593657f` on `transform/integrated` contains the class A fixture fix (`app/tests/outreach-webhook-idempotency.test.ts`, `seedBasis` at :114, call at :130) plus an AgentMail test tweak. The working tree was clean at that commit when checked; no new commit was needed and nothing was pushed.
+* HEAD `593657f` on `transform/integrated` contains the class A fixture fix (`app/tests/outreach-webhook-idempotency.test.ts`, `seedBasis` at :114, call at :130) plus an AgentMail test tweak. This pass adds regression test `(i)` (:487-500) and this report update as a follow-up commit; nothing was pushed.
 * Untracked and not committed: `../watch-ci-593657f.sh` (not part of this work).
 * `app/data/test-gate1.db` restored to the committed fixture after the final run; no `-shm`/`-wal` left behind by this pass.

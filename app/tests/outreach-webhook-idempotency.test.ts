@@ -483,6 +483,21 @@ describe('L2.10 webhook idempotency and replay protection', () => {
       else process.env.TZ = previousTZ;
     }
   });
+
+  it('(i) the fixture grant does not weaken the PDPL gate: a basis-less recipient is still refused 409 and no row is queued', async () => {
+    const user = await registerUser();
+    const email = `l210-gate-${Date.now()}@example.test`;
+    const res = await request(app)
+      .post('/api/email/queue')
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({ to_email: email, subject: 'L2.10 gate', body: '<p>Hello</p>' });
+    // The fixture only grants basis to addresses it queues; the product gate
+    // must still refuse a basis-less recipient. This fails if someone "fixes"
+    // the L2.10 suite by removing or bypassing the L2.4 send gate.
+    expect(res.status).toBe(409);
+    expect(res.body).toMatchObject({ error: 'address_blocked' });
+    expect(queueRows(email)).toHaveLength(0);
+  });
 });
 
 describe('L2.10 stored timestamp parsing', () => {
