@@ -20,6 +20,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, Bot, Loader2, RotateCcw, X } from 'lucide-react';
 import { EmptyState } from './EmptyState';
 import { STREAM_KINDS, type StreamEvent } from '../services/stream';
+import { mintStreamTicket } from '../utils/streamTicket';
 
 type Language = 'en' | 'ar';
 
@@ -173,18 +174,27 @@ const JinWorkingPane: React.FC<JinWorkingPaneProps> = ({ authToken, language = '
       return;
     }
 
-    let source: EventSource;
-    try {
-      // EventSource cannot set headers, so the scoped token travels in the
-      // query string — the same pattern as the chat box. Base path is exact.
-      source = new EventSource(
-        `/api/jin/hunt/stream?token=${encodeURIComponent(authToken)}`
-      );
-    } catch {
-      setConnection('offline');
-      return;
-    }
-    setConnection('connecting');
+    let cancelled = false;
+    let source: EventSource | undefined;
+    // L1.5: mint a short-lived stream ticket (session header, never a URL)
+    // and open EventSource with ?ticket= only.
+    void (async () => {
+      const ticket = await mintStreamTicket(authToken);
+      if (cancelled || !ticket) {
+        if (!cancelled) setConnection('offline');
+        return;
+      }
+      try {
+        source = new EventSource(`/api/jin/hunt/stream?ticket=${encodeURIComponent(ticket)}`);
+      } catch {
+        setConnection('offline');
+        return;
+      }
+      setConnection('connecting');
+      source.addEventListener('open', onOpen);
+      STREAM_KINDS.forEach((kind) => source!.addEventListener(kind, onEvent));
+      source.addEventListener('error', onError);
+    })();
 
     const onOpen = () => setConnection('live');
     const onEvent = (event: Event) => {
@@ -196,18 +206,17 @@ const JinWorkingPane: React.FC<JinWorkingPaneProps> = ({ authToken, language = '
     };
     const onError = () => {
       setConnection('offline');
-      source.close();
+      source?.close();
     };
 
-    source.addEventListener('open', onOpen);
-    STREAM_KINDS.forEach((kind) => source.addEventListener(kind, onEvent));
-    source.addEventListener('error', onError);
-
     return () => {
-      source.removeEventListener('open', onOpen);
-      STREAM_KINDS.forEach((kind) => source.removeEventListener(kind, onEvent));
-      source.removeEventListener('error', onError);
-      source.close();
+      cancelled = true;
+      if (source) {
+        source.removeEventListener('open', onOpen);
+        STREAM_KINDS.forEach((kind) => source!.removeEventListener(kind, onEvent));
+        source.removeEventListener('error', onError);
+        source.close();
+      }
     };
   }, [applyEvent, authToken, open, retryKey]);
 

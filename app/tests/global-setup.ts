@@ -51,16 +51,25 @@ export default async function setup() {
   const email = `test_${Date.now()}_${Math.random().toString(36).slice(2)}@leadjin-test.com`;
   const password = 'TestPassword123!';
 
-  const res = await request(process.env.API_URL || API_URL)
-    .post('/api/auth/register')
-    .send({ email, password });
-
-  let token = res.body.token;
+  // Bootstrap a shared test user for the suite. Both sides agree on the goal:
+  // a shared token when the API is reachable (register, falling back to login).
+  // L1.5 adds that an unreachable API must skip the bootstrap instead of
+  // failing the run, so per-file tests that start their own server still run.
+  let token = '';
+  try {
+    const reg = await request(API_URL).post('/api/auth/register').send({ email, password });
+    token = reg.body?.token ?? '';
+    if (!token) {
+      const loginRes = await request(API_URL).post('/api/auth/login').send({ email, password });
+      token = loginRes.body?.token ?? '';
+    }
+  } catch (e) {
+    console.warn(`[global-setup] no API at ${API_URL} (${(e as Error).message}); skipping shared bootstrap`);
+    return;
+  }
   if (!token) {
-    const loginRes = await request(process.env.API_URL || API_URL)
-      .post('/api/auth/login')
-      .send({ email, password });
-    token = loginRes.body.token;
+    console.warn(`[global-setup] could not obtain a test token at ${API_URL}; skipping shared bootstrap`);
+    return;
   }
 
   const cachePath = resolve(__dirname, '.auth-cache.json');

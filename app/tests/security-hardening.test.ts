@@ -1,19 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as http from 'http';
+import { createHash } from 'crypto';
 import Database from 'better-sqlite3';
+import { waitForHealth } from './harness-health';
 import { resolve } from 'path';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { copyFileSync } from 'node:fs';
+import { copyFileSync, openSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import {
-  getFreePort,
-  copyFixtureDb,
-  startTestServer,
-  waitForHealth,
-  killChildProcess,
-} from './test-utils.js';
+import { getFreePort } from './test-utils.js';
 
 /**
  * LeadJin hardening lane — audit blocks B (session revocation, rate limiting
@@ -242,9 +238,10 @@ describe('1. Session revocation', () => {
     let resetToken = '';
     try {
       resetToken = `rs_${unique()}`;
+      // L1.5: insert the hashed form exactly as the forgot handler does.
       db.prepare(
-        "INSERT INTO password_reset_tokens (user_id, token, expires_at) VALUES (?, ?, datetime('now','+1 hour'))",
-      ).run(user.id, resetToken);
+        "INSERT INTO password_reset_tokens (user_id, token, token_hash, expires_at) VALUES (?, '', ?, datetime('now','+1 hour'))",
+      ).run(user.id, createHash('sha256').update(resetToken, 'utf8').digest('hex'));
     } finally {
       db.close();
     }
@@ -283,6 +280,11 @@ describe('1. Session revocation', () => {
 // test ceiling so a full-suite run does not spend the auth budget.
 let ratePort: number;
 let rateServer: ChildProcess | undefined;
+function markStopping(child: ChildProcess | null): void {
+  if (child) (child as unknown as { __stopping?: boolean }).__stopping = true;
+}
+
+let rateLog = '';
 
 describe('2. Rate limiting behind a proxy', () => {
   let rateDb = '';
@@ -290,10 +292,12 @@ describe('2. Rate limiting behind a proxy', () => {
   beforeAll(async () => {
     ratePort = await getFreePort();
     rateDb = join(tmpdir(), `lj-rate-${process.pid}-${Date.now()}.db`);
-    await copyFixtureDb(rateDb);
+    copyFileSync(DB_PATH, rateDb);
+    rateLog = join(tmpdir(), `lj-rate-boot-${process.pid}.log`);
+    const logFd = openSync(rateLog, 'w');
     // Rate-limit tests need production mode (no LEADJIN_TESTING_MODE) to exercise
     // the real 100 req/15 min ceiling.
-    rateServer = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
+    const server = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
       cwd: resolve(__dirname, '..'),
       env: {
         ...process.env,
@@ -306,16 +310,29 @@ describe('2. Rate limiting behind a proxy', () => {
         LEADJIN_ADMIN_SECRET:
           process.env.LEADJIN_ADMIN_SECRET || 'test-only-rate-limit-secret',
       },
-      stdio: 'ignore',
+      stdio: ['ignore', logFd, logFd],
       detached: true,
     });
+    rateServer = server;
+    server.on('exit', (code, signal) => {
+      if ((server as unknown as { __stopping?: boolean }).__stopping) return;
+      console.error(`[rate-server:${ratePort}] exited early code=${code} signal=${signal}`);
+    });
     upstreamPort = ratePort;
-    await waitForHealth(ratePort);
+    await waitForHealth(ratePort, server, {
+      timeoutMs: 40_000,
+      intervalMs: 250,
+      label: 'rate-limit server',
+      logFile: rateLog,
+    });
   }, 60000);
 
   afterAll(() => {
     upstreamPort = PORT;
-    killChildProcess(rateServer);
+    if (rateServer) {
+      markStopping(rateServer);
+      rateServer.kill('SIGKILL');
+    }
   });
 
   it('behind a trusted proxy the limiter keys on the real client, not the proxy', async () => {
