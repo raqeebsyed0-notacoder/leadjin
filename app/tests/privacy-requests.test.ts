@@ -35,6 +35,7 @@ let db: Database.Database;
 const LEADS_SQL = `
   CREATE TABLE IF NOT EXISTS leads (
     lead_id TEXT PRIMARY KEY,
+    user_id TEXT,
     name TEXT, title TEXT, company TEXT, email TEXT, phone TEXT,
     linkedin TEXT, twitter TEXT, website TEXT, industry TEXT,
     email_source TEXT, do_not_contact INTEGER DEFAULT 0
@@ -96,6 +97,7 @@ beforeEach(() => {
     'linkedin.com/in/sara',
     'email',
   );
+  db.prepare('UPDATE leads SET user_id = ?').run(USER);
 
   // Seed outreach history for outreach counts.
   const now = new Date().toISOString();
@@ -292,9 +294,9 @@ describe('listRequests', () => {
 
 describe('accessReport', () => {
   it('returns person fields + basis row + outreach counts and refuses unknown leads', () => {
-    expect(accessReport(db, 'no-such-lead')).toEqual({ ok: false, reason: 'unknown_lead' });
+    expect(accessReport(db, 'no-such-lead', USER)).toEqual({ ok: false, reason: 'unknown_lead' });
 
-    const out = accessReport(db, CONTACT);
+    const out = accessReport(db, CONTACT, USER);
     if (!out.ok) throw new Error('accessReport failed');
 
     // no secrets: no user_id, no session tokens, no passwords
@@ -317,8 +319,8 @@ describe('accessReport', () => {
     // outreach counts (2 messages to this lead)
     expect(out.outreach.messages_sent).toBe(2);
 
-    // second tenant's person is never returned
-    const other = accessReport(db, OTHER_CONTACT);
+    // second contact's person is returned for the owner
+    const other = accessReport(db, OTHER_CONTACT, USER);
     if (!other.ok) throw new Error('accessReport failed');
     expect(other.person.name).toBe('Sara Beta');
   });
@@ -334,7 +336,7 @@ describe('correctData', () => {
     });
     expect(created.ok).toBe(true);
 
-    const result = correctData(db, { requestId: createdId(created), updates: { email: 'ahmed@alpha.example' } });
+    const result = correctData(db, { requestId: createdId(created), updates: { email: 'ahmed@alpha.example' } }, USER);
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error('correctData failed');
     expect(result.fields).toEqual(['email']);
@@ -354,18 +356,18 @@ describe('correctData', () => {
   });
 
   it('refuses unknown requests, non-correction types and unknown fields', () => {
-    expect(correctData(db, { requestId: 'no-such-id', updates: {} })).toEqual({ ok: false, reason: 'unknown_request' });
+    expect(correctData(db, { requestId: 'no-such-id', updates: {} }, USER)).toEqual({ ok: false, reason: 'unknown_request' });
 
     const access = createRequest(db, { lead_id: CONTACT, user_id: USER, type: 'access', evidence_ref: 'a' });
     expect(access.ok).toBe(true);
-    expect(correctData(db, { requestId: createdId(access), updates: { name: 'X' } })).toEqual({
+    expect(correctData(db, { requestId: createdId(access), updates: { name: 'X' } }, USER)).toEqual({
       ok: false,
       reason: 'request_not_correctable',
     });
 
     const correction = createRequest(db, { lead_id: CONTACT, user_id: USER, type: 'correction', evidence_ref: 'b' });
     expect(correction.ok).toBe(true);
-    expect(correctData(db, { requestId: createdId(correction), updates: { no_such_field: 'x' } as any })).toEqual({
+    expect(correctData(db, { requestId: createdId(correction), updates: { no_such_field: 'x' } as any }, USER)).toEqual({
       ok: false,
       reason: 'unknown_field',
     });
@@ -385,7 +387,7 @@ describe('deleteData', () => {
     const beforeEvents = eventCount();
     const beforeBasisAudit = basisAuditCount();
 
-    const result = deleteData(db, createdId(created));
+    const result = deleteData(db, createdId(created), USER);
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error('deleteData failed');
     expect(result.deleted_fields).toBeGreaterThan(0);
@@ -423,7 +425,7 @@ describe('fulfilRequest / refuseRequest', () => {
     const created = createRequest(db, { lead_id: CONTACT, user_id: USER, type: 'access', evidence_ref: 'a' });
     expect(created.ok).toBe(true);
 
-    expect(fulfilRequest(db, createdId(created))).toEqual({ ok: true });
+    expect(fulfilRequest(db, createdId(created), USER)).toEqual({ ok: true });
     const fulfilled = db
       .prepare('SELECT status, fulfilled_at FROM privacy_requests WHERE id = ?')
       .get(createdId(created)) as { status: string; fulfilled_at: string | null };
@@ -436,21 +438,21 @@ describe('fulfilRequest / refuseRequest', () => {
     expect(events.map((e) => e.event)).toEqual(['created', 'fulfilled']);
 
     // a second fulfil is refused: already fulfilled
-    expect(fulfilRequest(db, createdId(created))).toEqual({ ok: false, reason: 'request_already_fulfilled' });
+    expect(fulfilRequest(db, createdId(created), USER)).toEqual({ ok: false, reason: 'request_already_fulfilled' });
     // refusing a fulfilled request is refused
-    expect(refuseRequest(db, createdId(created))).toEqual({ ok: false, reason: 'request_already_fulfilled' });
+    expect(refuseRequest(db, createdId(created), USER)).toEqual({ ok: false, reason: 'request_already_fulfilled' });
 
     // refusal works on a fresh received request
     const fresh = createRequest(db, { lead_id: OTHER_CONTACT, user_id: USER, type: 'deletion', evidence_ref: 'b' });
     expect(fresh).toEqual({ ok: true, id: expect.any(String) });
     const freshId = createdId(fresh);
-    expect(refuseRequest(db, freshId)).toEqual({ ok: true });
+    expect(refuseRequest(db, freshId, USER)).toEqual({ ok: true });
     // refusal is immutable: a refused request cannot be fulfilled or refused again
-    expect(fulfilRequest(db, freshId)).toEqual({ ok: false, reason: 'request_refused' });
-    expect(refuseRequest(db, freshId)).toEqual({ ok: false, reason: 'request_already_refused' });
+    expect(fulfilRequest(db, freshId, USER)).toEqual({ ok: false, reason: 'request_refused' });
+    expect(refuseRequest(db, freshId, USER)).toEqual({ ok: false, reason: 'request_already_refused' });
 
     // unknown request refused
-    expect(fulfilRequest(db, 'no-such-id')).toEqual({ ok: false, reason: 'unknown_request' });
-    expect(refuseRequest(db, 'no-such-id')).toEqual({ ok: false, reason: 'unknown_request' });
+    expect(fulfilRequest(db, 'no-such-id', USER)).toEqual({ ok: false, reason: 'unknown_request' });
+    expect(refuseRequest(db, 'no-such-id', USER)).toEqual({ ok: false, reason: 'unknown_request' });
   });
 });

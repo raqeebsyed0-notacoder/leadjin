@@ -280,10 +280,18 @@ export function listRequests(db: Database.Database, filters: RequestListFilters)
 /** accessReport — person fields + basis row + outreach counts (no secrets:
  *  never returns user_id, session tokens, passwords or private rows of other
  *  tenants). Refuses unknown leads. */
-export function accessReport(db: Database.Database, leadId: string): AccessReport {
+export function accessReport(
+  db: Database.Database,
+  leadId: string,
+  userId: string,
+): AccessReport {
   ensurePrivacyRequestsSchema(db);
   const id = text(leadId);
-  const lead = db.prepare('SELECT * FROM leads WHERE lead_id = ?').get(id) as Record<string, unknown> | undefined;
+  const owner = text(userId);
+  // The tenant is the session's user id, never the path: a lead or a request
+  // row belonging to another account is indistinguishable from a missing one.
+  if (!owner) return { ok: false, reason: 'unknown_lead' };
+  const lead = db.prepare('SELECT * FROM leads WHERE lead_id = ? AND user_id = ?').get(id, owner) as Record<string, unknown> | undefined;
   if (!lead) return { ok: false, reason: 'unknown_lead' };
 
   const basis = db.prepare(
@@ -295,8 +303,8 @@ export function accessReport(db: Database.Database, leadId: string): AccessRepor
   const basisRows = db.prepare('SELECT COUNT(*) AS n FROM outreach_basis WHERE contact_id = ?').get(id) as { n: number };
 
   const request = db
-    .prepare('SELECT id, type, status, requested_at, due_at, fulfilled_at, note, evidence_ref FROM privacy_requests WHERE lead_id = ? ORDER BY requested_at DESC, id DESC LIMIT 1')
-    .get(id) as PrivacyRequest | undefined;
+    .prepare('SELECT id, type, status, requested_at, due_at, fulfilled_at, note, evidence_ref FROM privacy_requests WHERE lead_id = ? AND user_id = ? ORDER BY requested_at DESC, id DESC LIMIT 1')
+    .get(id, owner) as PrivacyRequest | undefined;
 
   return {
     ok: true,
@@ -318,12 +326,21 @@ function pickPersonFields(row: Record<string, unknown>): Record<string, unknown>
 
 /** correctData — field-level correction of a `correction` request; writes the
  *  before/after snapshots into privacy_request_events (append-only). */
-export function correctData(db: Database.Database, input: CorrectDataInput): CorrectDataResult {
+export function correctData(
+  db: Database.Database,
+  input: CorrectDataInput,
+  userId: string,
+): CorrectDataResult {
   ensurePrivacyRequestsSchema(db);
   const requestId = text(input?.requestId);
-  if (!requestId) return { ok: false, reason: 'unknown_request' };
+  const owner = text(userId);
+  if (!requestId || !owner) return { ok: false, reason: 'unknown_request' };
 
-  const request = db.prepare('SELECT * FROM privacy_requests WHERE id = ?').get(requestId) as PrivacyRequest | undefined;
+  // Tenant-scoped read: a request id belonging to another account is
+  // indistinguishable from a missing one.
+  const request = db
+    .prepare('SELECT * FROM privacy_requests WHERE id = ? AND user_id = ?')
+    .get(requestId, owner) as PrivacyRequest | undefined;
   if (!request) return { ok: false, reason: 'unknown_request' };
   if (request.type !== 'correction') return { ok: false, reason: 'request_not_correctable' };
   if (request.status === 'refused') return { ok: false, reason: 'request_refused' };
@@ -364,9 +381,19 @@ export function correctData(db: Database.Database, input: CorrectDataInput): Cor
 /** deleteData — tombstones the consent basis (withdrawConsent), suppresses the
  *  email if present, nulls the person fields, and keeps EVERY audit row
  *  (privacy_request_events, outreach_basis_audit, suppression history). */
-export function deleteData(db: Database.Database, requestId: string): DeleteDataResult {
+export function deleteData(
+  db: Database.Database,
+  requestId: string,
+  userId: string,
+): DeleteDataResult {
   ensurePrivacyRequestsSchema(db);
-  const request = db.prepare('SELECT * FROM privacy_requests WHERE id = ?').get(requestId) as PrivacyRequest | undefined;
+  const owner = text(userId);
+  const id = text(requestId);
+  if (!id || !owner) return { ok: false, reason: 'unknown_request' };
+  // Tenant-scoped read: a foreign request id is a normal not-found here too.
+  const request = db
+    .prepare('SELECT * FROM privacy_requests WHERE id = ? AND user_id = ?')
+    .get(id, owner) as PrivacyRequest | undefined;
   if (!request) return { ok: false, reason: 'unknown_request' };
   if (request.type !== 'deletion') return { ok: false, reason: 'request_not_deletion' };
 
@@ -395,10 +422,21 @@ export function deleteData(db: Database.Database, requestId: string): DeleteData
   return { ok: true, request_id: request.id, deleted_fields: withdraw.deleted_fields, suppressed };
 }
 
-/** fulfilRequest — received|in_progress -> fulfilled (event appended, audit intact). */
-export function fulfilRequest(db: Database.Database, requestId: string): RequestResult {
+/** fulfilRequest — received|in_progress -> fulfilled (event appended, audit intact).
+ *  The caller's user id is part of the lookup, so a foreign request id is a
+ *  normal not-found and cannot be fulfilled by another tenant. */
+export function fulfilRequest(
+  db: Database.Database,
+  requestId: string,
+  userId: string,
+): RequestResult {
   ensurePrivacyRequestsSchema(db);
-  const request = db.prepare('SELECT * FROM privacy_requests WHERE id = ?').get(requestId) as PrivacyRequest | undefined;
+  const owner = text(userId);
+  const id = text(requestId);
+  if (!id || !owner) return { ok: false, reason: 'unknown_request' };
+  const request = db
+    .prepare('SELECT * FROM privacy_requests WHERE id = ? AND user_id = ?')
+    .get(id, owner) as PrivacyRequest | undefined;
   if (!request) return { ok: false, reason: 'unknown_request' };
   if (request.status === 'fulfilled') return { ok: false, reason: 'request_already_fulfilled' };
   if (request.status === 'refused') return { ok: false, reason: 'request_refused' };
@@ -411,10 +449,20 @@ export function fulfilRequest(db: Database.Database, requestId: string): Request
   return { ok: true };
 }
 
-/** refuseRequest — received|in_progress -> refused (event appended, audit intact). */
-export function refuseRequest(db: Database.Database, requestId: string): RequestResult {
+/** refuseRequest — received|in_progress -> refused (event appended, audit intact).
+ *  Same tenant-scoped lookup as fulfilRequest. */
+export function refuseRequest(
+  db: Database.Database,
+  requestId: string,
+  userId: string,
+): RequestResult {
   ensurePrivacyRequestsSchema(db);
-  const request = db.prepare('SELECT * FROM privacy_requests WHERE id = ?').get(requestId) as PrivacyRequest | undefined;
+  const owner = text(userId);
+  const id = text(requestId);
+  if (!id || !owner) return { ok: false, reason: 'unknown_request' };
+  const request = db
+    .prepare('SELECT * FROM privacy_requests WHERE id = ? AND user_id = ?')
+    .get(id, owner) as PrivacyRequest | undefined;
   if (!request) return { ok: false, reason: 'unknown_request' };
   if (request.status === 'refused') return { ok: false, reason: 'request_already_refused' };
   if (request.status === 'fulfilled') return { ok: false, reason: 'request_already_fulfilled' };
