@@ -229,6 +229,17 @@ export function initPreCrawlTables(db: any): void {
     // Column already exists — ignore
   }
 
+  // LJ-021: unique indexes backing the ON CONFLICT targets, for databases
+  // created before the UNIQUE constraints entered the CREATE TABLEs.
+  // Guarded: a legacy table with duplicate keys keeps working (the upsert
+  // then falls back to failing loudly on prepare) instead of init throwing.
+  try {
+    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_crawl_jobs_city_industry_uq ON crawl_jobs(city, industry)`);
+    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_person_name_domain_uq ON person_cache(name, domain)`);
+  } catch (e: any) {
+    console.warn('[PreCrawler] unique-index migration skipped:', e?.message);
+  }
+
   console.log('[PreCrawler] Tables initialized');
 }
 
@@ -329,8 +340,9 @@ export async function crawlCityIndustry(
 
   console.log(`[PreCrawler] Crawling: ${city} × ${industry}`);
 
-  // Mark job as running
-  db.prepare(`INSERT OR REPLACE INTO crawl_jobs (city, industry, status, started_at) VALUES (?, ?, 'running', ?)`)
+  // Mark job as running (LJ-021: ON CONFLICT keeps the crawl_jobs id stable)
+  db.prepare(`INSERT INTO crawl_jobs (city, industry, status, started_at) VALUES (?, ?, 'running', ?)
+    ON CONFLICT(city, industry) DO UPDATE SET status='running', started_at=excluded.started_at`)
     .run(city, industry, new Date().toISOString());
 
   const prompt = buildCrawlPrompt(industry, city);
@@ -419,13 +431,22 @@ export async function crawlCityIndustry(
     }
 
     // Insert into database
-    const companyStmt = db.prepare(`INSERT OR REPLACE INTO company_cache
+    const companyStmt = db.prepare(`INSERT INTO company_cache
       (domain, company_name, city, industry, phone, email_pattern, x_handle, snapchat, tiktok, headquarters, company_size, description, crawled_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(domain) DO UPDATE SET
+        company_name=excluded.company_name, city=excluded.city, industry=excluded.industry,
+        phone=excluded.phone, email_pattern=excluded.email_pattern, x_handle=excluded.x_handle,
+        snapchat=excluded.snapchat, tiktok=excluded.tiktok, headquarters=excluded.headquarters,
+        company_size=excluded.company_size, description=excluded.description, crawled_at=excluded.crawled_at`);
 
-    const personStmt = db.prepare(`INSERT OR REPLACE INTO person_cache
+    const personStmt = db.prepare(`INSERT INTO person_cache
       (name, title, company_name, domain, email, email_verified, linkedin_url, city, industry, crawled_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(name, domain) DO UPDATE SET
+        title=excluded.title, company_name=excluded.company_name, email=excluded.email,
+        email_verified=excluded.email_verified, linkedin_url=excluded.linkedin_url,
+        city=excluded.city, industry=excluded.industry, crawled_at=excluded.crawled_at`);
 
     const now = new Date().toISOString();
 
