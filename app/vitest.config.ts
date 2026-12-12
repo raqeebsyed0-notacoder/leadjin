@@ -102,6 +102,17 @@ export default defineConfig({
       'tests/upsert-id-stability.test.ts',
       // L8.6 — lead-record compliance block (jsdom, no server needed).
       'tests/lead-compliance-panel.test.tsx',
+      // L9.12 — previously orphaned guard suites, now in the default run.
+      // Offline/unit suites that need no special setupFiles or globalSetup
+      // beyond the shared harness; suites that do (mcp, l4.2, l4.3,
+      // jin-grounding, contact-email-leg, retention-runner,
+      // localModelDetector) stay in named scripts run by CI
+      // (test:separate).
+      'tests/consent-key-backfill.test.ts',
+      'tests/l1-4b-token-and-key-fix.test.ts',
+      'tests/pdpl-rule-packs.test.ts',
+      'tests/pwa/manifest.test.ts',
+      'tests/pwa/service-worker.test.ts',
     ],
   },
 });
@@ -193,6 +204,12 @@ export const isolatedTestConfig = defineConfig({
       'tests/upsert-id-stability.test.ts',
       'tests/l7-2-rotating-refresh-oauth.test.ts',
       'tests/l7-3-signout-everywhere.test.ts',
+      // L9.12 additions (keep parity with the default include above).
+      'tests/consent-key-backfill.test.ts',
+      'tests/l1-4b-token-and-key-fix.test.ts',
+      'tests/pdpl-rule-packs.test.ts',
+      'tests/pwa/manifest.test.ts',
+      'tests/pwa/service-worker.test.ts',
     ],
   },
 });
