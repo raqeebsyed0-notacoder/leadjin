@@ -80,6 +80,23 @@ export function resolveWorkspace(db: Db, userId: number, slug?: string): Workspa
   return createWorkspace(db, { slug: 'default', name: 'Default workspace', userId });
 }
 
+/**
+ * The tenant (workspace) a lead must carry for a user. The tenant always comes
+ * from the session user, never from the request body. A user with no workspace
+ * yet gets a per-user default workspace (`u<id>-default`): the shared 'default'
+ * slug is UNIQUE and would merge distinct callers into one tenant, so it is
+ * never used here. Callers that need a deterministic tenant for a write use
+ * this so the row and every scoped query agree.
+ */
+export function tenantIdForUser(db: Db, userId: number): number {
+  ensureTenantSchema(db);
+  const existing = db
+    .prepare('SELECT id FROM client_workspaces WHERE user_id = ? ORDER BY id LIMIT 1')
+    .get(userId) as { id: number } | undefined;
+  if (existing) return existing.id;
+  return createWorkspace(db, { slug: `u${userId}-default`, name: 'Default workspace', userId }).id;
+}
+
 /** A WHERE fragment plus its parameters, for any tenant-scoped read. */
 export function scopedWhere(workspaceId: number, column = 'tenant_id'): { clause: string; params: number[] } {
   return { clause: `${column} = ?`, params: [workspaceId] };

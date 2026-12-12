@@ -9,6 +9,8 @@
  * of demo data.
  */
 
+import { tenantIdForUser } from './tenantContext.js';
+
 export interface CaseStudyLead {
   id: string;
   name: string;
@@ -40,22 +42,22 @@ export const CASE_STUDY_LEADS: CaseStudyLead[] = [
  *
  * @returns the number of leads inserted (0 when leads already exist).
  */
-export function seedCaseStudyLeads(db: any, userId: string | null = 'dev-user'): number {
+export function seedCaseStudyLeads(db: any, userId: number): number {
   const leadCount = (db.prepare('SELECT COUNT(*) as cnt FROM leads').get() as { cnt: number }).cnt;
   if (leadCount > 0) return 0;
 
   const insertLead = db.prepare(
     `INSERT INTO leads
        (lead_id, name, company, title, email, industry, lead_score, status,
-        vision_2030_score, vision_2030_program, user_id, meeting_ready)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        vision_2030_score, vision_2030_program, user_id, tenant_id, meeting_ready)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
 
   const tx = db.transaction((leads: CaseStudyLead[]) => {
     for (const lead of leads) {
       insertLead.run(
         lead.id, lead.name, lead.company, lead.title, lead.email, lead.industry,
-        lead.score, lead.status, lead.v2030, lead.vProg, userId,
+        lead.score, lead.status, lead.v2030, lead.vProg, userId, tenantIdForUser(db, userId),
         lead.score >= 80 ? 1 : 0,
       );
     }

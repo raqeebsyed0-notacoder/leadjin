@@ -22,6 +22,7 @@ export default defineConfig({
     },
     globalSetup: ['./tests/global-setup.ts'],
     include: [
+      'tests/lead-tenant-writers.test.ts',
       'tests/auth.test.ts',
       'tests/subscription.test.ts',
       'tests/leads.test.ts',
@@ -143,6 +144,7 @@ export const isolatedTestConfig = defineConfig({
     },
     globalSetup: ['./tests/global-setup.ts'],
     include: [
+      'tests/lead-tenant-writers.test.ts',
       'tests/auth.test.ts',
       'tests/subscription.test.ts',
       'tests/leads.test.ts',

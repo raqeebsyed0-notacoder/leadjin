@@ -123,6 +123,7 @@ function buildTestDb(): Database.Database {
     CREATE TABLE IF NOT EXISTS leads (
       lead_id TEXT PRIMARY KEY,
       user_id INTEGER,
+      tenant_id INTEGER,
       name TEXT,
       title TEXT,
       company TEXT,

@@ -29,6 +29,7 @@
  */
 import { performTripleCheck } from './jinHandsVerifier.js';
 import { craftOutreach, type LeadProfile, type OutreachContext } from './visionStrategist.js';
+import { tenantIdForUser } from './tenantContext.js';
 
 /** Result shape returned to the chat route when a tool runs. */
 export interface JinToolResult {
@@ -252,9 +253,9 @@ export async function dispatchJinCommand(
     try {
       const db = ctx.db as any;
       const insertLead = db.prepare(`INSERT OR IGNORE INTO leads (
-        lead_id, user_id, name, title, company, industry, email, phone, linkedin, twitter, website,
+        lead_id, user_id, tenant_id, name, title, company, industry, email, phone, linkedin, twitter, website,
         lead_score, email_source, created_at, provenance_url
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
       const now = new Date().toISOString();
       const leadId = `jin_tool_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       // No invented contact data: an unknown email/website/title/industry/score
@@ -271,7 +272,8 @@ export async function dispatchJinCommand(
       const infoEmailSource = 'jin_tool_unverified';
       insertLead.run(
         leadId,
-        ctx.userId ?? 0,
+        ctx.userId,
+        tenantIdForUser(db, ctx.userId ?? 0),
         infoName,
         infoTitle,
         infoCompany,

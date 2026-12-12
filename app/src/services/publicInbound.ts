@@ -10,6 +10,7 @@
 
 import type Database from 'better-sqlite3';
 import { randomBytes } from 'crypto';
+import { tenantIdForUser } from './tenantContext.js';
 
 type Db = Database.Database;
 
@@ -117,6 +118,15 @@ export function submitForm(
   const email = typeof payload.email === 'string' ? payload.email.trim() : '';
   if (!email || !email.includes('@')) return { ok: false, reason: 'email_required' };
 
+  // The lead belongs to the form owner (or the authenticated caller). A public
+  // form with no owner cannot attribute the lead, so it is refused rather
+  // than written with a null user/tenant: a tenant-less lead is invisible to
+  // every tenant-scoped query and to erasure.
+  const owner = db.prepare('SELECT user_id FROM public_forms WHERE slug = ?').get(slug) as { user_id: number | null } | undefined;
+  const ownerId = userId ?? owner?.user_id ?? null;
+  if (ownerId === null || ownerId === undefined) return { ok: false, reason: 'form_has_no_owner' };
+  const tenantId = tenantIdForUser(db, Number(ownerId));
+
   const leadId = `pub_${randomBytes(6).toString('hex')}`;
   const company = typeof payload.company === 'string' ? payload.company : null;
   const name = typeof payload.name === 'string' ? payload.name : null;
@@ -129,9 +139,9 @@ export function submitForm(
     .run(slug, JSON.stringify(payload ?? {}), basis, leadId);
 
   db.prepare(
-    `INSERT INTO leads (lead_id, user_id, name, company, email, status, email_source, provenance_url)
-     VALUES (?, ?, ?, ?, ?, 'NEW', 'inbound_form', ?)`,
-  ).run(leadId, userId ?? null, name, company, email, `form:${slug}`);
+    `INSERT INTO leads (lead_id, user_id, tenant_id, name, company, email, status, email_source, provenance_url)
+     VALUES (?, ?, ?, ?, ?, ?, 'NEW', 'inbound_form', ?)`,
+  ).run(leadId, Number(ownerId), tenantId, name, company, email, `form:${slug}`);
 
   return { ok: true, submissionId: Number(info.lastInsertRowid), leadId };
 }
