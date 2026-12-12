@@ -24,7 +24,7 @@ import {
   type RevokeResult,
 } from './credentials.js';
 import { constantTimeEqual } from './secret.js';
-import { writeAdminAudit, type AdminAuditEntry } from './audit.js';
+import { runAudited, recordRefusal, writeAdminAudit, type AuditedResult } from './audit.js';
 import type { McpServerInfo, ResolvedScope } from './types.js';
 
 export interface McpRouterDeps {
@@ -103,21 +103,32 @@ export function createMcpRouter(deps: McpRouterDeps): Router {
     const rawId = String(req.params.id ?? '').slice(0, 64);
     const id = Number(rawId);
 
-    const audit = (entry: Pick<AdminAuditEntry, 'outcome' | 'refusalReason' | 'details'>): void => {
-      writeAdminAudit(deps.db, {
-        actorType: 'admin',
-        actorId: 'admin',
-        action: 'mcp.admin.credential.revoke',
-        targetType: 'credential',
-        targetId: rawId,
-        ...entry,
-      });
+    // One audit row for every attempt, in the same transaction as the revoke:
+    // a revoke that cannot be recorded cannot happen.
+    const refuse = (reason: string, status: number, code: string, message: string) => {
+      try {
+        runAudited(
+          deps.db,
+          {
+            actorType: 'admin',
+            actorId: 'admin',
+            action: 'mcp.admin.credential.revoke',
+            targetType: 'credential',
+            targetId: rawId,
+          },
+          () => ({ ok: false as const, reason }),
+        );
+      } catch {
+        // The refusal could not be recorded: fail closed rather than answer.
+        res.status(500).json(jsonRpcError(null, -32603, 'internal error'));
+        return;
+      }
+      res.status(status).json(jsonRpcError(null, -32602, message, { code }));
     };
 
     const expected = deps.adminSecret;
     if (!expected) {
-      audit({ outcome: 'refused', refusalReason: 'admin_secret_not_configured' });
-      res.status(503).json(jsonRpcError(null, -32001, 'admin revoke is not configured', { code: 'admin_secret_not_configured' }));
+      refuse('admin_secret_not_configured', 503, 'admin_secret_not_configured', 'admin revoke is not configured');
       return;
     }
 
@@ -125,24 +136,37 @@ export function createMcpRouter(deps: McpRouterDeps): Router {
     if (!compareSecrets(provided, expected)) {
       // Same status and body for a wrong-length and a wrong-value secret: the
       // difference is not observable, and neither value is logged.
-      audit({ outcome: 'refused', refusalReason: 'invalid_admin_secret' });
-      res.status(403).json(jsonRpcError(null, -32001, 'administrator credential required'));
+      refuse('invalid_admin_secret', 403, 'administrator_credential_required', 'administrator credential required');
       return;
     }
 
-    const result = revokeCredential(deps.db, id, { reason: 'admin_revoke', revokedBy: 'admin' });
-    if (!result) {
-      audit({ outcome: 'refused', refusalReason: 'credential_not_found' });
+    const result = runAudited(
+      deps.db,
+      {
+        actorType: 'admin',
+        actorId: 'admin',
+        action: 'mcp.admin.credential.revoke',
+        targetType: 'credential',
+        targetId: rawId,
+      },
+      () => {
+        const revoked = revokeCredential(deps.db, id, { reason: 'admin_revoke', revokedBy: 'admin' });
+        return revoked
+          ? { ok: true as const, value: revoked, details: { already_revoked: revoked.already_revoked } }
+          : { ok: false as const, reason: 'credential_not_found' };
+      },
+    );
+
+    if (result.ok === false) {
       res.status(404).json(jsonRpcError(null, -32602, 'credential not found', { code: 'credential_not_found' }));
       return;
     }
 
-    audit({ outcome: 'success', details: { already_revoked: result.already_revoked } });
     res.status(200).json({
       revoked: true,
-      credential_id: result.id,
-      revoked_at: result.revoked_at,
-      already_revoked: result.already_revoked,
+      credential_id: result.value.id,
+      revoked_at: result.value.revoked_at,
+      already_revoked: result.value.already_revoked,
     });
   });
 
@@ -206,42 +230,52 @@ export function createMcpRouter(deps: McpRouterDeps): Router {
     const scope = res.locals.mcpScope as ResolvedScope;
     const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
     const reason = typeof body.reason === 'string' && body.reason.trim() ? body.reason.slice(0, 200) : 'self_revoke';
-
-    const result: RevokeResult | null = selfRevoke(deps.db, token, reason);
-    if (!result) {
-      // Refused between authentication and the write (credential revoked in
-      // another request): still audited, with the refusal reason.
-      writeAdminAudit(deps.db, {
-        actorType: 'credential',
-        actorId: `credential:${scope.credentialId}`,
-        action: 'mcp.credential.self_revoke',
-        targetType: 'credential',
-        targetId: String(scope.credentialId),
-        outcome: 'refused',
-        refusalReason: 'credential_not_found_or_revoked',
-      });
+    const result = (() => {
+      // The credential id is only known once the row is revoked, so the audit
+      // row is written inside the same transaction with the real ids. The
+      // token itself is never read into the row. The reason text is not copied
+      // into the audit: the only detail recorded is the fixed self marker, so
+      // free-form client text cannot smuggle a token into the audit trail.
+      return deps.db.transaction((): AuditedResult<RevokeResult> => {
+        const revoked = selfRevoke(deps.db, token, reason);
+        if (!revoked) return { ok: false as const, reason: 'invalid_or_revoked_credential' };
+        writeAdminAudit(deps.db, {
+          actorType: 'credential',
+          actorId: `credential:${revoked.id}`,
+          action: 'mcp.credential.self_revoke',
+          targetType: 'credential',
+          targetId: String(revoked.id),
+          outcome: 'success',
+          details: { actor_via: 'self' },
+        });
+        return { ok: true as const, value: revoked };
+      })();
+    })();
+    if (result.ok === false) {
+      // The credential could not be resolved, so its id is unknown; the row
+      // records the refusal without the token or a guessed id.
+      try {
+        recordRefusal(deps.db, {
+          actorType: 'credential',
+          actorId: 'credential:unknown',
+          action: 'mcp.credential.self_revoke',
+          targetType: 'credential',
+          targetId: 'unknown',
+          refusalReason: result.reason,
+        });
+      } catch {
+        res.status(500).json(jsonRpcError(null, -32603, 'internal error'));
+        return;
+      }
       res.status(401).json(jsonRpcError(null, UNAUTHORIZED_CODE, 'invalid or revoked MCP credential'));
       return;
     }
 
-    // The reason text is not copied into the audit: only the outcome and the
-    // credential id are recorded, so free-form client text cannot smuggle a
-    // token into the audit trail.
-    writeAdminAudit(deps.db, {
-      actorType: 'credential',
-      actorId: `credential:${scope.credentialId}`,
-      action: 'mcp.credential.self_revoke',
-      targetType: 'credential',
-      targetId: String(scope.credentialId),
-      outcome: 'success',
-      details: { actor_via: 'self' },
-    });
-
     res.status(200).json({
       revoked: true,
-      credential_id: result.id,
-      revoked_at: result.revoked_at,
-      already_revoked: result.already_revoked,
+      credential_id: result.value.id,
+      revoked_at: result.value.revoked_at,
+      already_revoked: result.value.already_revoked,
       next_call: 'will_fail_with_401',
     });
   });
