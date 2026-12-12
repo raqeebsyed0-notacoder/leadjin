@@ -128,3 +128,27 @@ schema, singleton), `app/src/db/migrations/0003_model_usage.ts`, `app/tests/l4-2
   by inspection, but it has not been run here.
 - No paid provider call, no live DB, no server, no secrets: all proofs run against `:memory:`
   SQLite with a stubbed `fetch`.
+
+## 7. Re-verification record (2026-12-12 07:13, after the completion check)
+
+Fresh runs, same tree (`c8ca24c`), no edits between the check and the runs:
+
+```
+$ node node_modules/typescript/bin/tsc --noEmit -p tsconfig.json          → exit 0
+$ node node_modules/typescript/bin/tsc --noEmit -p tsconfig.server.json   → exit 0
+$ node node_modules/vitest/vitest.mjs run --config vitest.config.l4.2.json
+  Test Files  2 passed (2)
+       Tests  10 passed (10)
+$ node node_modules/vitest/vitest.mjs run --config vitest.config.l4.2.json --reporter=verbose
+  ✓ migrations: baseline / append-only / L4.2 up-down-up cycle           3 passed
+  ✓ ledger: (a) 50 parallel sum, (a2) 50-vs-cap-10, (b) tracker denial,
+           (b2) pre-dispatch denial, (c) anonymous rejection, (c2) attribution,
+           (e) default resolver on the real users columns                   7 passed
+$ vitest run ... src/db/migrations.test.ts                                → 3/3
+$ vitest run ... tests/l4-2-usage-ledger.test.ts                          → 7/7
+```
+
+No test is skipped or filtered; each of the four required proofs is its own named test
+((a), (b), (c), (d)) plus the extra (a2)/(b2)/(c2)/(e) regression proofs. `git status` is
+clean at the time of the runs; the code is in commit `4628089`, with the report following in
+`c8ca24c` and this re-verification section.
