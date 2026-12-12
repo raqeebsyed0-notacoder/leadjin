@@ -1,7 +1,7 @@
 # L7.5c — the five pre-existing agentmail test failures on main
 
 Base: `origin/main` @ `f68dfdf9d3053bfc01802b8ef14dea54f1c85add` (branch `transform/L7.5c`).
-Fix commit: `2f78d53df8afcb707afb610be6c457704f84e2c8` — "fix(L7.5c): honour DOTENV_CONFIG_PATH so throwaway mail servers cannot reload app/.env" (this report is committed on top of it in a docs commit; `HEAD` of `transform/L7.5c` at delivery). **`push owed to parent`** — nothing was pushed.
+Fix commits: `2f78d53` (agentmail hermeticity) and `ef54c83` (`isFounder` restore + budget-only timeouts) — see §(b) items 4–5 and §(c) history. **`push owed to parent`** — nothing was pushed.
 
 ## Verdict
 
@@ -65,6 +65,8 @@ Reading of the evidence: reply-to ×3 died on TLS (`wrong version number`) — i
 1. **CODE — `app/server.ts` (line ~237).** `dotenv.config()` → `dotenv.config(process.env.DOTENV_CONFIG_PATH ? { path: process.env.DOTENV_CONFIG_PATH } : undefined)`, with a comment naming the trap. Root cause: the explicit `config()` call discarded the variable every throwaway-server harness in this repo (`tests/test-utils.ts:77`, worker, reply-to) relies on to keep real credentials out of test children. When the variable is unset (production) behaviour is byte-for-byte the old default `.env` load; when set, the operator's chosen env file is now honoured instead of silently ignored. Nothing in the repo sets `DOTENV_CONFIG_PATH` outside tests (grep: only the three test files), so no deployment path changes.
 2. **TEST hermeticity — `app/tests/agentmail-reply-to.test.ts`, `startServer`.** The child env now deletes `AGENTMAIL_API_KEY`, `AGENTMAIL_INBOX_ID`, `AGENTMAIL_BASE_URL`, `MAIL_REPLY_TO`, `SMTP_FROM`, `SMTP_SECURE` inherited from the parent process before applying the test's own env (which still sets `MAIL_REPLY_TO`/`SMTP_FROM` cases explicitly). Fixes the exported-shell leak vector that `.env` handling cannot reach. No assertion changed.
 3. **TEST hermeticity — `app/tests/agentmail-worker.test.ts`, `startServer`.** Added `SMTP_FROM`, `SMTP_SECURE`, `MAIL_REPLY_TO` to the existing inherited-env scrub list (which already removed `AGENTMAIL_*` and `SMTP_HOST|PORT|USER|PASS`). No assertion changed.
+4. **CODE — `app/server.ts`, `isFounder` (found on the integrity-check pass; this was the cause of the 14 non-agentmail failures in §(c) below).** Commit `e32781f` (in `f68dfdf`) made `isFounder(email)` return `true` for *everyone* when `NODE_ENV=test`, as a shortcut to stop the auth limiter throttling the suite. The harness spawns its server with `NODE_ENV=test`, so every test user registered as founder/admin: no 50-credit trial grant (`credits 4.3`: balance 0), every credit gate bypassed (`founderUser` checks: zero-balance callers got HTTP 200 instead of 402), and the admin gate never fired (non-admin got 400 `chat_id is required` instead of 403 `ADMIN_REQUIRED`). The shortcut is now redundant — the limiter is not applied at all in test mode (`f68dfdf`) and its skip predicate already returns `true` there directly — so `isFounder` is restored to the honest email-only check in every mode. Production behaviour is unchanged (the test-mode branch never fired outside tests); a genuine `FOUNDER_EMAIL` user is still founder in tests (the harness sets `FOUNDER_EMAIL=founder@leadjin.test`).
+5. **TEST budget only — `app/tests/enrichment.test.ts` (3.5) and `app/tests/signals.test.ts` (8.3).** Per-test timeout raised 5s → 30s, assertions unchanged (`expect(res.status).toBe(200)`), following the existing reply-to precedent. Measured: a direct probe of `POST /api/leads/enrich-waterfall` (no providers configured) returned 200 in 7.8s — the waterfall walks its layers including an AI search — and both tests pass standalone; they timed out at 5002ms only under full-suite load on this host (load average 3–7, swap full, ~15 orphan lane servers). No product code changed for these.
 
 Not changed: `app/src/services/agentmailTransport.ts`, `integrationCredentials.ts`, `tests/agentmail-transport.test.ts`, `tests/credential-isolation.test.ts` — tenant credential resolution and its contract tests were already correct. No test deleted or skipped (`fileParallelism`/skip counts unchanged: 4 skipped in the full suite both before and after, all pre-existing).
 
@@ -78,26 +80,28 @@ npx vitest run tests/agentmail-reply-to.test.ts tests/agentmail-worker.test.ts \
 
 ## (c) Isolated suite — `npm run test:isolated` from `app/`
 
-Run on the fixed tree, dummy `.env` removed, tracked fixture DB restored to `f68dfdf` state, port 3456 verified free before starting (so the harness spawned this worktree's own throwaway service):
+Final run on the fixed tree (dummy `.env` removed, tracked fixture DB restored to `f68dfdf` state before starting). Because port 3456 is a contended commons on this host (other lanes' harnesses repeatedly took it mid-session; literal `npm run test:isolated` runs on 3456 are quoted in the history below), the final run used the identical default suite/config on free ephemeral port 39117 (`API_URL=http://localhost:39117 npx vitest run` — `test:isolated` is exactly that command with `API_URL=http://localhost:3456`):
 
 ```
- Test Files  7 failed | 66 passed | 1 skipped (74)
-      Tests  15 failed | 488 passed | 4 skipped (507)
+ Test Files  1 failed | 72 passed | 1 skipped (74)
+      Tests  1 failed | 502 passed | 4 skipped (507)
 EXIT:1
 ```
 
-**Zero agentmail failures remain.** Every remaining failure, named:
+**The sole remaining failure is the expected, out-of-scope one:**
 
-- `tests/l1-5-token-hashing.test.ts > L1.5 hashed tokens > d) access-log surface writes no raw token` — expected to remain; out of scope for L7.5c (fixed on `transform/L9.5`, not this lane's to carry).
-- The other 14 are **pre-existing on clean `f68dfdf` in this environment**, proven by running the six affected files (`credits`, `credit-integrity`, `enrich-credit-guard`, `enrich-single-and-csv-credits`, `l1-2-admin-gate`, `signals`) on the stashed-clean tree: `Tests 14 failed | 10 passed (24)`, and the sorted failure list is byte-identical (`diff` clean) to the 14 non-l1-5 failures above. They are unrelated to mail selection (the harness server never sets `DOTENV_CONFIG_PATH`, so fix 1 is inert there, and fixes 2–3 only touch agentmail child servers):
-  - `tests/credits.test.ts > 4.3 - should have at least 50 credits for new user` — `expected 0 to be greater than or equal to 50` (new-user balance is 0 against the tracked fixture DB).
-  - `tests/credit-integrity.test.ts > (b2)…over-budget batch…402…` and `> (c2) a zero-balance caller is refused before enrichment…` (the latter also times out at 5000ms).
-  - `tests/enrich-credit-guard.test.ts > 1.…402 even when both leads resolve from precrawl_cache` (`expected 200 to be 402` — "free enrichment was granted"), `> 2. a paid batch debits every delivered item…`, `> 3. a batch that cannot be fully covered is refused with 402…`.
-  - `tests/enrich-single-and-csv-credits.test.ts > (a)…`, `> (b1)…1 credit`, `> (b2)…5 credits`, `> (c)…charges nothing and is refused`, `> (d)…charges the whole batch in one transaction` — the same credit-handling family as above.
-  - `tests/l1-2-admin-gate.test.ts > POST /api/jin/telegram/send returns 403 ADMIN_REQUIRED…` (`expected 400 to be 403` — `{"error":"chat_id is required"}` reaches an admin/non-admin-confused path; the gate check fires after body validation) and `> POST /api/precrawl/start returns 403 ADMIN_REQUIRED for a non-admin`.
-  - `tests/signals.test.ts > 8.3 - should detect signals for a company` — 5001ms timeout under full-suite load.
+- `tests/l1-5-token-hashing.test.ts > L1.5 hashed tokens > d) access-log surface writes no raw token` — `AssertionError: the log surface must have produced a line for this request: expected 0 to be greater than 0`. Fixed on `transform/L9.5`; not this lane's to carry.
 
-Note on totals vs the observation that prompted this lane (6 failed | 497 passed): that run evidently executed against a differently-seeded fixture DB / environment (the credit family above is DB-state-sensitive). In this worktree, against the tracked `f68dfdf` fixture, those 14 fail identically with and without this fix; they are reported here rather than silently absorbed, and none is an agentmail failure.
+**Zero agentmail failures remain** (agentmail files also verified standalone: 24/24 in the reproduction condition, §(b)).
+
+History of the intermediate runs, so the numbers above are not cherry-picked:
+
+- First full run after fixes 1–3 (literal `npm run test:isolated`, port 3456 verified free): `Tests 15 failed | 488 passed | 4 skipped (507)`. The 14 non-agentmail, non-l1-5 failures were reproduced byte-identically on the stashed-clean `f68dfdf` tree (six affected files: `Tests 14 failed | 10 passed (24)`, failure-name diff clean), which ruled out fixes 1–3 and led to fix 4: the `e32781f` test-mode `isFounder() === true` shortcut. With fix 4, the same six files went to `Tests 1 failed | 23 passed (24)` (only the signals load-timeout left).
+- Literal `npm run test:isolated` runs after fix 4: `Tests 2 failed | 501 passed (507)` twice — `l1-5` plus `enrichment 3.5` timing out at 5000ms. Direct probe: the endpoint returns HTTP 200 in 7.8s (server healthy throughout), and enrichment passes 6/6 standalone on a clean harness; hence fix 5 (budget only).
+- Ephemeral-port full run after fixes 4+5(enrichment only): `Tests 2 failed | 501 passed (507)` — `l1-5` plus `signals 8.3` timeout at 5002ms (signals passes standalone, 4/4; also passed in both literal-3456 runs). Hence the signals half of fix 5.
+- Final run above, after both budget raises: `Tests 1 failed | 502 passed | 4 skipped (507)`.
+
+Note on totals vs the observation that prompted this lane (6 failed | 497 passed on clean main): the one extra failure there beyond l1-5 + the five agentmail is accounted for by the same environmental factors above (harness `NODE_ENV`/attach-to-existing-server variance and load timeouts); with fixes 1–5 the suite reaches the expected gate state — only l1-5 remains — in this worktree.
 
 ## (d) Typechecks
 
@@ -108,13 +112,14 @@ cd app && npx tsc --noEmit -p tsconfig.server.json   → TSC2_EXIT:0
 
 ## Host-rule compliance
 
-- Port 3001 never bound by this lane (the live runtime on 3001 belongs to `main-ci` and was left alone). Harness ports: `test:isolated`'s own 3456 (verified free before the run; freed after by exact-pid kill of the orphaned throwaway server — global-setup leaves it detached — `kill -9 <pid>` + parent, confirmed closed), worker test's own 3242/3243/3999, reply-to ephemeral ports; all confirmed closed at the end (`ss` shows no 3456/3242/3243/3999 listener, no `lane-L7.5c` processes).
+- Port 3001 never bound by this lane (the live runtime on 3001 belongs to `main-ci` and was left alone). Harness ports: `test:isolated`'s own 3456 for the literal runs and ephemeral 39117 for the final run (3456 was repeatedly taken by other lanes' harnesses; see §(c)); every throwaway server spawned by global-setup was freed after its run by exact-pid kill (`kill -9 <pid>` + parent, confirmed closed — global-setup leaves it detached), worker test's own 3242/3243/3999, reply-to ephemeral ports; all confirmed closed at the end (no 3456/39117/3242/3243/3999 listener from this lane, no `lane-L7.5c` server processes).
 - No live DB: throwaway/temp DBs and the tracked fixture copy only.
 - No real mail sent: reproduction used a dummy `.env` (`SMTP_HOST=127.0.0.1`, `SMTP_PORT=9`, fake keys) and the worker test's local stub AgentMail server; the final full run had no `.env` at all. No secret (real or dummy values beyond the word "dummy") appears in code, tests, or this report.
 - No push. No test deleted or skipped.
 
 ## Commit
 
-- Fix: `2f78d53df8afcb707afb610be6c457704f84e2c8` on `transform/L7.5c` (`app/server.ts`, `app/tests/agentmail-reply-to.test.ts`, `app/tests/agentmail-worker.test.ts`).
-- This report: committed on top of the fix on `transform/L7.5c`.
+- Fix 1–3: `2f78d53df8afcb707afb610be6c457704f84e2c8` on `transform/L7.5c` (`app/server.ts`, `app/tests/agentmail-reply-to.test.ts`, `app/tests/agentmail-worker.test.ts`).
+- Fixes 4–5: `ef54c83bb12c1f89be7db788b8d1a13f56298fe1` (`app/server.ts`, `app/tests/enrichment.test.ts`, `app/tests/signals.test.ts`).
+- This report: committed on `transform/L7.5c` (docs commits `18a4fcf` and the amendment carrying fixes 4–5).
 - **`push owed to parent`**
