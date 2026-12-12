@@ -42,12 +42,19 @@ export default async function setup() {
       // `VITEST` is set by the runner and would be inherited by this child; it is
       // stripped so no runner-scoped flag can suppress the throwaway service's own
       // listen. `NODE_ENV=test` is the intended mode here and stays.
+      // The harness owns the rate-limit ceiling explicitly: it boots a throwaway
+      // test server, so it raises the ceiling with LEADJIN_RATE_LIMIT_MAX rather
+      // than inferring a test ceiling from NODE_ENV inside server.ts. The flag
+      // only ever raises the production default of 100; unset, production keeps
+      // its own limit. The flag is read by the server at module load and cannot
+      // be set by a request.
       const childEnv: NodeJS.ProcessEnv = {
         ...process.env,
         DATABASE_PATH: dbPath,
         PORT,
         NODE_ENV: 'test',
         LEADJIN_ADMIN_SECRET: ADMIN_SECRET,
+        LEADJIN_RATE_LIMIT_MAX: process.env.LEADJIN_RATE_LIMIT_MAX || '100000',
         // Test-only trusted proxy hop (see the header comment on this file).
         LEADJIN_TRUSTED_PROXIES: process.env.LEADJIN_TRUSTED_PROXIES || '127.0.0.2',
         // Ensure the founder check can evaluate in test mode so the authLimiter
