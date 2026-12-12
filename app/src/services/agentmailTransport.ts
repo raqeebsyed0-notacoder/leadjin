@@ -11,13 +11,14 @@
  *      AGENTMAIL_API_KEY + AGENTMAIL_INBOX_ID (read at call time), with
  *      AGENTMAIL_BASE_URL defaulting to https://api.agentmail.to.
  *
- * Step 2 is the contract the transport and worker tests encode, and it is
- * what system mail (password reset) runs on: that mail belongs to the
- * system inbox the env key authenticates as, not to an outreach tenant.
- * L7.5 dropped it, so a configured env transport read as "no mail
- * credential for this tenant" and every configured send failed closed.
- * Per-tenant rows still win when present, so L7.5 tenant mail is unchanged
- * for tenants that have a credential row.
+ * Step 2 is the system-mail environment configuration main has always used:
+ * AGENTMAIL_API_KEY + AGENTMAIL_INBOX_ID (read at call time), with
+ * AGENTMAIL_BASE_URL defaulting to https://api.agentmail.to.
+ *
+ * A tenant with no mail row falls through to step 2; a tenant with a row
+ * uses it and never the env key. resolveMailTransport() applies the same
+ * order to the SMTP default — tenant credential, then SMTP, then step 2 — so
+ * a tenant's own mailbox is never replaced by the process SMTP default.
  *
  * The key is never logged or included in error messages.
  */
@@ -57,22 +58,57 @@ function envConfig(): MailConfig | null {
   return { apiKey, inboxId, baseUrl };
 }
 
-/** Whether the env system-mail transport is configured (readiness / routing). */
-export function agentMailConfigured(): boolean {
+/**
+ * Whether AgentMail will carry a send for this tenant, or for the process
+ * when no tenant is given.
+ *
+ * Resolution mirrors the send path exactly: the tenant's mail credential
+ * (provider 'agentmail', then 'default') wins when the tenant has one; a
+ * tenant with no mail row falls back to the process env default; nothing
+ * configured is false. A tenant row that exists but is incomplete or
+ * undecryptable throws rather than answering false — the send path fails
+ * closed on that condition, and a "no" here would silently move the send to
+ * another mailbox.
+ */
+export function agentMailConfigured(db?: Database.Database, tenantId?: number): boolean {
+  if (db !== undefined && tenantId !== undefined) {
+    if (resolveMailConfigForTenant(db, tenantId) !== null) return true;
+  }
   return envConfig() !== null;
 }
 
-/** Check whether the tenant has an active mail credential. */
-export function agentMailHasCredential(db: Database.Database, tenantId: number): boolean {
-  for (const provider of ['agentmail', 'default'] as const) {
-    try {
-      resolveCredential(db, tenantId, 'mail', { provider });
-      return true;
-    } catch (error) {
-      if (!(error instanceof MissingIntegrationCredentialError)) return false;
-    }
+export type MailTransportKind = 'smtp' | 'agentmail';
+
+/**
+ * Choose the transport for a system-mail send for one tenant.
+ *
+ * Order: the tenant's own AgentMail mailbox, then SMTP, then the process
+ * env default. A tenant credential beats SMTP because the send path would
+ * use that credential anyway and SMTP would silently mail from a different
+ * sender. With no tenant (or a tenant with no mail row) the process
+ * defaults apply in the same order the send path uses.
+ *
+ * Throws (rather than returning null) when the tenant has a mail row that
+ * is incomplete or undecryptable: that is a configuration error, not a
+ * transport choice, and the caller must fail the queue row instead of
+ * sending elsewhere.
+ */
+export function resolveMailTransport(
+  db: Database.Database | undefined,
+  tenantId: number | undefined,
+  smtpConfigured: boolean,
+): MailTransportKind | null {
+  if (db !== undefined && tenantId !== undefined) {
+    if (resolveMailConfigForTenant(db, tenantId) !== null) return 'agentmail';
   }
-  return false;
+  if (smtpConfigured) return 'smtp';
+  if (agentMailConfigured(db, tenantId)) return 'agentmail';
+  return null;
+}
+
+/** Check whether the tenant has a mail credential the send path would use. */
+export function agentMailHasCredential(db: Database.Database, tenantId: number): boolean {
+  return resolveMailConfigForTenant(db, tenantId) !== null;
 }
 
 /**
