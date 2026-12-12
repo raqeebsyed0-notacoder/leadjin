@@ -1,6 +1,6 @@
 # L9.10 evidence report — closing the three KNOWN_VIOLATIONS
 
-Lane: `transform/L9.10` · worktree `work/leadjin/lane-L9.10` · base `origin/main` `e18d069` · merge `transform/L9.9` `aa97147` · commit `8058c6a019cf27a40369bb2f0b9e8752c39307e4` (this report is a follow-up commit).
+Lane: `transform/L9.10` · worktree `work/leadjin/lane-L9.10` · base `origin/main` `e18d069` · merge `transform/L9.9` `aa97147` · fix commits `8058c6a019cf27a40369bb2f0b9e8752c39307e4` and `8fb05d0f37741dc2e8182bdb22d47b1a84183151` (this report is a follow-up commit).
 
 Verdict: all three findings closed. Guard reports `knownViolations=0 currentViolations=0` with the check still asserting emptiness (10/10). Six proofs green in both `NODE_ENV=test` and `NODE_ENV=production`. Both `tsc --noEmit` configs exit 0. Committed locally, **not pushed — push owed to parent**.
 
@@ -18,23 +18,37 @@ Verdict: all three findings closed. Guard reports `knownViolations=0 currentViol
 
 `options.lead_id` came straight from the request body into `processReplyReceived`, which writes `updateLeadIntelligence`/`trackRelationship`/`advanceLeadStage` on that lead with no ownership check. Any authenticated caller could mutate another tenant's lead (and trigger a model call on it).
 
-**After** — `app/server.ts` L7710-7717:
+**After** — `app/server.ts` L7710-7719, with the two downstream uses at L7735 and L7767-7768:
 
 ```ts
   // A lead id from the request body is only ever processed when it belongs to
   // the caller. Resolve it through the caller's own scope before any
   // classification or write: a foreign id is indistinguishable from a missing
   // one (same 404 and body) and is never read, sent to the model, or written.
-  if (options?.lead_id) {
-    if (!ownedLead(db, String(options.lead_id), user.id)) {
+  // Normalize once: the id may arrive as a JSON number, and the pipeline and
+  // the response must carry the same canonical TEXT lead id.
+  const requestedLeadId = options?.lead_id != null ? String(options.lead_id) : undefined;
+  if (requestedLeadId) {
+    if (!ownedLead(db, requestedLeadId, user.id)) {
       return replyOnce(res)(404, { error: "Lead not found" });
     }
   }
 ```
 
+```ts
+    lead_id: requestedLeadId
+...
+    if (requestedLeadId) {
+      try {
+        await processReplyReceived(requestedLeadId, result, emailBody);
+        (result as any).intelligenceHub = { processed: true, lead_id: requestedLeadId };
+```
+
 **Shape chosen and why:** keep the parameter path (it is the reply correlation this endpoint exists for and the processing genuinely needs the lead), but gate it on the caller's scope before the API-key resolution and before any model call or write. A foreign id returns the same 404 and body as a missing id — the caller cannot distinguish "not yours" from "not there", and no work happens on a foreign id. The codebase's `ownedLead(db, leadId, userId)` helper (`src/services/tenantScope.ts`) is reused rather than a new filter.
 
 **Proofs (a) and (b):** foreign lead → 404, lead row byte-identical to a snapshot before the call, and the caller's own lead still processes with `intelligenceHub.processed === true`.
+
+**Variant probe (one-off, not committed) — found a second edge in the same site.** Feeding valid variants through the public entry point caught that a JSON *numeric* `lead_id` returned `200` with `intelligenceHub.processed: true` but wrote nothing: the ownership gate stringified the id while the pipeline and the response used the raw number, so the Intelligence Hub's `WHERE lead_id = ?` matched no row. Red: numeric own lead → response `{processed: true, lead_id: 4243}` and the lead row unchanged. Fix: normalize once (`requestedLeadId`) before the gate and pass that canonical string to `processReplyReceived`, `classifyOptions.lead_id`, and the response (commit `8fb05d0`). Green: the same probe 6/6 — numeric foreign id 404 with no write/model call, numeric own id 200 with the row updated and the canonical string echoed, nonexistent numeric 404 with the same body, caller with no leads 404 and no writes, WhatsApp correct token 200 vs wrong token/wrong mode/empty token 403, and a founder seeding twice returns 200 without duplicating rows. The permanent regression is inside harness test (b) (numeric own-lead positive control); the harness still reports 5/5 in both environments.
 
 ## 2. WhatsApp webhook verify-token compare
 
@@ -162,6 +176,7 @@ Both configs exit 0 with the lane's changes in place.
 
 ## 8. Commit and handoff
 
-- Fix commit: `8058c6a019cf27a40369bb2f0b9e8752c39307e4` — `fix(security): L9.10 close three invariant violations` (4 files: `app/server.ts`, `app/tests/security-invariants.test.ts`, `app/tests/l9-10-security-fixes.test.ts`, `app/vitest.l9-10.config.ts`).
+- Fix commit 1: `8058c6a019cf27a40369bb2f0b9e8752c39307e4` — `fix(security): L9.10 close three invariant violations` (4 files: `app/server.ts`, `app/tests/security-invariants.test.ts`, `app/tests/l9-10-security-fixes.test.ts`, `app/vitest.l9-10.config.ts`).
+- Fix commit 2: `8fb05d0f37741dc2e8182bdb22d47b1a84183151` — `fix(security): normalize classify lead_id to TEXT before processing` (`app/server.ts` + harness positive control).
 - This report is committed as a follow-up commit on `transform/L9.10`.
-- Branch is ahead of `origin/main` by 3 commits (merge `aa97147`, fix, report). **Push owed to parent — do not push from this lane.**
+- Branch is ahead of `origin/main` by 7 commits (L9.9's two, merge `aa97147`, the two fixes, this report). **Push owed to parent — do not push from this lane.**
