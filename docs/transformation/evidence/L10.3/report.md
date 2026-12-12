@@ -2,7 +2,7 @@
 
 Lane: `transform/L10.3` (worktree `/home/euphoria/euphoria-v2/work/leadjin/lane-L10.3`)
 Base: `origin/transform/L10.1` @ `6bcc5840017224db33311291882bba8b0df52fe2` (carries `bootColumns.ts` and migration 0006)
-Commit: `5d6990b3412510ed6af2cca01980da199a16e151` (fix) — **not pushed** (push owed to parent)
+Commits: `5d6990b3412510ed6af2cca01980da199a16e151` (fix) + `9bea09008c186c2f7c2c28ff0ddca36f0d867536` (report) — **not pushed** (push owed to parent)
 Date: 2026-12-12 (Asia/Riyadh, +03)
 
 **Verdict:** the rebuild no longer uses a fixed column list. It derives the replacement
@@ -280,9 +280,10 @@ live md5 (main file) after:  01bddb500adb19d76c076e6c74281c6f
 
 ```
 5d6990b3412510ed6af2cca01980da199a16e151  fix(leadjin): non-lossy legacy session-table rebuild (L10.3)
+9bea09008c186c2f7c2c28ff0ddca36f0d867536  docs(L10.3): evidence report — non-lossy rebuild proofs
 ```
 
-Files in the commit: `app/src/services/tokenHash.ts`,
+Files in the fix commit: `app/src/services/tokenHash.ts`,
 `app/tests/l10-3-legacy-session-upgrade.test.ts`,
 `app/vitest.config.l10-3.json`; this report is committed separately.
 **Not pushed — push owed to parent.**
