@@ -25,6 +25,7 @@
 
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import type Database from 'better-sqlite3';
+import { ensureMcpAuditSchema } from './audit.js';
 
 export interface McpCredentialRow {
   id: number;
@@ -96,6 +97,9 @@ export function ensureMcpSchema(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_mcp_credentials_user ON mcp_credentials (user_id);
     CREATE INDEX IF NOT EXISTS idx_mcp_credentials_workspace ON mcp_credentials (workspace_id);
   `);
+  // The admin audit table is created here so every entrypoint (server boot,
+  // CLI, tests) has it before the first admin action can write a row.
+  ensureMcpAuditSchema(db);
 }
 
 export interface IssueInput {
