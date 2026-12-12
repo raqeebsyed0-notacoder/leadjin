@@ -68,6 +68,7 @@ import { intentSignalService } from './src/services/intentSignals.js';
 import { createCompleteJinRouter } from './src/services/jinCompleteRoutes.js';
 import { createJinHuntStreamRouter } from './src/services/jinHuntStream.js';
 import { hashToken, newRawToken, findByRawToken, ensureHashedTokenSchema, issueStreamTicket, resolveStreamTicket, isExpired } from './src/services/tokenHash.js';
+import { ensureRotatingAuthSchema, mountRotatingAuth, issueSessionBundle } from './src/services/rotatingAuth.js';
 import { createArtisanRouter } from './src/services/artisanRoutes.js';
 import { assertSendable, ensureSuppressionSchema, suppress } from './src/services/suppressionGate.js';
 // Autopilot v1 producers (wiring lane). All routes below use the existing requireAuth helper.
@@ -1174,6 +1175,10 @@ try {
 }
 
 // Initialize tables first (all columns consolidated — fresh DB has complete schema).
+// L7.2: rotating refresh tokens + PKCE/device-code schema and routes, mounted once.
+ensureRotatingAuthSchema(db);
+mountRotatingAuth(app, db);
+
 // The Intelligence Hub schema/migrations run after CREATE TABLE leads; see below.
 
 db.exec(`
@@ -1922,7 +1927,12 @@ app.post("/api/auth/login", async (req, res) => {
   const expires = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().replace('T', ' ').split('.')[0];
   db.prepare("INSERT INTO sessions (token, token_hash, user_id, expires_at) VALUES (NULL, ?, ?, ?)").run(hashToken(token), user.id, expires);
   const subStatus = getSubscriptionStatus(fresh);
-  res.json({ status: "ok", token, user: { ...fresh, founder: !!fresh.is_founder, subscription_status: subStatus.status, subscription_days_left: subStatus.daysLeft, subscription_active: subStatus.isActive } });
+  // L7.2: also mint a 15-minute access token and a rotating 30-day refresh
+  // token. The legacy 30-day `token` stays in the response for the SPA and
+  // extension clients built by L7.1 (they read `token`); new native clients
+  // should use access_token + refresh_token and /api/auth/refresh.
+  const bundle = issueSessionBundle(db, user.id);
+  res.json({ status: "ok", token, access_token: bundle.accessToken, refresh_token: bundle.refreshToken, expires_in: bundle.expiresIn, refresh_expires_in: bundle.refreshExpiresIn, user: { ...fresh, founder: !!fresh.is_founder, subscription_status: subStatus.status, subscription_days_left: subStatus.daysLeft, subscription_active: subStatus.isActive } });
 });
 
 // --- SSE stream tickets (L1.5) ---------------------------------------------
