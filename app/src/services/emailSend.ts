@@ -74,7 +74,14 @@ export interface SendQueueRowOptions {
 export type SendQueueRowOutcome =
   | { status: 'sent'; transport: SendMode; messageId?: string }
   | { status: 'blocked'; denial: EmailSendDenial }
-  | { status: 'failed'; error: string };
+  | {
+      status: 'failed';
+      error: string;
+      /** HTTP status of a typed transport error (e.g. AgentMailError), when present. */
+      transportStatus?: number;
+      /** Machine code of a typed transport error (e.g. 'validation_error'), when present. */
+      transportCode?: string;
+    };
 
 const stripTags = (html: string): string =>
   html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
@@ -140,6 +147,15 @@ export async function sendQueueRow(
     return { status: 'sent', transport: options.mode };
   } catch (error: unknown) {
     // Transport failure: leave PENDING for the existing retry/FAILED logic.
-    return { status: 'failed', error: String((error as Error)?.message ?? error) };
+    // Preserve a typed transport error's status/code so the caller can still
+    // classify a permanent 4xx (recordSendFailure checks instanceof
+    // AgentMailError); stringifying alone drops that classification.
+    const typed = error as Error & { status?: unknown; code?: unknown };
+    return {
+      status: 'failed',
+      error: String(typed?.message ?? error),
+      ...(typeof typed?.status === 'number' ? { transportStatus: typed.status } : {}),
+      ...(typeof typed?.code === 'string' ? { transportCode: typed.code } : {}),
+    };
   }
 }

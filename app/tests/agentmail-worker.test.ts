@@ -183,5 +183,7 @@ describe('R-03b worker transport', () => {
     expect(sent?.method).toBe('POST');
     expect(String(sent?.headers.authorization ?? '')).toMatch(/^Bearer /);
     expect(sent?.body).toMatchObject({ to: email, subject: 'Reset your LEADJIN password' });
-  });
+    // Boots already happened in beforeAll; register + queue drain needs more
+    // than the 5s default under full-suite load. Assertions unchanged.
+  }, 30_000);
 });

@@ -224,17 +224,37 @@ export function blockQueueRow(
   );
 }
 
-/** The user's tenant (client_workspaces.id), or undefined when there is none. */
+/**
+ * The user's tenant (client_workspaces.id), provisioning their default
+ * workspace when they have none yet.
+ *
+ * Registration does not create a workspace row, so a freshly registered user
+ * (the password-reset recipient is the common case) has no tenant until one
+ * is made. resolveWorkspace in tenantContext.ts already defines that lazy
+ * default; the send gate follows it instead of failing closed on every
+ * system message to a new account. The slug is per-user so provisioning can
+ * never hand one user another user's workspace. Returns undefined only when
+ * there is no user id or the workspace table itself is unavailable.
+ */
 export function resolveTenantId(
   db: Database.Database,
   userId: number | null | undefined,
 ): number | undefined {
   if (!userId) return undefined;
   try {
-    const row = db
+    const existing = db
       .prepare('SELECT id FROM client_workspaces WHERE user_id = ? ORDER BY id LIMIT 1')
       .get(userId) as { id: number } | undefined;
-    return row?.id;
+    if (existing) return existing.id;
+    db.prepare('INSERT OR IGNORE INTO client_workspaces (slug, name, user_id) VALUES (?, ?, ?)').run(
+      `default-${userId}`,
+      'Default workspace',
+      userId,
+    );
+    const created = db
+      .prepare('SELECT id FROM client_workspaces WHERE user_id = ? ORDER BY id LIMIT 1')
+      .get(userId) as { id: number } | undefined;
+    return created?.id;
   } catch {
     // Missing tenant table => no tenant scope => the gate fails closed.
     return undefined;

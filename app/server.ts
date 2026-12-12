@@ -4917,7 +4917,12 @@ async function processEmailQueue() {
       }
       if (outcome.status === 'failed') {
         console.error(`[EmailWorker] Failed to send system email ${email.id}:`, outcome.error);
-        recordSendFailure(email.id, new Error(outcome.error));
+        recordSendFailure(
+          email.id,
+          outcome.transportStatus !== undefined
+            ? new AgentMailError(outcome.transportStatus, outcome.error, outcome.transportCode)
+            : new Error(outcome.error),
+        );
       }
     } catch (error: any) {
       console.error(`[EmailWorker] Failed to send system email ${email.id}:`, error.message);
@@ -5100,7 +5105,12 @@ async function processEmailQueue() {
             }
             if (outcome.status === 'failed') {
               console.error(`[EmailWorker] Failed to send email ${email.id}:`, outcome.error);
-              recordSendFailure(email.id, new Error(outcome.error));
+              recordSendFailure(
+                email.id,
+                outcome.transportStatus !== undefined
+                  ? new AgentMailError(outcome.transportStatus, outcome.error, outcome.transportCode)
+                  : new Error(outcome.error),
+              );
             }
           } catch (error: any) {
             console.error(`[EmailWorker] Failed to send email ${email.id}:`, error.message);
