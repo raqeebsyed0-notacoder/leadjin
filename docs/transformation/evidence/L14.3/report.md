@@ -84,7 +84,7 @@ The branch is now `2106bbd` + one commit (`d3a8b38`, the script/runbook/receipt)
 
 **Prepared branch:** `transform/L14.3`, local commits:
 - `d3a8b38` — L14.3: add restore drill, retention runbook, and real drill receipt (script, runbook, receipt JSONL).
-- `<REPORT_COMMIT>` — this report (to be committed by the parent/next step; the report cannot quote its own commit SHA).
+- `0d057d7` — this report commit; a metadata-only follow-up may replace this self-reference placeholder without changing the report content.
 
 **Push attempt:** `git push -u origin transform/L14.3` was blocked by the OMH PR-delivery gate in this delegated child:
 
