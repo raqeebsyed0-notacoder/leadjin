@@ -7,6 +7,14 @@ import { copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import {
+  getFreePort,
+  copyFixtureDb,
+  startTestServer,
+  waitForHealth,
+  killChildProcess,
+} from './test-utils.js';
+
 /**
  * LeadJin hardening lane — audit blocks B (session revocation, rate limiting
  * behind a proxy) and K (CSRF surface, security headers).
@@ -273,21 +281,24 @@ describe('1. Session revocation', () => {
 // mode, so this block runs against its own production-mode server on a
 // throwaway port and its own database copy. The shared harness stays on the
 // test ceiling so a full-suite run does not spend the auth budget.
-const RATE_PORT = Number(process.env.RATE_PORT || 3790);
+let ratePort: number;
 let rateServer: ChildProcess | undefined;
 
 describe('2. Rate limiting behind a proxy', () => {
   let rateDb = '';
 
   beforeAll(async () => {
+    ratePort = await getFreePort();
     rateDb = join(tmpdir(), `lj-rate-${process.pid}-${Date.now()}.db`);
-    copyFileSync(DB_PATH, rateDb);
+    await copyFixtureDb(rateDb);
+    // Rate-limit tests need production mode (no LEADJIN_TESTING_MODE) to exercise
+    // the real 100 req/15 min ceiling.
     rateServer = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
       cwd: resolve(__dirname, '..'),
       env: {
         ...process.env,
         NODE_ENV: 'production',
-        PORT: String(RATE_PORT),
+        PORT: String(ratePort),
         DATABASE_PATH: rateDb,
         LEADJIN_TRUSTED_PROXIES: '127.0.0.2',
         // Production mode refuses to boot without this; the throwaway server
@@ -296,23 +307,15 @@ describe('2. Rate limiting behind a proxy', () => {
           process.env.LEADJIN_ADMIN_SECRET || 'test-only-rate-limit-secret',
       },
       stdio: 'ignore',
+      detached: true,
     });
-    upstreamPort = RATE_PORT;
-    for (let i = 0; i < 80; i += 1) {
-      try {
-        const r = await fetch(`http://127.0.0.1:${RATE_PORT}/api/health`);
-        if (r.status === 200) return;
-      } catch {
-        /* not up yet */
-      }
-      await new Promise((r) => setTimeout(r, 250));
-    }
-    throw new Error(`rate-limit server never became healthy on ${RATE_PORT}`);
+    upstreamPort = ratePort;
+    await waitForHealth(ratePort);
   }, 60000);
 
   afterAll(() => {
     upstreamPort = PORT;
-    rateServer?.kill('SIGKILL');
+    killChildProcess(rateServer);
   });
 
   it('behind a trusted proxy the limiter keys on the real client, not the proxy', async () => {

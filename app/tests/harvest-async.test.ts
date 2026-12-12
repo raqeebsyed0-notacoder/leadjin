@@ -9,9 +9,16 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import Database from 'better-sqlite3';
-import fs from 'fs';
-import os from 'os';
-import path from 'path';
+import { join } from 'path';
+
+import {
+  getFreePort,
+  createTempDir,
+  copyFixtureDb,
+  startInProcessServer,
+  waitForHealth,
+  cleanupTempDirs,
+} from './test-utils.js';
 import { reapStaleHarvestJobs } from '../src/services/harvestJobs.js';
 
 const mockPipeline = vi.hoisted(() => ({
@@ -32,12 +39,12 @@ vi.mock('../src/services/leadDiscoveryPipeline.js', () => ({
   },
 }));
 
-const PORT = 3791;
-const BASE = `http://127.0.0.1:${PORT}`;
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'leadjin-harvest-'));
-const dbPath = path.join(tmpDir, 'test.db');
+let port: number;
+let baseUrl: string;
+let tmpDir: string;
+let dbPath: string;
 let viewer: Database.Database;
-let server: any;
+let server: { app: any; stopServer: () => void };
 
 type ApiResult = { status: number; body: any };
 
@@ -45,7 +52,7 @@ async function api(
   path: string,
   opts: { method?: string; token?: string; body?: any } = {},
 ): Promise<ApiResult> {
-  const res = await fetch(`${BASE}${path}`, {
+  const res = await fetch(`${baseUrl}${path}`, {
     method: opts.method ?? 'GET',
     headers: {
       'Content-Type': 'application/json',
@@ -125,27 +132,25 @@ async function pollJob(
 }
 
 beforeAll(async () => {
-  process.env.NODE_ENV = 'production';
-  process.env.PORT = String(PORT);
-  process.env.DATABASE_PATH = dbPath;
-  process.env.LEADJIN_ADMIN_SECRET = 'test-admin_secret';
-  process.env.MAIL_CRED_KEY = 'test-mail-key';
-  process.env.GOOGLE_CLIENT_ID = 'test-client-id';
-  process.env.GOOGLE_CLIENT_SECRET = 'test-client-secret';
+  port = await getFreePort();
+  baseUrl = `http://127.0.0.1:${port}`;
+  tmpDir = createTempDir('leadjin-harvest-');
+  dbPath = join(tmpDir, 'test.db');
+  await copyFixtureDb(dbPath);
 
-  const mod = await import('../server.js');
-  server = mod.app.listen(PORT, '127.0.0.1');
-  await new Promise<void>((resolve, reject) => {
-    server.once('listening', () => resolve());
-    server.once('error', reject);
+  server = await startInProcessServer(port, dbPath, {
+    MAIL_CRED_KEY: 'test-mail-key',
+    GOOGLE_CLIENT_ID: 'test-client-id',
+    GOOGLE_CLIENT_SECRET: 'test-client-secret',
   });
+  await waitForHealth(port);
   viewer = new Database(dbPath, { readonly: true });
 }, 30000);
 
 afterAll(async () => {
-  await new Promise<void>((resolve) => server.close(() => resolve()));
+  await server.stopServer();
   viewer.close();
-  fs.rmSync(tmpDir, { recursive: true, force: true });
+  cleanupTempDirs([tmpDir]);
 });
 
 describe('async lead harvest', () => {

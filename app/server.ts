@@ -37,6 +37,11 @@ import type { LeadjinLead } from "./src/services/geminiService.ts";
 import { getGenAI, resolveModel, LEADJIN_PROVIDER, type UserAiPreferences, runWithUserAiPreferences, clearUserAiPreferences } from "./src/services/genaiClient.js";
 import { waterfallEnrichment } from './src/services/waterfallEnrichment.js';
 import { assertDatabaseIntact } from './src/services/dbGuard.js';
+import {
+  createLivenessHandler,
+  createReadinessHandler,
+  EXPECTED_SCHEMA_VERSION,
+} from './src/services/readiness.js';
 import { enrichLead, enqueueEnrichment, enrichBatch, getQueueItem, getEnrichmentStats, type EnrichmentInput, setDatabase } from './src/services/enrichmentEngine.js';
 import {
   checkEnrichmentCredits,
@@ -762,21 +767,43 @@ app.use('/api/verify', writeLimiter);             // canonical name; no handler 
 app.use('/api/verify-lead', writeLimiter);
 app.use('/api/pdpl', writeLimiter);               // covers /basis and /withdraw
 
-app.get("/api/health", (req, res) => {
-  const liveProvider = getLiveProviderInfo();
-  res.json({
-    status: "ok",
-    timestamp: new Date().toISOString(),
-    uptime: Math.round(process.uptime()),       // seconds since process start
-    version: APP_VERSION,
-    provider: liveProvider.provider,
-    db: (() => {
-      if (!db) return "initializing";
-      try { db.prepare('SELECT 1').get(); return "connected"; }
-      catch { return "disconnected"; }
-    })(),
-  });
-});
+// Liveness: proves the process is up and nothing about dependencies. It must
+// stay 200 even when the database is unreachable, or an orchestrator would
+// restart a healthy process on every database blip.
+app.get("/api/health", createLivenessHandler({ version: APP_VERSION }));
+
+// Readiness: 200 only when the database is reachable AND the schema is the
+// version this build expects; otherwise 503 with a named reason. A fresh boot
+// before the schema is applied, or with the database unreachable, reports
+// ready=false here instead of a bare failure.
+app.get("/api/health/ready", createReadinessHandler([
+  {
+    name: "database",
+    check: () => {
+      if (!db) return "database_not_initialized";
+      try {
+        db.prepare("SELECT 1").get();
+        return null;
+      } catch (error) {
+        return `database_unreachable: ${(error as Error).message}`;
+      }
+    },
+  },
+  {
+    name: "schema",
+    check: () => {
+      if (!db) return "database_not_initialized";
+      try {
+        const version = db.pragma("user_version", { simple: true }) as number;
+        return version === EXPECTED_SCHEMA_VERSION
+          ? null
+          : `schema_version_mismatch: expected ${EXPECTED_SCHEMA_VERSION}, found ${version}`;
+      } catch (error) {
+        return `schema_unreadable: ${(error as Error).message}`;
+      }
+    },
+  },
+]));
 
 // ===========================================================================
 // wave2/w2-server — live provider health + scoped driver service token
@@ -2211,14 +2238,14 @@ const adminDenied = (res: express.Response, error: string): void => {
 const requireAdmin = (req: express.Request, res: express.Response): boolean => {
   const adminSecret = process.env.LEADJIN_ADMIN_SECRET;
   if (!adminSecret) { res.status(503).json({ error: "admin access not configured — set LEADJIN_ADMIN_SECRET" }); return false; }
-  if (!safeSecretEqual(req.headers['x-admin-secret'], adminSecret)) { adminDenied(res, "forbidden"); return false; }
 
-  // Also require authenticated user with is_admin flag
+  // Authenticate first: an anonymous caller is 401, an authenticated
+  // non-admin is 403. The admin secret is an additional admin credential,
+  // not a substitute for a session.
   const user = getUserFromTokenCached(req);
-  if (!user || !user.is_admin) {
-    adminDenied(res, "admin access requires authenticated admin user");
-    return false;
-  }
+  if (!user) { res.status(401).json({ error: "unauthorized" }); return false; }
+  if (!user.is_admin) { adminDenied(res, "forbidden"); return false; }
+  if (!safeSecretEqual(req.headers['x-admin-secret'], adminSecret)) { adminDenied(res, "forbidden"); return false; }
 
   return true;
 };
@@ -3512,7 +3539,8 @@ app.get("/api/precrawl/stats", (req, res) => {
 
 app.post("/api/precrawl/start", async (req, res) => {
   // LJ-042: starts an operator-wide crawl; only an admin (secret header +
-  // is_admin session) may start one. A non-admin gets 403 ADMIN_REQUIRED.
+  // is_admin session) may start one. A non-admin gets 403 ADMIN_REQUIRED;
+  // anonymous gets 401.
   if (!requireAdmin(req, res)) return;
 
   const apiKey = process.env.GEMINI_API_KEY;
@@ -9215,7 +9243,7 @@ app.post('/api/jin/telegram/test', async (req, res) => {
 app.post('/api/jin/telegram/send', async (req, res) => {
   // LJ-038: this sends as the operator's bot to any chat id, so only an admin
   // (secret header + is_admin session) may use it. Any other authenticated
-  // user gets 403 with code ADMIN_REQUIRED; nothing is sent.
+  // user gets 403 with code ADMIN_REQUIRED; anonymous gets 401. Nothing is sent.
   if (!requireAdmin(req, res)) return;
   const chatId = req.body?.chat_id ?? telegramStatus(db).home_channel;
   if (!chatId) return res.status(400).json({ error: 'chat_id is required' });
@@ -9318,6 +9346,22 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
   const { status, code, error } = classifyApiError(err);
   res.status(status).json({ error, code });
 });
+
+// LJ-14.1: stamp the schema version after every table and migration above has
+// run, so the readiness probe never observes a schema this build did not
+// apply. A newer version is left alone: this build must not downgrade a
+// database it does not understand. A failure here must not take the process
+// down — the readiness probe reports it as a 503 with a named reason instead.
+let appliedSchemaVersion = 0;
+try {
+  appliedSchemaVersion = db.pragma("user_version", { simple: true }) as number;
+  if (appliedSchemaVersion < EXPECTED_SCHEMA_VERSION) {
+    db.pragma(`user_version = ${EXPECTED_SCHEMA_VERSION}`);
+    console.log(`[Schema] user_version set to ${EXPECTED_SCHEMA_VERSION} (was ${appliedSchemaVersion}).`);
+  }
+} catch (error) {
+  console.error('[Schema] could not read/write user_version; readiness will report the schema as not ready:', (error as Error).message);
+}
 
 // Export the app for the integration test harness, which listens on its own
 // port or (since LJ-010) calls the exported startServer() in-process. Production
