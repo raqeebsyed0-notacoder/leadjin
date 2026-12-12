@@ -219,7 +219,6 @@ export async function orchestrateLeadJourney(
   outreachLead: OutreachLead,
   outreachContext: OutreachContext,
   options: {
-    linkedinCookie?: string;
     messageType?: 'cold_email' | 'linkedin' | 'whatsapp';
     apiKey?: string;
     skipHunt?: boolean;
@@ -240,7 +239,7 @@ export async function orchestrateLeadJourney(
   // Module 1: Hunter
   if (!options.skipHunt) {
     try {
-      const hunt = await huntExecutives(domain, options.linkedinCookie, 3);
+      const hunt = await huntExecutives(domain, 3);
       result.huntResult = hunt;
       await processHuntResult(leadId, hunt, { verifyEmails: true, autoEnrich: false });
     } catch (error: any) {
