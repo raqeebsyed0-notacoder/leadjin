@@ -4,6 +4,7 @@ import { migration as pdplWorkspaceDataModel } from './0002_pdpl_workspace_data_
 import { migration as modelUsage } from './0003_model_usage';
 import { migration as tenantJurisdiction } from './0004_tenant_jurisdiction';
 import { migration as retentionAudit } from './0005_retention_audit';
+import { migration as bootRequiredColumns } from './0006_boot_required_columns';
 
 /**
  * L0.5 / L1.10 / L1.11 / L2.5 — Migration registry, ordered by version.
@@ -15,4 +16,5 @@ export const MIGRATIONS: ReadonlyArray<Migration> = [
   modelUsage,
   tenantJurisdiction,
   retentionAudit,
+  bootRequiredColumns,
 ];
