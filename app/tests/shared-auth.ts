@@ -1,18 +1,31 @@
-import request from 'supertest';
 import { readFileSync, writeFileSync } from 'fs';
 import { resolve } from 'path';
+import { createTestUser } from './test-user';
 
-const API_URL = process.env.API_URL || 'http://localhost:3001';
 const cachePath = resolve(__dirname, '.auth-cache.json');
 
+function readCache(): { email: string; password: string; token: string } {
+  try {
+    return JSON.parse(readFileSync(cachePath, 'utf-8')) as {
+      email: string;
+      password: string;
+      token: string;
+    };
+  } catch {
+    throw new Error(
+      `shared auth cache missing or unreadable at ${cachePath}: run the suite through the vitest ` +
+        'global setup (it creates the isolated user), or call createTestUser() directly',
+    );
+  }
+}
+
 export function getSharedToken(): string {
-  const data = JSON.parse(readFileSync(cachePath, 'utf-8'));
-  return data.token;
+  return readCache().token;
 }
 
 export function getSharedCredentials(): { email: string; password: string } {
-  const data = JSON.parse(readFileSync(cachePath, 'utf-8'));
-  return { email: data.email, password: data.password };
+  const { email, password } = readCache();
+  return { email, password };
 }
 
 export function setSharedToken(token: string): void {
@@ -22,18 +35,14 @@ export function setSharedToken(token: string): void {
 }
 
 /**
- * Register a unique user and return their token.
+ * Register a unique user through the guarded helper and return their token.
  * Use this only in auth tests that specifically need a fresh registration.
+ *
+ * The helper refuses to create a user when the target is the live runtime or
+ * the resolved database is the live database, so this cannot drift back to
+ * registering against :3001 or a production database.
  */
 export async function registerAndGetToken(): Promise<string> {
-  const email = `test_${Date.now()}_${Math.random().toString(36).slice(2)}@leadjin-test.com`;
-  const password = 'TestPassword123!';
-  const res = await request(API_URL)
-    .post('/api/auth/register')
-    .send({ email, password });
-  if (res.body.token) return res.body.token;
-  const loginRes = await request(API_URL)
-    .post('/api/auth/login')
-    .send({ email, password });
-  return loginRes.body.token || '';
+  const user = await createTestUser();
+  return user.token;
 }

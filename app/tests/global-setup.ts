@@ -1,111 +1,115 @@
-import request from 'supertest';
+import { spawn } from 'child_process';
 import { mkdirSync, writeFileSync } from 'fs';
 import { dirname, resolve } from 'path';
+import { setTimeout as sleep } from 'timers/promises';
 import { ADMIN_SECRET } from './admin-secret';
+import {
+  resolveHarnessTarget,
+  assertIsolatedTestTarget,
+  assertTestUserDatabaseIsNotLive,
+  type HarnessTarget,
+} from './harness-target';
+import { createTestUser } from './test-user';
 
-const API_URL = process.env.API_URL || 'http://localhost:3001';
-const ISOLATED = Boolean(process.env.API_URL);
+const CACHE_PATH = resolve(__dirname, '.auth-cache.json');
+const SERVER_PATH = resolve(__dirname, '../server.ts');
+
+async function healthy(apiUrl: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${apiUrl}/api/health`);
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function spawnThrowaway(target: HarnessTarget): Promise<void> {
+  const healthUrl = `${target.apiUrl}/api/health`;
+  const childEnv: NodeJS.ProcessEnv = {
+    ...process.env,
+    DATABASE_PATH: target.databasePath,
+    PORT: String(target.apiPort),
+    NODE_ENV: 'test',
+    LEADJIN_ADMIN_SECRET: ADMIN_SECRET,
+    LEADJIN_RATE_LIMIT_MAX: process.env.LEADJIN_RATE_LIMIT_MAX || '100000',
+    // Test-only trusted proxy hop (see the header comment on the old setup):
+    // the hardening lane drives a test-only reverse proxy from 127.0.0.2.
+    LEADJIN_TRUSTED_PROXIES: process.env.LEADJIN_TRUSTED_PROXIES || '127.0.0.2',
+    // Ensure the founder check can evaluate in test mode so the authLimiter
+    // skip predicate does not throttle the suite when FOUNDER_EMAIL is unset.
+    FOUNDER_EMAIL: process.env.FOUNDER_EMAIL || 'founder@leadjin.test',
+  };
+  // `VITEST` is set by the runner and would be inherited by this child; it is
+  // stripped so no runner-scoped flag can suppress the throwaway service's own
+  // listen. `NODE_ENV=test` is the intended mode here and stays.
+  // The harness owns the rate-limit ceiling explicitly: it boots a throwaway
+  // test server, so it raises the ceiling with LEADJIN_RATE_LIMIT_MAX rather
+  // than inferring a test ceiling from NODE_ENV inside server.ts. The flag
+  // only ever raises the production default of 100; unset, production keeps
+  // its own limit. The flag is read by the server at module load and cannot
+  // be set by a request.
+  delete childEnv.VITEST;
+
+  const proc = spawn('npx', ['tsx', SERVER_PATH], {
+    env: childEnv,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    detached: true,
+  });
+  const log: string[] = [];
+  proc.stdout?.on('data', (chunk: Buffer) => log.push(chunk.toString()));
+  proc.stderr?.on('data', (chunk: Buffer) => log.push(chunk.toString()));
+
+  // Wait for the throwaway service to accept connections, and fail loudly with
+  // its own boot log if it never does: a silent proceed leaves the whole suite
+  // authing against whatever else happens to hold the port.
+  let up = false;
+  for (let i = 0; i < 180 && !up; i += 1) {
+    await sleep(500);
+    up = await healthy(healthUrl);
+  }
+  if (!up) {
+    try {
+      if (proc.pid) process.kill(-proc.pid, 'SIGKILL');
+    } catch {
+      /* already gone */
+    }
+    throw new Error(
+      `throwaway service on ${healthUrl} did not become healthy in 30s\n` +
+        `server log tail:\n${log.slice(-40).join('')}`,
+    );
+  }
+}
 
 export default async function setup() {
-  if (ISOLATED) {
-    // Start the throwaway LeadJin service with its own database (test-gate1.db)
-    // on its own port so the acceptance tests never touch the live runtime DB.
-    const { spawn } = await import('child_process');
-    const { setTimeout: sleep } = await import('timers/promises');
-    const SERVER_PATH = resolve(__dirname, '../server.ts');
-    const PORT = new URL(API_URL).port;
-    const healthUrl = `http://localhost:${PORT}/api/health`;
-    const healthy = async (): Promise<boolean> => {
-      try {
-        const res = await fetch(healthUrl);
-        return res.ok;
-      } catch {
-        return false;
-      }
-    };
-    // CI starts the service in its own step and exports API_URL at it, so this
-    // branch attaches to that service. A throwaway service is started only when
-    // nothing answers on the target port; starting one anyway would race the
-    // running service for the port and die with a swallowed EADDRINUSE.
-    if (!(await healthy())) {
-      // Honor TEST_DB_PATH when set (tests read the same path), else the
-      // throwaway fixture database. The harness also declares 127.0.0.2 as a
-      // trusted proxy so the hardening lane can drive a test-only reverse proxy
-      // from that loopback alias; direct test clients use 127.0.0.1 and are not
-      // trusted, which is what the proxy-rating test asserts.
-      const dbPath = process.env.TEST_DB_PATH
-        ? resolve(process.env.TEST_DB_PATH)
-        : resolve(__dirname, '../data/test-gate1.db');
-      // The fixture directory may be absent on a fresh checkout; the server exits
-      // fatally when its DATABASE_PATH directory does not exist.
-      mkdirSync(dirname(dbPath), { recursive: true });
-      // `VITEST` is set by the runner and would be inherited by this child; it is
-      // stripped so no runner-scoped flag can suppress the throwaway service's own
-      // listen. `NODE_ENV=test` is the intended mode here and stays.
-      // The harness owns the rate-limit ceiling explicitly: it boots a throwaway
-      // test server, so it raises the ceiling with LEADJIN_RATE_LIMIT_MAX rather
-      // than inferring a test ceiling from NODE_ENV inside server.ts. The flag
-      // only ever raises the production default of 100; unset, production keeps
-      // its own limit. The flag is read by the server at module load and cannot
-      // be set by a request.
-      const childEnv: NodeJS.ProcessEnv = {
-        ...process.env,
-        DATABASE_PATH: dbPath,
-        PORT,
-        NODE_ENV: 'test',
-        LEADJIN_ADMIN_SECRET: ADMIN_SECRET,
-        LEADJIN_RATE_LIMIT_MAX: process.env.LEADJIN_RATE_LIMIT_MAX || '100000',
-        // Test-only trusted proxy hop (see the header comment on this file).
-        LEADJIN_TRUSTED_PROXIES: process.env.LEADJIN_TRUSTED_PROXIES || '127.0.0.2',
-        // Ensure the founder check can evaluate in test mode so the authLimiter
-        // skip predicate does not throttle the suite when FOUNDER_EMAIL is unset.
-        FOUNDER_EMAIL: process.env.FOUNDER_EMAIL || 'founder@leadjin.test',
-      };
-      delete childEnv.VITEST;
-      const proc = spawn('npx', ['tsx', SERVER_PATH], {
-        env: childEnv,
-        stdio: ['ignore', 'pipe', 'pipe'],
-        detached: true,
-      });
-      const log: string[] = [];
-      proc.stdout?.on('data', (chunk: Buffer) => log.push(chunk.toString()));
-      proc.stderr?.on('data', (chunk: Buffer) => log.push(chunk.toString()));
-      // Wait for the throwaway service to accept connections, and fail loudly with
-      // its own boot log if it never does: a silent proceed leaves the whole suite
-      // authing against whatever else happens to hold the port.
-      let up = false;
-      for (let i = 0; i < 60 && !up; i += 1) {
-        await sleep(500);
-        up = await healthy();
-      }
-      if (!up) {
-        try {
-          if (proc.pid) process.kill(-proc.pid, 'SIGKILL');
-        } catch {
-          /* already gone */
-        }
-        throw new Error(
-          `throwaway service on ${healthUrl} did not become healthy in 30s\n` +
-            `server log tail:\n${log.slice(-40).join('')}`,
-        );
-      }
-    }
-  }
-  const email = `test_${Date.now()}_${Math.random().toString(36).slice(2)}@leadjin-test.com`;
-  const password = 'TestPassword123!';
+  // Resolve and guard BEFORE booting anything or creating anyone.
+  const target = await resolveHarnessTarget();
+  assertIsolatedTestTarget(target);
+  assertTestUserDatabaseIsNotLive(target.databasePath);
 
-  const res = await request(API_URL)
-    .post('/api/auth/register')
-    .send({ email, password });
+  // Publish the one target to every worker and to the server child, so no test
+  // module can re-derive :3001 or a repository database.
+  process.env.LEADJIN_TEST_API_URL = target.apiUrl;
+  process.env.LEADJIN_TEST_DB_PATH = target.databasePath;
+  process.env.LEADJIN_TEST_TARGET_GENERATED = target.generated ? '1' : '0';
+  if (target.generated) process.env.NODE_ENV = 'test';
 
-  let token = res.body.token;
-  if (!token) {
-    const loginRes = await request(API_URL)
-      .post('/api/auth/login')
-      .send({ email, password });
-    token = loginRes.body.token;
+  console.log(
+    `[harness] isolated target: api=${target.apiUrl} db=${target.databasePath}` +
+      (target.generated ? ' (ephemeral default)' : ' (explicit)'),
+  );
+
+  // CI starts the service in its own step and exports API_URL at it, so this
+  // branch attaches to that service. A throwaway service is started only when
+  // nothing answers on the target port; starting one anyway would race the
+  // running service for the port and die with a swallowed EADDRINUSE.
+  if (!(await healthy(target.apiUrl))) {
+    // The fixture directory may be absent on a fresh checkout; the server exits
+    // fatally when its DATABASE_PATH directory does not exist.
+    mkdirSync(dirname(target.databasePath), { recursive: true });
+    await spawnThrowaway(target);
   }
 
-  const cachePath = resolve(__dirname, '.auth-cache.json');
-  writeFileSync(cachePath, JSON.stringify({ email, password, token }));
+  // Creates the shared user through the guarded helper (both guards run again).
+  const user = await createTestUser();
+  writeFileSync(CACHE_PATH, JSON.stringify(user));
 }

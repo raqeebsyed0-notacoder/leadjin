@@ -2,7 +2,8 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import request from 'supertest';
 import { getSharedToken } from './shared-auth';
 
-const API_URL = process.env.API_URL || 'http://localhost:3001';
+import { harnessApiUrl } from './harness-target';
+const API_URL = harnessApiUrl();
 
 describe('Credits API Tests', () => {
   let token: string;
