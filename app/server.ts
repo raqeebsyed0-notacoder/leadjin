@@ -772,18 +772,40 @@ const replyOnceSend = (res: express.Response) => (status: number, body: unknown)
 // is clamped; it can never create more workers than this cap.
 const BULK_ENRICH_MAX_CONCURRENCY = 5;
 
+// --- Rate limiting configuration -------------------------------------------
+// Production ceiling, unchanged: 100 requests per 15-minute window per client
+// IP for both the auth limiter and the write limiter below. This is the value
+// used whenever LEADJIN_RATE_LIMIT_MAX is unset.
+const PRODUCTION_RATE_LIMIT_MAX = 100;
+
+/**
+ * Explicit, harness-owned override for the rate-limit ceiling.
+ *
+ * The intent is not inferred from NODE_ENV: the CI harness boots its throwaway
+ * test server with LEADJIN_RATE_LIMIT_MAX set to a high ceiling, so a full suite
+ * that registers and logs in many accounts from one IP is not stopped by the
+ * production limit. It is read once, at module load, from process.env — never
+ * from a request, header or body — and it may only RAISE the ceiling: a value
+ * that is not a positive integer above PRODUCTION_RATE_LIMIT_MAX is ignored, so
+ * the flag cannot lower or otherwise weaken production.
+ *
+ * Leave it unset in production: the ceiling stays exactly 100.
+ */
+const configuredRateLimitMax = Number(process.env.LEADJIN_RATE_LIMIT_MAX);
+const RATE_LIMIT_MAX =
+  Number.isFinite(configuredRateLimitMax) &&
+  configuredRateLimitMax > PRODUCTION_RATE_LIMIT_MAX
+    ? Math.floor(configuredRateLimitMax)
+    : PRODUCTION_RATE_LIMIT_MAX;
+
 // --- Rate Limiting for Auth Endpoints ---
 // Strict limiter for login/register/password reset only (not for /me or /google/*)
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: process.env.NODE_ENV === 'test' ? 100000 : 100,
+  max: RATE_LIMIT_MAX,
   message: { error: 'Too many requests, please try again in 15 minutes.' },
   skip: (req) => {
     const email = req.body?.email;
-    // In test mode the ceiling is already 10000; skip the founder predicate so
-    // the rate limit does not throttle the test suite. The production founder
-    // check still applies when NODE_ENV !== 'test'.
-    if (process.env.NODE_ENV === 'test') return true;
     // A non-string email is a malformed request, not a founder. Throw a named
     // error instead of silently deciding the skip (the old predicate let a raw
     // TypeError escape as an unclassified 500).
@@ -796,12 +818,10 @@ const authLimiter = rateLimit({
     return isFounder(email);
   },
 });
-if (process.env.NODE_ENV !== 'test') {
-  app.use('/api/auth/login', authLimiter);
-  app.use('/api/auth/register', authLimiter);
-  app.use('/api/auth/forgot', authLimiter);
-  app.use('/api/auth/reset', authLimiter);
-}
+app.use('/api/auth/login', authLimiter);
+app.use('/api/auth/register', authLimiter);
+app.use('/api/auth/forgot', authLimiter);
+app.use('/api/auth/reset', authLimiter);
 
 // --- Rate limiting for write endpoints (P01) ---
 // These are the authenticated write routes that accept or spend client data:
@@ -811,10 +831,12 @@ if (process.env.NODE_ENV !== 'test') {
 // login/reset flood cannot exhaust the write budget, and a single write flood
 // cannot exhaust the auth budget.
 // Test builds allow a high ceiling: the suite sends many writes through one
-// process and must not depend on the production window.
+// process and must not depend on the production window. The ceiling comes from
+// LEADJIN_RATE_LIMIT_MAX (see above); with no flag it stays at the production
+// value of 100.
 const writeLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: process.env.NODE_ENV === 'test' ? 10000 : 100,
+  max: RATE_LIMIT_MAX,
   // Write verbs only. Several of these prefixes also own GET siblings
   // (/api/crm/status, /api/crm/history, /api/pdpl/check, /api/pdpl/send-sites)
   // that must stay readable; skipping GET/HEAD keeps the limit on writes.
