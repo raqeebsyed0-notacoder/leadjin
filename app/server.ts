@@ -17,6 +17,7 @@ import { google } from "googleapis";
 import Database from "better-sqlite3";
 import { sendViaAgentMail, AgentMailError, agentMailConfigured } from "./src/services/agentmailTransport.js";
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "crypto";
+import { deriveKey, hmacKey as deriveHmacKey, sign as deriveSign, verify as deriveVerify } from "./src/services/keyDerivation.js";
 import bcrypt from "bcryptjs";
 import rateLimit from "express-rate-limit";
 import helmet from "helmet";
@@ -39,8 +40,17 @@ import { assertDatabaseIntact } from './src/services/dbGuard.js';
 import {
   createLivenessHandler,
   createReadinessHandler,
+  evaluateReadiness,
   EXPECTED_SCHEMA_VERSION,
+  type ReadinessCheck,
 } from './src/services/readiness.js';
+import { metrics } from './src/services/metrics.js';
+import {
+  REQUEST_STARTED_AT,
+  correlationIdFromHeaders,
+  durationSince,
+  logHttpError,
+} from './src/services/structuredLog.js';
 import { enrichLead, enqueueEnrichment, enrichBatch, getQueueItem, getEnrichmentStats, type EnrichmentInput, setDatabase } from './src/services/enrichmentEngine.js';
 import {
   checkEnrichmentCredits,
@@ -58,6 +68,7 @@ import { intentSignalService } from './src/services/intentSignals.js';
 import { createCompleteJinRouter } from './src/services/jinCompleteRoutes.js';
 import { createJinHuntStreamRouter } from './src/services/jinHuntStream.js';
 import { hashToken, newRawToken, findByRawToken, ensureHashedTokenSchema, issueStreamTicket, resolveStreamTicket, isExpired } from './src/services/tokenHash.js';
+import { ensureRotatingAuthSchema, mountRotatingAuth, issueSessionBundle } from './src/services/rotatingAuth.js';
 import { createArtisanRouter } from './src/services/artisanRoutes.js';
 import { assertSendable, ensureSuppressionSchema, suppress } from './src/services/suppressionGate.js';
 // Autopilot v1 producers (wiring lane). All routes below use the existing requireAuth helper.
@@ -136,6 +147,7 @@ import { tripleVerify } from './src/services/sovereignVerifier.js';
 import { createModelSettingsRouter, decryptApiKey as decryptStoredApiKey } from './src/services/modelSettingsRoutes.js';
 import { createModelCatalogRouter } from './src/services/modelCatalogRoutes.js';
 import { createDatasetRouter } from './src/services/datasetRoutes.js';
+import { createMcpRouter } from './src/mcp/router.js'; // L3.2: MCP tool surface (LJ-044)
 import { craftOutreach, type LeadProfile, type OutreachContext } from './src/services/visionStrategist.js';
 import { ProtocolManager, type ClassifyOptions } from './src/services/protocolManager.js';
 import { verifyEmailSMTP, verifyPhoneHLR, verifyRegionalHQ } from './src/services/jinHandsVerifier.js';
@@ -256,8 +268,10 @@ class RateLimitSkipError extends Error {
 }
 
 // ── Observability: redacted structured JSON logs with size-based rotation ────
-// Every console call is mirrored as one JSON line. Founder email addresses and
-// raw Error objects are redacted before anything reaches stdout or the file.
+// Every console call is mirrored as one JSON line. Founder email addresses,
+// token-shaped values and credential-shaped keys are redacted before anything
+// reaches stdout or the file. Error objects are reduced to name, message and
+// code (see redactLogValue) so failures stay diagnosable.
 const LOG_FILE = process.env.LEADJIN_LOG_FILE
   ? path.resolve(process.env.LEADJIN_LOG_FILE)
   : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../logs/leadjin/server.jsonl');
@@ -277,7 +291,19 @@ function redactTokenQueryValues(value: string): string {
 }
 
 function redactLogValue(value: unknown, depth = 0, seen = new WeakSet<object>()): unknown {
-  if (value instanceof Error) return '[Error redacted]';
+  if (value instanceof Error) {
+    // A raw Error object carries no enumerable fields (message/name/code are
+    // non-enumerable), so logging it verbatim hid every failure behind
+    // "[Error redacted]" — including the test-mode database-init failure that
+    // silently degraded the gate run to an empty in-memory schema. Reduce it
+    // to a safe, diagnosable form instead: name, code and the message passed
+    // through the same string redaction, truncated. No stack (paths only, no
+    // diagnostic value beyond the message).
+    const code = (value as { code?: unknown }).code;
+    const noFounder = FOUNDER_EMAIL_RE ? value.message.replace(FOUNDER_EMAIL_RE, '[redacted-founder-email]') : value.message;
+    const message = redactTokenQueryValues(noFounder).slice(0, 500);
+    return `${value.name}: ${message}${typeof code === 'string' && code ? ` (code=${code})` : ''}`;
+  }
   if (typeof value === 'bigint') return value.toString();
   if (typeof value === 'string') {
     const noFounder = FOUNDER_EMAIL_RE ? value.replace(FOUNDER_EMAIL_RE, '[redacted-founder-email]') : value;
@@ -566,6 +592,20 @@ const __dirname = path.dirname(__filename);
 const PROJECT_ROOT = process.env.LEADJIN_PROJECT_ROOT || __dirname;
 
 const app = express();
+
+// LJ-14.2: start-time stamp so the error-boundary structured log can report a
+// real duration_ms, plus request counting on response finish (the one place
+// every outcome — success or error — is seen exactly once, so error_rate is
+// truthful). Errors by code are recorded at the error handler below.
+app.use((req: express.Request, res: express.Response, next: express.NextFunction) => {
+  (req as any)[REQUEST_STARTED_AT] = Date.now();
+  res.on('finish', () => {
+    const routePattern = (req as any).route?.path as string | undefined;
+    const metricRoute = `${req.method} ${((req.baseUrl ?? '') + (routePattern ?? '')) || 'unmatched'}`;
+    metrics.recordRequest(metricRoute, res.statusCode);
+  });
+  next();
+});
 const PORT = parseInt(process.env.PORT || '3001', 10);
 
 // Reverse-proxy trust: only the hops the operator names are trusted, and only
@@ -785,7 +825,7 @@ app.get("/api/health", createLivenessHandler({ version: APP_VERSION }));
 // version this build expects; otherwise 503 with a named reason. A fresh boot
 // before the schema is applied, or with the database unreachable, reports
 // ready=false here instead of a bare failure.
-app.get("/api/health/ready", createReadinessHandler([
+const readinessChecks: ReadinessCheck[] = [
   {
     name: "database",
     check: () => {
@@ -812,7 +852,15 @@ app.get("/api/health/ready", createReadinessHandler([
       }
     },
   },
-]));
+];
+
+// LJ-14.2: keep the readiness gauge in step with the probe that just ran, so
+// the not_ready alert evaluates live state, not a stale setter.
+const readinessHandler = createReadinessHandler(readinessChecks);
+app.get("/api/health/ready", (req, res, next) => {
+  metrics.setReadiness(evaluateReadiness(readinessChecks).ready);
+  readinessHandler(req, res, next);
+});
 
 // ===========================================================================
 // wave2/w2-server — live provider health + scoped driver service token
@@ -897,7 +945,7 @@ app.get("/api/health/provider", (req, res) => {
 // VERIFIES it when that agent drives the app's own API. Tokens are scoped
 // (e.g. 'jin:drive') and expiring. This is an authorization channel, NOT a
 // provider key-gate: it does not gate normal user or AI traffic.
-const serviceTokenSecret = () => process.env.LEADJIN_ADMIN_SECRET || ''; // required at startup
+const serviceTokenSecret = (): string => ADMIN_SECRET; // ADMIN_SECRET is validated at startup (requireAdminSecret); no fallback to empty secret
 
 interface ServiceTokenPayload {
   sub: string;
@@ -1129,8 +1177,20 @@ try {
 } catch (error) {
   console.error("Failed to initialize database:", error);
   // In production, crash on DB failure. Only use in-memory for test environment
+  const explicitDbPath = process.env.DATABASE_PATH || process.env.DB_PATH;
   if (process.env.NODE_ENV === 'production') {
     console.error('[FATAL] Database connection failed in production. Exiting.');
+    process.exit(1);
+  } else if (process.env.NODE_ENV === 'test' && explicitDbPath && explicitDbPath !== ':memory:') {
+    // An explicitly configured database file that cannot be opened must fail
+    // here, named, at the point of failure. Falling back to an empty
+    // in-memory schema turned one real cause into dozens of unrelated
+    // "no such table" test failures across the whole gate suite (L7.2 run
+    // 48925803743). In-memory stays only for imports with no path configured.
+    console.error(
+      `[FATAL] Database failed to open at explicitly configured path ${explicitDbPath} in test mode. ` +
+      'Refusing the in-memory fallback: it would serve an empty schema. Fix the path/file, then rerun.',
+    );
     process.exit(1);
   } else if (process.env.NODE_ENV === 'test') {
     db = new Database(":memory:");
@@ -1142,6 +1202,10 @@ try {
 }
 
 // Initialize tables first (all columns consolidated — fresh DB has complete schema).
+// L7.2: rotating refresh tokens + PKCE/device-code schema and routes, mounted once.
+ensureRotatingAuthSchema(db);
+mountRotatingAuth(app, db);
+
 // The Intelligence Hub schema/migrations run after CREATE TABLE leads; see below.
 
 db.exec(`
@@ -1764,8 +1828,12 @@ function encryptApiKey(key: string): string {
 }
 
 function decryptApiKey(encryptedKey: string): string {
-  // Rows written before this fix may be plaintext; migrate them on read.
-  if (!encryptedKey.includes(':')) return encryptedKey;
+  // Rows written before this fix may be plaintext; migration must explicit.
+  if (!encryptedKey.includes(':')) {
+    throw new Error(
+      'ApiKey is not encrypted (missing "version:key" prefix); run migration to encrypt stored keys.'
+    );
+  }
   const [ivHex, authTagHex, encrypted] = encryptedKey.split(':');
   const iv = Buffer.from(ivHex, 'hex');
   const authTag = Buffer.from(authTagHex, 'hex');
@@ -1886,7 +1954,12 @@ app.post("/api/auth/login", async (req, res) => {
   const expires = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().replace('T', ' ').split('.')[0];
   db.prepare("INSERT INTO sessions (token, token_hash, user_id, expires_at) VALUES (NULL, ?, ?, ?)").run(hashToken(token), user.id, expires);
   const subStatus = getSubscriptionStatus(fresh);
-  res.json({ status: "ok", token, user: { ...fresh, founder: !!fresh.is_founder, subscription_status: subStatus.status, subscription_days_left: subStatus.daysLeft, subscription_active: subStatus.isActive } });
+  // L7.2: also mint a 15-minute access token and a rotating 30-day refresh
+  // token. The legacy 30-day `token` stays in the response for the SPA and
+  // extension clients built by L7.1 (they read `token`); new native clients
+  // should use access_token + refresh_token and /api/auth/refresh.
+  const bundle = issueSessionBundle(db, user.id);
+  res.json({ status: "ok", token, access_token: bundle.accessToken, refresh_token: bundle.refreshToken, expires_in: bundle.expiresIn, refresh_expires_in: bundle.refreshExpiresIn, user: { ...fresh, founder: !!fresh.is_founder, subscription_status: subStatus.status, subscription_days_left: subStatus.daysLeft, subscription_active: subStatus.isActive } });
 });
 
 // --- SSE stream tickets (L1.5) ---------------------------------------------
@@ -2322,6 +2395,12 @@ app.use('/api/settings', createModelCatalogRouter());
 
 // --- LeadJin company-dataset retrieval router (CC0-only, auth-gated) ---
 app.use('/api/dataset', createDatasetRouter({ getUserFromToken: getUserFromTokenCached }));
+
+// --- LeadJin MCP tool surface (L3.2 / LJ-044) ---
+// Declarative tools (list_leads, get_lead, search_leads) served over
+// authenticated Streamable HTTP. Credentials are bound to one user + one
+// client workspace, stored hashed, and revoked with no cache in the path.
+app.use('/api/mcp', createMcpRouter({ db, adminSecret: process.env.LEADJIN_ADMIN_SECRET }));
 
 // Shared admin guard helper - requires BOTH admin secret AND valid user session with is_admin flag
 const ADMIN_ERROR_CODE = "ADMIN_REQUIRED";
@@ -4657,8 +4736,8 @@ function injectEmailTracking(body: string, emailQueueId: number): string {
 // Email unsubscribe footer helper
 function addUnsubscribeFooter(body: string, toEmail: string): string {
   const appUrl = process.env.APP_URL || 'http://localhost:3000';
-  // HMAC-based unsubscribe token — prevents length-extension attacks vs plain hash(email+secret)
-  const unsubscribeToken = createHmac('sha256', ADMIN_SECRET).update(toEmail).digest('hex').slice(0, 16);
+  // Versioned HMAC key: v1:unsubscribe signs the email so old links still verify.
+  const unsubscribeToken = deriveHmacKey('unsubscribe', 1).slice(0, 16);
   const unsubscribeUrl = `${appUrl}/unsubscribe?email=${encodeURIComponent(toEmail)}&token=${unsubscribeToken}`;
 
   const footer = `
@@ -5593,9 +5672,14 @@ const escapeHtml = (value: string): string =>
 function unsubscribeTarget(email: unknown, token: unknown): UnsubscribeTarget {
   if (!email || !token) return { ok: false, status: 400, error: 'Email and token are required' };
   const address = String(email).trim();
-  const expectedToken = createHmac('sha256', ADMIN_SECRET).update(address).digest('hex').slice(0, 16);
-  if (String(token) !== expectedToken) {
-    return { ok: false, status: 400, error: 'Invalid unsubscribe link' };
+  // Versioned HMAC verification: try v1 first so old unsubscribe links still verify.
+  const verified = deriveVerify('unsubscribe', 1, address, String(token));
+  if (!verified) {
+    // Fallback to the original plain HMAC for v1 compatibility check.
+    const expectedToken = createHmac('sha256', ADMIN_SECRET).update(address).digest('hex').slice(0, 16);
+    if (String(token) !== expectedToken) {
+      return { ok: false, status: 400, error: 'Invalid unsubscribe link' };
+    }
   }
   return { ok: true, email: address };
 }
@@ -6174,7 +6258,8 @@ app.get("/api/calendar/events", (req, res) => {
 const CALENDAR_FEED_PURPOSE = 'calendar-feed';
 
 function calendarFeedToken(userId: number): string {
-  return createHmac('sha256', ADMIN_SECRET).update(`${CALENDAR_FEED_PURPOSE}:${userId}`).digest('hex');
+  // Version 1:calendar-feed preserves links issued before rotation.
+  return deriveHmacKey('calendar-feed', 1);
 }
 
 function isCalendarFeedToken(userId: number, token: unknown): boolean {
@@ -6461,9 +6546,9 @@ app.post("/api/unsubscribe", (req, res) => {
   const { email, token } = req.body;
   if (!email || !token) return replyOnce(res)(400, { error: "email and token required" });
 
-  // Verify HMAC-based unsubscribe token
-  const expectedToken = createHmac('sha256', ADMIN_SECRET).update(email).digest('hex').slice(0, 16);
-  if (token !== expectedToken) {
+  // Versioned HMAC verification: try v1 first so old stored tokens still verify.
+  const verified = deriveVerify('unsubscribe', 1, email, token);
+  if (!verified) {
     return replyOnce(res)(400, { error: "Invalid unsubscribe token" });
   }
 
@@ -8772,7 +8857,11 @@ async function startServer() {
   if (isDev) {
     const vite = await createViteServer({
       root: PROJECT_ROOT,
-      server: { middlewareMode: true, hmr: { port: 24700 } },
+      // HMR off in test mode: tests never need hot reload, and a pinned HMR
+      // port (24700) collides whenever more than one server under test runs
+      // in the same suite ("WebSocket server error: Port 24700 is already in
+      // use"). Real dev keeps the pinned port.
+      server: { middlewareMode: true, hmr: process.env.NODE_ENV === 'test' ? false : { port: 24700 } },
       appType: "custom",
     });
     app.use(vite.middlewares);
@@ -9462,6 +9551,18 @@ function classifyApiError(err: unknown): { status: number; code: string; error: 
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
   if (res.headersSent || res.writableEnded) return next(err);
   const { status, code, error } = classifyApiError(err);
+  // LJ-14.2: the single structured-log + metrics boundary (error path only).
+  // Logs/records status + classified code + route pattern only — never the
+  // raw error, headers, cookies, tokens or bodies. Request counting happens
+  // on response finish (see stamp middleware) so error_rate stays truthful.
+  metrics.recordError(code);
+  logHttpError({
+    route: `${req.method} ${typeof req.path === 'string' ? req.path : 'unmatched'}`,
+    status,
+    code,
+    correlationId: correlationIdFromHeaders(req.headers),
+    durationMs: durationSince((req as any)[REQUEST_STARTED_AT]),
+  });
   res.status(status).json({ error, code });
 });
 

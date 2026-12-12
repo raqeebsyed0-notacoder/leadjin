@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>LeadJin — Offline</title>
+    <meta name="theme-color" content="#12141A" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="LeadJin" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <style>
+      :root {
+        color-scheme: dark;
+        --surface: #12141a;
+        --raised: #191c24;
+        --text: #eceff4;
+        --muted: #a7b0bf;
+        --accent: #4b9bff;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: var(--surface);
+        color: var(--text);
+        font-family: "Inter", "Noto Kufi Arabic", system-ui, -apple-system, sans-serif;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      main {
+        width: 100%;
+        max-width: 420px;
+        background: var(--raised);
+        border: 1px solid #2e3440;
+        border-radius: 16px;
+        padding: 28px 24px;
+        text-align: center;
+      }
+
+      .mark {
+        width: 56px;
+        height: 56px;
+        margin: 0 auto 16px;
+        display: block;
+      }
+
+      h1 {
+        margin: 0 0 8px;
+        font-size: 20px;
+        font-weight: 600;
+        letter-spacing: 0.01em;
+      }
+
+      p {
+        margin: 0 0 20px;
+        font-size: 14px;
+        color: var(--muted);
+      }
+
+      .status {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--accent);
+        margin-bottom: 14px;
+      }
+
+      .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--accent);
+        box-shadow: 0 0 0 3px rgba(75, 155, 255, 0.18);
+      }
+
+      button {
+        appearance: none;
+        border: 0;
+        border-radius: 10px;
+        padding: 12px 20px;
+        min-height: 44px;
+        font: inherit;
+        font-size: 14px;
+        font-weight: 600;
+        color: #0b121a;
+        background: var(--accent);
+        cursor: pointer;
+      }
+
+      button:active {
+        transform: translateY(1px);
+      }
+
+      .hint {
+        margin: 16px 0 0;
+        font-size: 12px;
+        color: #7c8697;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <svg class="mark" viewBox="0 0 512 512" role="img" aria-label="LeadJin">
+        <rect width="512" height="512" rx="112" fill="#12141a" />
+        <circle cx="256" cy="208" r="86" fill="none" stroke="#4b9bff" stroke-width="16" />
+        <path d="M180 288 Q256 352 332 288" fill="none" stroke="#4b9bff" stroke-width="14" stroke-linecap="round" />
+        <circle cx="256" cy="208" r="16" fill="#4b9bff" />
+        <line x1="256" y1="224" x2="256" y2="288" stroke="#4b9bff" stroke-width="12" stroke-linecap="round" />
+        <line x1="222" y1="252" x2="290" y2="252" stroke="#4b9bff" stroke-width="12" stroke-linecap="round" />
+      </svg>
+
+      <div class="status"><span class="dot" aria-hidden="true"></span> Offline</div>
+      <h1>You’re offline</h1>
+      <p>
+        LeadJin couldn’t reach the server. Your work is saved on this device when
+        there’s a connection — reconnect and reopen this app to continue.
+      </p>
+      <button type="button" onclick="location.reload()">Try again</button>
+      <p class="hint">If this persists, check your connection and sign in again.</p>
+    </main>
+  </body>
+</html>

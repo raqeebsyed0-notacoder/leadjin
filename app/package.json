@@ -19,6 +19,7 @@
     "db:rollback": "tsx scripts/migrate-cli.ts down",
     "db:migrate:status": "tsx scripts/migrate-cli.ts status",
     "db:retention": "tsx scripts/retention-cli.ts",
+    "test:pwa": "vitest run --config vitest.pwa.config.ts",
     "test:paths": "vitest run --config vitest.config.paths.test.ts",
     "test:watch": "vitest",
     "lint": "tsc --noEmit",
