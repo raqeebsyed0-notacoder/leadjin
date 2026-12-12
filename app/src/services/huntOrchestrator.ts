@@ -867,7 +867,7 @@ function storeLead(
         email_verified, status, source_url, created_at,
         verified_real, provenance_url, city, company_domain,
         linkedin, evidence_urls, vision_2030_program, majlis_tips
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     const now = new Date().toISOString();
@@ -882,7 +882,7 @@ function storeLead(
     stmt.run(
       lead.lead_id,
       userId,
-      tenantIdForUser(db, userId),
+      tenantIdForUser(db, userId ?? 0),
       lead.decision_maker.name,
       lead.decision_maker.role,
       lead.company_name,

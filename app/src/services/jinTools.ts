@@ -273,7 +273,7 @@ export async function dispatchJinCommand(
       insertLead.run(
         leadId,
         ctx.userId,
-        tenantIdForUser(db, ctx.userId),
+        tenantIdForUser(db, ctx.userId ?? 0),
         infoName,
         infoTitle,
         infoCompany,
