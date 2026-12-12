@@ -3,9 +3,14 @@
 Branch: `transform/L3.2` · Worktree: `/home/euphoria/euphoria-v2/work/leadjin/lane-L3.2`
 Base after merge: `origin/transform/main` at `3c1a977` (merge result below)
 Delivery: ONE commit on top of main, containing the MCP surface, its tests,
-its offline vitest config, and this report. Exact SHA is that commit
-(`git show --stat --oneline HEAD`); it is also carried in the parent handoff,
-since a commit cannot contain its own SHA.
+its offline vitest config, and this report.
+MCP commit SHA: `d472fb35808f8b7df6272b09d9415a4e99024dec`
+(`d472fb3 feat(leadjin,mcp): L3.2 MCP surface … proofs: (a) token never
+stored plaintext, (b) cross-tenant credential rejected, (c) revoked
+credential refused immediately` — verified via `git show --stat --oneline HEAD`.)
+This SHA line was written into the on-disk report after that commit, since
+a commit cannot contain its own SHA; it is the one-file follow-up owed
+alongside the push.
 
 push owed to parent.
 
