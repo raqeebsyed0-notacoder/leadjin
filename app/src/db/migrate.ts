@@ -17,6 +17,8 @@ export interface Migration {
   version: number;
   name: string;
   up(db: Database.Database): void;
+  /** Reverse of up, in the same transaction as the schema_migrations delete. */
+  down?(db: Database.Database): void;
 }
 
 export interface MigrationResult {
@@ -24,6 +26,13 @@ export interface MigrationResult {
   applied: Migration[];
   /** Migrations still pending after this call (0 after runMigrations). */
   pending: number;
+}
+
+export interface RollbackResult {
+  /** Migrations rolled back by this call, newest first. */
+  rolledBack: Migration[];
+  /** Migrations still recorded after this call. */
+  remaining: number;
 }
 
 /** Meta-table that records every applied migration. */
@@ -89,4 +98,46 @@ export function runMigrations(
     applied.push(migration);
   }
   return { applied, pending: pending.length - applied.length };
+}
+
+/**
+ * Roll migrations back, newest first. Each migration's `down` and its
+ * schema_migrations row run in one transaction, so a failed rollback leaves
+ * the schema exactly as it was. Migrations without a `down` are refused
+ * instead of being skipped, so a rollback never half-reverses a schema.
+ */
+export function rollbackMigrations(
+  db: Database.Database,
+  migrations: ReadonlyArray<Migration>,
+  count: number,
+): RollbackResult {
+  ensureSchemaMetaTable(db);
+  const byVersion = new Map(migrations.map((migration) => [migration.version, migration]));
+  const applied = getAppliedVersions(db)
+    .filter((version) => byVersion.has(version))
+    .sort((a, b) => b - a);
+  const target = applied.slice(0, Math.max(0, Math.floor(count)));
+  const deleteRecord = db.prepare('DELETE FROM schema_migrations WHERE version = ?');
+  const rolledBack: Migration[] = [];
+  for (const version of target) {
+    const migration = byVersion.get(version)!;
+    if (!migration.down) {
+      throw new Error(`migration ${version} (${migration.name}) has no down(); refusing to roll back`);
+    }
+    const step = db.transaction(() => {
+      migration.down!(db);
+      deleteRecord.run(version);
+    });
+    step();
+    rolledBack.push(migration);
+  }
+  return { rolledBack, remaining: getAppliedVersions(db).length };
+}
+
+/** Roll back the single newest migration. */
+export function rollbackLastMigration(
+  db: Database.Database,
+  migrations: ReadonlyArray<Migration>,
+): RollbackResult {
+  return rollbackMigrations(db, migrations, 1);
 }

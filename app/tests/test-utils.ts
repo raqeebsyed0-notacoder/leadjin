@@ -80,6 +80,13 @@ export function buildTestServerEnv(
 }
 
 /** Starts a throwaway test server as a child process. */
+const serverOutputTail = new Map<number, string>();
+
+/** Last output captured from a startTestServer child on this port (for loud boot failures). */
+export function testServerLogTail(port: number): string {
+  return (serverOutputTail.get(port) ?? '').slice(-2000);
+}
+
 export function startTestServer(
   port: number,
   dbPath: string,
@@ -89,9 +96,16 @@ export function startTestServer(
   const child = spawn(process.execPath, ['--import', 'tsx', join(APP, 'server.ts')], {
     cwd: APP,
     env,
-    stdio: 'ignore',
+    // Pipe (not ignore) so a child that fails to boot (e.g. database init)
+    // can name its own reason via testServerLogTail instead of vanishing.
+    stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,
   });
+  const push = (chunk: Buffer): void => {
+    serverOutputTail.set(port, ((serverOutputTail.get(port) ?? '') + chunk.toString()).slice(-8192));
+  };
+  child.stdout?.on('data', push);
+  child.stderr?.on('data', push);
   child.on('exit', (code) => {
     if (code !== null && code !== 0) {
       console.error(`[test-server:${port}] exited early code=${code}`);
@@ -125,7 +139,9 @@ export async function waitForHealth(port: number, timeoutMs = 30000): Promise<vo
       /* not up yet */
     }
     if (Date.now() > deadline) {
-      throw new Error(`server on ${port} did not become healthy within ${timeoutMs}ms`);
+      throw new Error(
+        `server on ${port} did not become healthy within ${timeoutMs}ms\nserver output tail:\n${testServerLogTail(port)}`,
+      );
     }
     await sleep(100);
   }

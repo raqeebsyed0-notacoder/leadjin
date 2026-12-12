@@ -23,6 +23,7 @@ export default defineConfig({
     globalSetup: ['./tests/global-setup.ts'],
     include: [
       'src/db/migrations.test.ts',
+      'tests/l1-10-pdpl-data-model.test.ts',
       'tests/appPaths.test.ts',
       'tests/auth.test.ts',
       'tests/subscription.test.ts',
@@ -87,6 +88,7 @@ export default defineConfig({
       'tests/lead-provenance.test.ts',
       'tests/reset-and-unsubscribe.test.ts',
       'tests/l1-5-token-hashing.test.ts',
+      'tests/l7-2-rotating-refresh-oauth.test.ts',
       'tests/agentmail-transport.test.ts',
       'tests/security-hardening.test.ts',
       'tests/agentmail-worker.test.ts',
@@ -94,6 +96,7 @@ export default defineConfig({
       'tests/leadjin-route-authorisation.test.ts',
       'tests/harness-signal-selftest.test.ts',
       'tests/upsert-id-stability.test.ts',
+      'tests/l7-2-rotating-refresh-oauth.test.ts',
     ],
   },
 });
@@ -120,6 +123,7 @@ export const isolatedTestConfig = defineConfig({
     globalSetup: ['./tests/global-setup.ts'],
     include: [
       'src/db/migrations.test.ts',
+      'tests/l1-10-pdpl-data-model.test.ts',
       'tests/appPaths.test.ts',
       'tests/auth.test.ts',
       'tests/subscription.test.ts',
@@ -179,6 +183,7 @@ export const isolatedTestConfig = defineConfig({
       'tests/agentmail-reply-to.test.ts',
       'tests/leadjin-route-authorisation.test.ts',
       'tests/upsert-id-stability.test.ts',
+      'tests/l7-2-rotating-refresh-oauth.test.ts',
     ],
   },
 });

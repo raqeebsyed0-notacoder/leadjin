@@ -68,6 +68,7 @@ import { intentSignalService } from './src/services/intentSignals.js';
 import { createCompleteJinRouter } from './src/services/jinCompleteRoutes.js';
 import { createJinHuntStreamRouter } from './src/services/jinHuntStream.js';
 import { hashToken, newRawToken, findByRawToken, ensureHashedTokenSchema, issueStreamTicket, resolveStreamTicket, isExpired } from './src/services/tokenHash.js';
+import { ensureRotatingAuthSchema, mountRotatingAuth, issueSessionBundle } from './src/services/rotatingAuth.js';
 import { createArtisanRouter } from './src/services/artisanRoutes.js';
 import { assertSendable, ensureSuppressionSchema, suppress } from './src/services/suppressionGate.js';
 // Autopilot v1 producers (wiring lane). All routes below use the existing requireAuth helper.
@@ -146,6 +147,7 @@ import { tripleVerify } from './src/services/sovereignVerifier.js';
 import { createModelSettingsRouter, decryptApiKey as decryptStoredApiKey } from './src/services/modelSettingsRoutes.js';
 import { createModelCatalogRouter } from './src/services/modelCatalogRoutes.js';
 import { createDatasetRouter } from './src/services/datasetRoutes.js';
+import { createMcpRouter } from './src/mcp/router.js'; // L3.2: MCP tool surface (LJ-044)
 import { craftOutreach, type LeadProfile, type OutreachContext } from './src/services/visionStrategist.js';
 import { ProtocolManager, type ClassifyOptions } from './src/services/protocolManager.js';
 import { verifyEmailSMTP, verifyPhoneHLR, verifyRegionalHQ } from './src/services/jinHandsVerifier.js';
@@ -266,8 +268,10 @@ class RateLimitSkipError extends Error {
 }
 
 // ── Observability: redacted structured JSON logs with size-based rotation ────
-// Every console call is mirrored as one JSON line. Founder email addresses and
-// raw Error objects are redacted before anything reaches stdout or the file.
+// Every console call is mirrored as one JSON line. Founder email addresses,
+// token-shaped values and credential-shaped keys are redacted before anything
+// reaches stdout or the file. Error objects are reduced to name, message and
+// code (see redactLogValue) so failures stay diagnosable.
 const LOG_FILE = process.env.LEADJIN_LOG_FILE
   ? path.resolve(process.env.LEADJIN_LOG_FILE)
   : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../logs/leadjin/server.jsonl');
@@ -287,7 +291,19 @@ function redactTokenQueryValues(value: string): string {
 }
 
 function redactLogValue(value: unknown, depth = 0, seen = new WeakSet<object>()): unknown {
-  if (value instanceof Error) return '[Error redacted]';
+  if (value instanceof Error) {
+    // A raw Error object carries no enumerable fields (message/name/code are
+    // non-enumerable), so logging it verbatim hid every failure behind
+    // "[Error redacted]" — including the test-mode database-init failure that
+    // silently degraded the gate run to an empty in-memory schema. Reduce it
+    // to a safe, diagnosable form instead: name, code and the message passed
+    // through the same string redaction, truncated. No stack (paths only, no
+    // diagnostic value beyond the message).
+    const code = (value as { code?: unknown }).code;
+    const noFounder = FOUNDER_EMAIL_RE ? value.message.replace(FOUNDER_EMAIL_RE, '[redacted-founder-email]') : value.message;
+    const message = redactTokenQueryValues(noFounder).slice(0, 500);
+    return `${value.name}: ${message}${typeof code === 'string' && code ? ` (code=${code})` : ''}`;
+  }
   if (typeof value === 'bigint') return value.toString();
   if (typeof value === 'string') {
     const noFounder = FOUNDER_EMAIL_RE ? value.replace(FOUNDER_EMAIL_RE, '[redacted-founder-email]') : value;
@@ -1161,8 +1177,20 @@ try {
 } catch (error) {
   console.error("Failed to initialize database:", error);
   // In production, crash on DB failure. Only use in-memory for test environment
+  const explicitDbPath = process.env.DATABASE_PATH || process.env.DB_PATH;
   if (process.env.NODE_ENV === 'production') {
     console.error('[FATAL] Database connection failed in production. Exiting.');
+    process.exit(1);
+  } else if (process.env.NODE_ENV === 'test' && explicitDbPath && explicitDbPath !== ':memory:') {
+    // An explicitly configured database file that cannot be opened must fail
+    // here, named, at the point of failure. Falling back to an empty
+    // in-memory schema turned one real cause into dozens of unrelated
+    // "no such table" test failures across the whole gate suite (L7.2 run
+    // 48925803743). In-memory stays only for imports with no path configured.
+    console.error(
+      `[FATAL] Database failed to open at explicitly configured path ${explicitDbPath} in test mode. ` +
+      'Refusing the in-memory fallback: it would serve an empty schema. Fix the path/file, then rerun.',
+    );
     process.exit(1);
   } else if (process.env.NODE_ENV === 'test') {
     db = new Database(":memory:");
@@ -1174,6 +1202,10 @@ try {
 }
 
 // Initialize tables first (all columns consolidated — fresh DB has complete schema).
+// L7.2: rotating refresh tokens + PKCE/device-code schema and routes, mounted once.
+ensureRotatingAuthSchema(db);
+mountRotatingAuth(app, db);
+
 // The Intelligence Hub schema/migrations run after CREATE TABLE leads; see below.
 
 db.exec(`
@@ -1922,7 +1954,12 @@ app.post("/api/auth/login", async (req, res) => {
   const expires = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().replace('T', ' ').split('.')[0];
   db.prepare("INSERT INTO sessions (token, token_hash, user_id, expires_at) VALUES (NULL, ?, ?, ?)").run(hashToken(token), user.id, expires);
   const subStatus = getSubscriptionStatus(fresh);
-  res.json({ status: "ok", token, user: { ...fresh, founder: !!fresh.is_founder, subscription_status: subStatus.status, subscription_days_left: subStatus.daysLeft, subscription_active: subStatus.isActive } });
+  // L7.2: also mint a 15-minute access token and a rotating 30-day refresh
+  // token. The legacy 30-day `token` stays in the response for the SPA and
+  // extension clients built by L7.1 (they read `token`); new native clients
+  // should use access_token + refresh_token and /api/auth/refresh.
+  const bundle = issueSessionBundle(db, user.id);
+  res.json({ status: "ok", token, access_token: bundle.accessToken, refresh_token: bundle.refreshToken, expires_in: bundle.expiresIn, refresh_expires_in: bundle.refreshExpiresIn, user: { ...fresh, founder: !!fresh.is_founder, subscription_status: subStatus.status, subscription_days_left: subStatus.daysLeft, subscription_active: subStatus.isActive } });
 });
 
 // --- SSE stream tickets (L1.5) ---------------------------------------------
@@ -2358,6 +2395,12 @@ app.use('/api/settings', createModelCatalogRouter());
 
 // --- LeadJin company-dataset retrieval router (CC0-only, auth-gated) ---
 app.use('/api/dataset', createDatasetRouter({ getUserFromToken: getUserFromTokenCached }));
+
+// --- LeadJin MCP tool surface (L3.2 / LJ-044) ---
+// Declarative tools (list_leads, get_lead, search_leads) served over
+// authenticated Streamable HTTP. Credentials are bound to one user + one
+// client workspace, stored hashed, and revoked with no cache in the path.
+app.use('/api/mcp', createMcpRouter({ db, adminSecret: process.env.LEADJIN_ADMIN_SECRET }));
 
 // Shared admin guard helper - requires BOTH admin secret AND valid user session with is_admin flag
 const ADMIN_ERROR_CODE = "ADMIN_REQUIRED";
@@ -8814,7 +8857,11 @@ async function startServer() {
   if (isDev) {
     const vite = await createViteServer({
       root: PROJECT_ROOT,
-      server: { middlewareMode: true, hmr: { port: 24700 } },
+      // HMR off in test mode: tests never need hot reload, and a pinned HMR
+      // port (24700) collides whenever more than one server under test runs
+      // in the same suite ("WebSocket server error: Port 24700 is already in
+      // use"). Real dev keeps the pinned port.
+      server: { middlewareMode: true, hmr: process.env.NODE_ENV === 'test' ? false : { port: 24700 } },
       appType: "custom",
     });
     app.use(vite.middlewares);
