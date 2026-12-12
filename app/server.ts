@@ -3574,7 +3574,8 @@ app.post("/api/leads/enrich-bulk", async (req, res) => {
         if (result?.phone?.value) delivered.push({ index: outcome.index, email: false, phone: true, description: `Bulk phone enrichment for ${lead.name} at ${lead.company}` });
       }
     }
-    if (!founderUser && delivered.length > 0) {
+    // A batch refused with a denial debits nothing, as on enrich-v2/bulk.
+    if (!founderUser && delivered.length > 0 && !(run.summary.denied > 0 && run.budgetError)) {
       try {
         debitEnrichmentBatch(user.id, delivered, run.idempotencyKey);
       } catch (err: any) {
@@ -3764,7 +3765,10 @@ app.post("/api/leads/enrich-v2/bulk", async (req, res) => {
           phone: Boolean(outcome.result?.phone),
           description: `Bulk enrichment for ${leads[outcome.index]?.name} at ${leads[outcome.index]?.company}`,
         }));
-      if (delivered.length > 0) {
+      // A batch refused with a denial debits nothing: charging the items that
+      // ran before the denial would debit a batch answered 402 below.
+      const batchRefused = run.summary.denied > 0 && run.budgetError;
+      if (!batchRefused && delivered.length > 0) {
         // The batch's stable key, not a fresh random id: a retried batch is a
         // replay and charges nothing twice.
         try {
