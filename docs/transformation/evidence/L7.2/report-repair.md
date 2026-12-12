@@ -167,3 +167,31 @@ Notes, plainly:
   specified separate invocations exit 0.
 
 **push owed to parent**
+
+## Re-verification addendum (fresh run, tip still `6b3d8ac` code + `e343d8c` report)
+
+First attempt this round failed in global-setup with
+`SQLITE_CORRUPT … malformed database schema` on
+`app/data/test-gate1.db`: stale `-wal`/`-shm` sidecars left by killed
+harness servers sat against the restored tracked fixture (operator error
+this session: fixture was `git checkout`-restored while a harness server
+still held it). Removing the sidecars with no server running restored a
+clean fixture; the re-runs below then passed. Recorded because it is the
+same failure family as the original bug — sidecars and main file must
+never be mixed across processes.
+
+```
+npx vitest run tests/credit-integrity.test.ts tests/enrich-credit-guard.test.ts tests/enrich-single-and-csv-credits.test.ts tests/enrichment-credits-both.test.ts
+-> VITEST4_EXIT:0  Test Files 4 passed (4)  Tests 18 passed (18)
+
+npx vitest run tests/l7-2-rotating-refresh-oauth.test.ts
+-> VITESTAUTH_EXIT:0  Test Files 1 passed (1)  Tests 6 passed (6)
+
+npx tsc --noEmit -p tsconfig.json        -> TSC1_EXIT:0
+npx tsc --noEmit -p tsconfig.server.json -> TSC2_EXIT:0
+```
+
+Leaked harness servers from these runs were killed afterwards and the
+tracked fixture restored; tree clean apart from this addendum commit.
+
+**push owed to parent**
