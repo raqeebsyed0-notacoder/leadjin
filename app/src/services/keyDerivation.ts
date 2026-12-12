@@ -19,33 +19,35 @@
 import { createHmac } from 'crypto';
 
 /**
- * Read a required secret from the environment.
+ * Read the root secret lazily, on first use.
  *
- * Returns a narrowed `string`: a missing or empty value throws here instead of
- * surfacing as `string | undefined` further down the call chain, so the HMAC
- * key is never built from an empty string.
+ * Derived rather than read at module load: importing this module (or the
+ * services built on it, e.g. the token links) must not require the secret to
+ * be present. The app still validates LEADJIN_ADMIN_SECRET at startup, and any
+ * call that actually derives a key without it throws here.
  */
-function requiredSecret(name: string): string {
-  const value = process.env[name];
+let cachedRootSecret: string | null = null;
+
+function rootSecret(): string {
+  if (cachedRootSecret !== null) return cachedRootSecret;
+  const value = process.env.LEADJIN_ADMIN_SECRET;
   if (!value) {
-    throw new Error(`${name} must be set`);
+    throw new Error('LEADJIN_ADMIN_SECRET must be set');
   }
+  cachedRootSecret = value;
   return value;
 }
 
-// No secret — the app will fail at startup; no fallback to plaintext.
-const ROOT_SECRET: string = requiredSecret('LEADJIN_ADMIN_SECRET');
-
 /** Derive a per-purpose, versioned master key (Buffer). */
 export function deriveKey(purpose: string, version: number = 1): Buffer {
-  return createHmac('sha256', ROOT_SECRET)
+  return createHmac('sha256', rootSecret())
     .update(`${version}:${purpose}`)
     .digest();
 }
 
 /** Derive an HMAC key hex string for a purpose+version. */
 export function hmacKey(purpose: string, version: number = 1): string {
-  return createHmac('sha256', ROOT_SECRET)
+  return createHmac('sha256', rootSecret())
     .update(`${version}:${purpose}`)
     .digest('hex');
 }
