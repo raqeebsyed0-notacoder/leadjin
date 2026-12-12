@@ -46,6 +46,10 @@ describe('Enrichment API Tests', () => {
   });
 
   // Test 3.5: Enrich-waterfall with lead data (no providers configured)
+  // Per-test budget raised only: with no providers configured the waterfall
+  // still walks its layers (incl. an AI search) and a direct probe measured
+  // ~8s for this call on a loaded host, over the 5s default. The assertion
+  // (HTTP 200) is unchanged.
   it('3.5 - should handle enrich-waterfall with lead data', async () => {
     const res = await request(API_URL)
       .post('/api/leads/enrich-waterfall')
@@ -56,7 +60,7 @@ describe('Enrichment API Tests', () => {
         email: 'test@testcorp.com'
       });
     expect(res.status).toBe(200);
-  });
+  }, 30_000);
 
   // Test 3.6: Bulk enrich with empty array
   it('3.6 - should handle bulk enrich with empty array', async () => {

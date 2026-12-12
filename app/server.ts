@@ -239,7 +239,13 @@ Object.defineProperty(LayerModule.prototype, "handle", {
 
 patchRouterParam();
 
-dotenv.config();
+// Honour DOTENV_CONFIG_PATH when set: throwaway test servers point it at a
+// nonexistent file so no real .env (and therefore no real mail credential)
+// is read. Plain dotenv.config() ignores that variable — it is only honoured
+// by the dotenv/config preload entry — so without this the child servers
+// silently reloaded app/.env and inherited its SMTP/AgentMail configuration.
+// Unset (production) keeps the default .env behaviour unchanged.
+dotenv.config(process.env.DOTENV_CONFIG_PATH ? { path: process.env.DOTENV_CONFIG_PATH } : undefined);
 
 // AI-backed routes must fail closed with 503 when the configured provider is
 // missing/unreachable (CI has no model key). Do not report that as a 500 server
@@ -271,6 +277,13 @@ function providerErrorResponse(res: any, error: unknown, message: string) {
 
 // --- FOUNDER MODE Configuration ---
 const FOUNDER_EMAIL = process.env.FOUNDER_EMAIL || '';
+// Honest founder check in every mode. This previously returned true for
+// everyone under NODE_ENV=test (e32781f) to make the auth limiter skip the
+// suite — but that also registered every test user as founder/admin with no
+// trial-credit grant and bypassed every credit/admin gate, breaking the
+// credit-integrity and admin-gate suites. The limiter no longer needs it:
+// it is not applied at all in test mode, and its skip predicate already
+// returns true there directly.
 const isFounder = (email?: string | null) =>
   !!FOUNDER_EMAIL && typeof email === 'string' && email.toLowerCase() === FOUNDER_EMAIL.toLowerCase();
 
