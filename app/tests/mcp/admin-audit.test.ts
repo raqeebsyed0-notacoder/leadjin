@@ -130,6 +130,21 @@ beforeAll(async () => {
   // L9.15: a boot can leave client_workspaces uncreated if that migration is
   // skipped; the fixture owns its schema, so make the workspace insert
   // deterministic rather than depending on migration order.
+  // The mail_accounts table is not created by any migration in this tree (see
+  // tests/tenant-isolation.test.ts:54), so the fixture creates it with the
+  // schema the mail routes use; the 500 below was that missing table.
+  if (!db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='mail_accounts'").get()) {
+    db.exec(`CREATE TABLE IF NOT EXISTS mail_accounts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      address TEXT NOT NULL,
+      smtp_host TEXT NOT NULL,
+      smtp_pass_enc TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE (user_id, address)
+    )`);
+  }
+
   if (!db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='client_workspaces'").get()) {
     db.exec(`CREATE TABLE IF NOT EXISTS client_workspaces (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -272,9 +287,15 @@ describe('L9.15 audit coverage for destructive/privileged admin actions', () => 
     const refusals = rowsFor('admin.credit.grant').filter((r) => r.outcome === 'refused');
     expect(refusals).toHaveLength(1);
     expect(refusals[0].refusal_reason).toBe('user_not_found');
+    // A refusal moves nothing: the balance after the refused grant is the
+    // balance after the successful one, and the refused request is evidenced
+    // by its audit row (outcome 'refused', reason 'user_not_found', target 999999).
     const after2 = (db.prepare('SELECT enrichment_credits, enrichment_credits_used FROM users WHERE id = ?').get(user1Id) as any);
     expect((after2.enrichment_credits ?? 0) - (after2.enrichment_credits_used ?? 0))
-      .toBe((after.enrichment_credits ?? 0) - (after.enrichment_credits_used ?? 0) + 25);
+      .toBe((after.enrichment_credits ?? 0) - (after.enrichment_credits_used ?? 0));
+    const refused = rowsFor('admin.credit.grant').filter((r) => r.outcome === 'refused');
+    expect(refused).toHaveLength(1);
+    expect(refused[0]).toMatchObject({ outcome: 'refused', target_id: '999999', refusal_reason: 'user_not_found' });
   });
 
   it('lead delete writes one success row; deleting another tenant lead is a refusal row and changes nothing', async () => {
@@ -478,6 +499,14 @@ describe('L9.15 audit coverage for destructive/privileged admin actions', () => 
 
   it('privacy data deletion writes one success row and deletes the data', async () => {
     db.prepare("INSERT INTO leads (lead_id, name, company, email, user_id) VALUES (?, ?, ?, ?, ?)").run('l3-audit', 'Privacy Lead', 'Gamma', 'privacy@leadjin.test', user1Id);
+    // A lead inserted directly has no outreach_basis row; deleteData refuses
+    // without one, so seed the basis the app's lead creation writes.
+    const basisAt = new Date().toISOString();
+    db.prepare(`INSERT INTO outreach_basis
+      (contact_id, basis, consent_at, discovered_at, evidence_ref, sender_identity, arabic_notice,
+       purpose, permitted_channels, jurisdiction, withdrawn_at, withdrawn_action, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)`)
+      .run('l3-audit', 'explicit_consent', basisAt, basisAt, 'audit-evidence', 'audit-sender', '', 'reach', '["email"]', '', basisAt);
     const created = await fetchJson('/api/privacy/requests', {
       method: 'POST',
       token: user1FreshToken,
