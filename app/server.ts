@@ -80,6 +80,7 @@ import { createArtisanRouter } from './src/services/artisanRoutes.js';
 import { assertSendable, ensureSuppressionSchema, suppress } from './src/services/suppressionGate.js';
 // Autopilot v1 producers (wiring lane). All routes below use the existing requireAuth helper.
 import { assertSendAllowed, checkSendAllowed, releaseReach, ensureConsentSchema, recordBasis, withdrawConsent, sendSiteInventory } from './src/services/pdplGate.js';
+import { buildComplianceLead } from './src/services/pdplCompliance.js';
 // 20-feature wiring (2026-12-03): send guard, approval ladder, reply poller, inbound, signals, discovery.
 import { evaluateSendGate, officeHoursState } from './src/services/sendGuard.js';
 import { approvalGate, ensureApprovalTable, createDraft, listPendingApprovals, approveDraft, rejectDraft } from './src/services/draftApproval.js';
@@ -8483,6 +8484,18 @@ app.get('/api/pdpl/check', (req, res) => {
   // Read-only: checkSendAllowed never stamps, so a UI pre-check cannot burn a
   // contact's single permitted `reach`.
   res.json(checkSendAllowed(db, String(contact_id ?? ''), String(channel ?? 'email')));
+});
+// L8.6 — read-only compliance view for the lead record: the recorded basis, the
+// jurisdiction it resolves to, the retention due date and the gate's refusal.
+// SELECT + pure gate evaluation only: no write path, no new table, no default
+// jurisdiction (a lead with no basis reports no_basis, never SA).
+app.get('/api/leads/:lead_id/compliance', (req, res) => {
+  const user = requireAuth(req, res) as any;
+  if (!user) return;
+  const { lead_id } = req.params;
+  const owned = db.prepare('SELECT lead_id FROM leads WHERE lead_id = ? AND user_id = ?').get(lead_id, user.id);
+  if (!owned) return res.status(404).json({ error: 'lead_not_found' });
+  res.json(buildComplianceLead(db, lead_id));
 });
 app.get('/api/pdpl/send-sites', (req, res) => {
   const user = requireAuth(req, res) as any;

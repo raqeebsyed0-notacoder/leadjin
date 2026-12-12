@@ -97,6 +97,8 @@ export default defineConfig({
       'tests/harness-signal-selftest.test.ts',
       'tests/upsert-id-stability.test.ts',
       'tests/l7-2-rotating-refresh-oauth.test.ts',
+      // L8.6 — lead-record compliance block (jsdom, no server needed).
+      'tests/lead-compliance-panel.test.tsx',
     ],
   },
 });
