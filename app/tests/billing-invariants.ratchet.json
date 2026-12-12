@@ -1,23 +1,4 @@
 {
-  "note": "Ratchet for billing/credit invariants (L9.11). Every entry is a real finding with a stable id. The suite fails if a new finding appears or if an entry goes stale (fix the code, then delete the entry). Do not weaken a check to make an entry disappear.",
-  "entries": [
-    {
-      "id": "leak:server.ts:3404",
-      "check": "settlement",
-      "where": "server.ts:3404",
-      "note": "Debit for /api/leads/enrich sits inside the nested waterfall try (3395-3412) whose catch only logs and falls back to Gemini: a throw there is not refunded and the request continues into a second debit path. The outer catch refunds only when the whole request fails."
-    },
-    {
-      "id": "swallow:server.ts:3395",
-      "check": "denial",
-      "where": "server.ts:3395",
-      "note": "Outer try of /api/leads/enrich contains the debit; its catch is reachable as HTTP 200 with the pattern guess when the fallback succeeds. Credit denials (402) are handled before the try; this entry pins the fallback-success path."
-    },
-    {
-      "id": "runtime:error-as-guess-debit:POST /api/leads/enrich",
-      "check": "settlement",
-      "where": "server.ts:2764",
-      "note": "Stubbed provider throw: the route answers HTTP 200 with email_source=pattern_guess and posts one debit (balance 1->0, ledger rows 50->51). A failed spend is reported as success with a charge. Pinned until the fallback returns 502 and refunds."
-    }
-  ]
+  "note": "Ratchet for billing/credit invariants (L9.11). Every entry is a real finding with a stable id. The suite fails if a new finding appears or if an entry goes stale (fix the code, then delete the entry). Do not weaken a check to make an entry disappear. L9.13: all three original entries (leak:server.ts:3404, swallow:server.ts:3395, runtime:error-as-guess-debit:POST /api/leads/enrich) were fixed in code and deleted; the list is now empty and the emptiness is still asserted by the ratchet test (no new findings, no stale entries).",
+  "entries": []
 }

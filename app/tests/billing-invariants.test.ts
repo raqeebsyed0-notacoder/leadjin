@@ -95,6 +95,8 @@ interface Observations {
   overUser?: { balance: number; ledger: unknown };
   refundUser?: { balance: number; ledger: unknown };
   thrown?: any;
+  success?: any;
+  concurrent?: any;
   overdraft?: any;
   refund?: any;
   ledgerInvariants?: { tenantless: number; orphan: number; unbalanced: Array<{ userId: number; label: string }> };
@@ -443,6 +445,47 @@ beforeAll(async () => {
     });
   }
 
+  // (L9.13 positive control) a successful enrichment debits exactly once
+  const successUser = await registerUser('success');
+  await drain(successUser.token, successUser.userId, 49, 'success');
+  stubMode('ok');
+  const successRowsBefore = rowsFor(successUser.userId).length;
+  const successBalanceBefore = balanceOf(successUser.userId);
+  const succeeded = await api('POST', '/api/leads/enrich', successUser.token, {
+    lead: { name: 'Success Person', company: 'Success Co', domain: 'success.example.com', lead_id: 'l911_success' },
+  });
+  stubMode('ok');
+  observations.success = {
+    status: succeeded.status,
+    body: succeeded.body,
+    ledgerRowsBefore: successRowsBefore,
+    ledgerRowsAfter: rowsFor(successUser.userId).length,
+    balanceBefore: successBalanceBefore,
+    balanceAfter: balanceOf(successUser.userId),
+  };
+
+  // (L9.13 idempotency) a concurrent duplicate for the same lead_id must not
+  // debit twice: two in-flight requests, one ledger reference.
+  const concUser = await registerUser('conc');
+  await drain(concUser.token, concUser.userId, 49, 'conc');
+  stubMode('ok');
+  const concRowsBefore = rowsFor(concUser.userId).length;
+  const concBalanceBefore = balanceOf(concUser.userId);
+  const concLead = { name: 'Conc Person', company: 'Conc Co', domain: 'conc.example.com', lead_id: 'l911_conc' };
+  const [conc1, conc2] = await Promise.all([
+    api('POST', '/api/leads/enrich', concUser.token, { lead: concLead }),
+    api('POST', '/api/leads/enrich', concUser.token, { lead: concLead }),
+  ]);
+  stubMode('ok');
+  observations.concurrent = {
+    statuses: [conc1.status, conc2.status],
+    billed: [conc1.body?.billed ?? null, conc2.body?.billed ?? null],
+    ledgerRowsBefore: concRowsBefore,
+    ledgerRowsAfter: rowsFor(concUser.userId).length,
+    balanceBefore: concBalanceBefore,
+    balanceAfter: balanceOf(concUser.userId),
+  };
+
   // (1) runtime tenant invariant: no null or orphan tenant ids anywhere in the ledger
   const invariants = scanLedgerInvariants();
   observations.ledgerInvariants = invariants;
@@ -543,6 +586,7 @@ describe('L9.11 billing / credit invariants', () => {
 
   it('(2) runtime: a thrown provider error settles — any debit is pinned, not silent', () => {
     const t = observations.thrown as {
+      status?: number;
       ledgerRowsBefore: number;
       ledgerRowsAfter: number;
       balanceBefore: number;
@@ -562,7 +606,34 @@ describe('L9.11 billing / credit invariants', () => {
     } else {
       expect(t.body?.email ?? null, 'a provider error must not return an email').toBeFalsy();
       expect(t.balanceAfter, 'balance after a thrown provider error').toBe(t.balanceBefore);
+      // L9.13: zero net debit AND zero open reservations — no ledger row at all
+      // may be posted by the failed run (a second debit path would add one).
+      expect(t.ledgerRowsAfter, 'ledger rows after a thrown provider error (zero open reservations)').toBe(t.ledgerRowsBefore);
+      // L9.13 honest contract: provider failure answers non-2xx naming the
+      // failure and that nothing was billed (never 200-with-a-charge).
+      expect(t.status, 'provider failure must answer 502, not 200').toBe(502);
+      expect(t.body?.billed, 'provider failure must say billed:false').toBe(false);
+      expect(t.body?.charged, 'provider failure must say charged:false').toBe(false);
+      expect(String(t.body?.error ?? ''), 'provider failure must name the failure').toMatch(/provider failed/i);
+      expect(String(t.body?.error ?? ''), 'provider failure must say nothing was billed').toMatch(/nothing was billed/i);
     }
+
+    // L9.13 positive control: a successful enrichment still debits exactly once.
+    const s = observations.success as any;
+    expect(s, 'positive-control observation recorded').toBeDefined();
+    expect(s.status, 'successful enrichment status').toBe(200);
+    expect(s.body?.email, 'successful enrichment returns an email').toBeTruthy();
+    expect(s.body?.billed, 'successful enrichment is billed').toBe(true);
+    expect(s.ledgerRowsAfter - s.ledgerRowsBefore, 'successful enrichment posts exactly one debit row').toBe(1);
+    expect(s.balanceAfter, 'successful enrichment debits exactly one credit').toBe(s.balanceBefore - 1);
+
+    // L9.13 idempotency (single-settle invariant): two concurrent requests for
+    // the same lead_id post exactly one debit between them.
+    const c = observations.concurrent as any;
+    expect(c, 'concurrent-duplicate observation recorded').toBeDefined();
+    expect(c.ledgerRowsAfter - c.ledgerRowsBefore, 'concurrent duplicate posts exactly one debit row total').toBe(1);
+    expect(c.balanceAfter, 'concurrent duplicate debits exactly one credit total').toBe(c.balanceBefore - 1);
+    expect(c.billed.filter(Boolean).length, 'exactly one of the concurrent responses reports billed:true').toBe(1);
   });
 
   it('(3) a denial is never converted into a success response (static catches + runtime 402)', () => {

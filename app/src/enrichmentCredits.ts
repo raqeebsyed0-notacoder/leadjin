@@ -126,6 +126,16 @@ function insertDebit(
  * reference is the idempotency key, so a retried charge cannot double-charge.
  * The per-item balance check also means a single debit can never push the
  * balance below zero on its own.
+ *
+ * The reference check runs INSIDE the transaction (L9.13): checking it before
+ * the transaction let two concurrent requests for the same item both pass the
+ * check at an await boundary and race into insertDebit. better-sqlite3
+ * transactions run synchronously, so a check inside the transaction is the
+ * single-settle invariant — the first request posts the debit, a concurrent
+ * duplicate sees the reference and posts nothing.
+ *
+ * Returns true when this call posted the debit, false when it was a duplicate
+ * no-op. Callers that must refund only a charge they actually posted use this.
  */
 export function debitEnrichmentCredits(
   userId: number,
@@ -133,13 +143,14 @@ export function debitEnrichmentCredits(
   type: string,
   description: string,
   referenceId?: string,
-): void {
+): boolean {
   const database = getDb();
-  if (referenceId && existsReference(database, referenceId)) return;
-  const run = database.transaction(() =>
-    insertDebit(database, userId, amount, type, description, referenceId ?? null),
-  );
-  run();
+  const run = database.transaction((): boolean => {
+    if (referenceId && existsReference(database, referenceId)) return false;
+    insertDebit(database, userId, amount, type, description, referenceId ?? null);
+    return true;
+  });
+  return run();
 }
 
 export function grantEnrichmentCredits(userId: number, amount: number, type: string, description: string): void {
