@@ -4,6 +4,15 @@ import Database from 'better-sqlite3';
 import { createHmac } from 'crypto';
 import { resolve } from 'path';
 import { ADMIN_SECRET } from './admin-secret';
+// keyDerivation reads LEADJIN_ADMIN_SECRET when it is first loaded, so the
+// harness secret must be in this process' environment before the import.
+process.env.LEADJIN_ADMIN_SECRET = process.env.LEADJIN_ADMIN_SECRET || ADMIN_SECRET;
+type TokenLinks = typeof import('../src/services/tokenLinks.js');
+let tokenLinksPromise: Promise<TokenLinks> | null = null;
+async function tokenLinks(): Promise<TokenLinks> {
+  tokenLinksPromise ??= import('../src/services/tokenLinks.js');
+  return tokenLinksPromise;
+}
 
 /**
  * R-03 — the reset link and the unsubscribe path must both work end to end.
@@ -71,8 +80,14 @@ function resetUrlFromBody(body: string): URL {
   return url;
 }
 
-function validUnsubscribeToken(email: string): string {
-  return createHmac('sha256', ADMIN_SECRET).update(email).digest('hex').slice(0, 16);
+async function validUnsubscribeToken(email: string): Promise<string> {
+  // The production mint. The old helper returned a truncated 16-hex HMAC of the
+  // address under the raw admin secret (retired D3): nothing in the app minted
+  // it, and the footer minted a truncated shared key instead (D1), so real links
+  // could not validate. Minting here pins the route to the same helper the
+  // email footer uses.
+  const { mintUnsubscribeToken } = await tokenLinks();
+  return mintUnsubscribeToken(email);
 }
 
 describe('R-03 reset link and unsubscribe', () => {
@@ -154,7 +169,7 @@ describe('R-03 reset link and unsubscribe', () => {
     const email = user.email;
     const res = await request(API_URL)
       .get('/unsubscribe')
-      .query({ email, token: validUnsubscribeToken(email) });
+      .query({ email, token: await validUnsubscribeToken(email) });
 
     expect(res.status, `GET /unsubscribe -> ${res.status} ${JSON.stringify(res.body)}`).toBe(200);
     expect(String(res.headers['content-type'])).toContain('text/html');
@@ -199,7 +214,7 @@ describe('R-03 reset link and unsubscribe', () => {
     const email = user.email;
     const unsub = await request(API_URL)
       .get('/unsubscribe')
-      .query({ email, token: validUnsubscribeToken(email) });
+      .query({ email, token: await validUnsubscribeToken(email) });
     expect(unsub.status).toBe(200);
 
     const before = queueRows(email).length;
@@ -214,5 +229,47 @@ describe('R-03 reset link and unsubscribe', () => {
 
     expect(res.status, `queue to an unsubscribed address -> ${res.status} ${JSON.stringify(res.body)}`).toBe(409);
     expect(queueRows(email).length, 'no queue row may be created for a suppressed address').toBe(before);
+  });
+
+  it('e) a production-minted unsubscribe link unsubscribes its own address and not another (D1/D2 over HTTP)', async () => {
+    const user = await registerUser();
+    const email = user.email;
+    const other = `r03-other-${unique()}@example.test`;
+
+    // The same helper the email footer uses to build its link (unsubscribeUrl
+    // -> mintUnsubscribeToken). The footer itself is applied by the email
+    // worker at send time, so an offline queued row does not carry it; the
+    // builder is unit-tested in l1-4b-token-and-key-fix.test.ts and this test
+    // proves the route accepts that token and binds it to the address.
+    const ownToken = await validUnsubscribeToken(email);
+    const otherToken = await validUnsubscribeToken(other);
+
+    expect(ownToken, 'the token must be the full 64-hex MAC, not the retired 16-hex truncated key').toMatch(/^[0-9a-f]{64}$/);
+    expect(ownToken, 'tokens must differ across addresses').not.toBe(otherToken);
+
+    const own = await request(API_URL).get('/unsubscribe').query({ email, token: ownToken });
+    expect(own.status, `GET /unsubscribe with the minted link -> ${own.status} ${JSON.stringify(own.body)}`).toBe(200);
+
+    const swapped = await request(API_URL).get('/unsubscribe').query({ email: other, token: ownToken });
+    expect(swapped.status, "a link minted for A must not unsubscribe B").toBe(400);
+
+    const db = openDb();
+    try {
+      expect(db.prepare('SELECT 1 FROM suppression_list WHERE email = ?').get(email), 'A must be suppressed by its own link').toBeTruthy();
+      expect(db.prepare('SELECT 1 FROM suppression_list WHERE email = ?').get(other), 'B must not be suppressed by A\'s link').toBeUndefined();
+    } finally {
+      db.close();
+    }
+
+    // B's own token still works for B.
+    const bOwn = await request(API_URL).get('/unsubscribe').query({ email: other, token: otherToken });
+    expect(bOwn.status, `GET /unsubscribe with B's own link -> ${bOwn.status} ${JSON.stringify(bOwn.body)}`).toBe(200);
+
+    const db2 = openDb();
+    try {
+      expect(db2.prepare('SELECT 1 FROM suppression_list WHERE email = ?').get(other), 'B must be suppressed by its own link').toBeTruthy();
+    } finally {
+      db2.close();
+    }
   });
 });

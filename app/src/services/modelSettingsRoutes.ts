@@ -11,8 +11,11 @@
  *                      (never the key value back; the provider's own error text)
  *
  * The user record lives in the `users` table; settings are stored as JSON in the
- * `preferences` column. The apiKey is encrypted with the same AES-256-GCM helper
- * that server.ts uses (ADMIN_ENCRYPTION_KEY from LEADJIN_ADMIN_SECRET).
+ * `preferences` column. The apiKey is encrypted with AES-256-GCM under a key
+ * derived from LEADJIN_ADMIN_SECRET (scrypt). There is no plaintext fallback:
+ * with no secret configured, encrypting or decrypting raises
+ * EncryptionKeyMissingError at the call site, and a legacy plaintext stored
+ * value is re-encrypted on read.
  *
  * NOTE: `db` is a better-sqlite3 database instance bound by the host app.
  *       `getUserFromToken` is the host's session resolver (getUserFromTokenCached
@@ -31,36 +34,91 @@ import { safeFetch, SafeFetchRefusal } from './safeFetch.js';
 // plaintext and never returned to the caller.
 // ---------------------------------------------------------------------------
 
-const ADMIN_ENCRYPTION_KEY = process.env.LEADJIN_ADMIN_SECRET
-  ? scryptSync(process.env.LEADJIN_ADMIN_SECRET, 'salt', 32)
-  : null;
+// ---------------------------------------------------------------------------
+// Encryption helpers (mirrors server.ts:871-890). The apiKey is never stored in
+// plaintext and never returned to the caller.
+//
+// The key is derived lazily on first use, not at import: a missing LEADJIN_ADMIN_SECRET
+// raises EncryptionKeyMissingError at the call that needs it, instead of the
+// module silently degrading to plaintext at load time.
+// ---------------------------------------------------------------------------
+
+export class EncryptionKeyMissingError extends Error {
+  constructor() {
+    super(
+      'LEADJIN_ADMIN_SECRET is required to encrypt or decrypt stored API keys; refusing to write or read plaintext.',
+    );
+    this.name = 'EncryptionKeyMissingError';
+  }
+}
+
+/** Thrown when a stored value is not ciphertext at all (legacy plaintext). */
+export class LegacyPlaintextKeyError extends Error {
+  constructor(readonly plaintext: string) {
+    super('Stored API key is legacy plaintext; re-encrypt it before trusting it.');
+    this.name = 'LegacyPlaintextKeyError';
+  }
+}
+
+/** Thrown when a value looks like ciphertext but fails AES-GCM authentication. */
+export class DecryptionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'DecryptionError';
+  }
+}
+
+let cachedKey: Buffer | null = null;
+
+function adminEncryptionKey(): Buffer {
+  if (cachedKey) return cachedKey;
+  const secret = process.env.LEADJIN_ADMIN_SECRET;
+  if (!secret) throw new EncryptionKeyMissingError();
+  cachedKey = scryptSync(secret, 'salt', 32);
+  return cachedKey;
+}
 
 function encryptApiKey(key: string): string {
-  if (!ADMIN_ENCRYPTION_KEY) return key; // Fallback — no secret, plaintext (dev only)
   const iv = randomBytes(16);
-  const cipher = createCipheriv('aes-256-gcm', ADMIN_ENCRYPTION_KEY as Buffer, iv);
+  const cipher = createCipheriv('aes-256-gcm', adminEncryptionKey(), iv);
   let encrypted = cipher.update(key, 'utf8', 'hex');
   encrypted += cipher.final('hex');
   const authTag = cipher.getAuthTag().toString('hex');
   return `${iv.toString('hex')}:${authTag}:${encrypted}`;
 }
 
-export function decryptApiKey(encryptedKey: string): string {
-  if (!ADMIN_ENCRYPTION_KEY || !encryptedKey.includes(':')) {
-    throw new Error(
-      'ApiKey is not encrypted (missing "version:key" prefix); run migration to encrypt stored keys.'
-    );
+/**
+ * True when the value is shaped like this app's ciphertext (iv:tag:ciphertext,
+ * all hex, 16-byte IV and tag). Anything else is legacy plaintext, not a
+ * malformed ciphertext: guessing otherwise would throw away a key that is only
+ * unreadable because it predates encryption.
+ */
+function looksLikeCiphertext(value: string): boolean {
+  const parts = value.split(':');
+  if (parts.length !== 3) return false;
+  const [ivHex, authTagHex, encrypted] = parts;
+  if (!/^[0-9a-f]+$/i.test(ivHex) || !/^[0-9a-f]+$/i.test(authTagHex) || !/^[0-9a-f]+$/i.test(encrypted)) {
+    return false;
   }
-  const [ivHex, authTagHex, encrypted] = encryptedKey.split(':');
-  const decipher = createDecipheriv(
-    'aes-256-gcm',
-    ADMIN_ENCRYPTION_KEY as Buffer,
-    Buffer.from(ivHex, 'hex'),
-  );
-  decipher.setAuthTag(Buffer.from(authTagHex, 'hex'));
-  let decrypted = decipher.update(encrypted, 'hex', 'utf8');
-  decrypted += decipher.final('utf8');
-  return decrypted;
+  return ivHex.length === 32 && authTagHex.length === 32 && encrypted.length % 2 === 0;
+}
+
+export function decryptApiKey(stored: string): string {
+  // Legacy plaintext is identified before the key is needed: with no secret
+  // configured it must surface as LegacyPlaintextKeyError (so the caller can
+  // re-encrypt) rather than as an uncategorised decryption failure.
+  if (!looksLikeCiphertext(stored)) throw new LegacyPlaintextKeyError(stored);
+  const key = adminEncryptionKey(); // typed error when no secret is configured
+  const [ivHex, authTagHex, encrypted] = stored.split(':');
+  try {
+    const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(ivHex, 'hex'));
+    decipher.setAuthTag(Buffer.from(authTagHex, 'hex'));
+    let decrypted = decipher.update(encrypted, 'hex', 'utf8');
+    decrypted += decipher.final('utf8');
+    return decrypted;
+  } catch {
+    throw new DecryptionError('Stored API key failed authentication; it may be corrupt or encrypted with a different secret.');
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -132,19 +190,47 @@ function extractProviderError(body: any, httpStatus: number, rawText: string): s
   return `Provider returned HTTP ${httpStatus}`;
 }
 
-/** The caller's stored (decrypted) key, or undefined. Never logged or returned. */
-function getStoredApiKey(db: any, userId: string): string | undefined {
+/** Parse a preferences column, tolerating a non-JSON value (treated as empty). */
+function parsePreferencesJson(raw: any): any {
+  if (!raw) return null;
   try {
-    const row = db.prepare('SELECT preferences FROM users WHERE id = ?').get(userId) as any;
-    const prefs = row?.preferences
-      ? (typeof row.preferences === 'string' ? JSON.parse(row.preferences) : row.preferences)
-      : null;
-    const stored = prefs?.apiKey;
-    if (typeof stored !== 'string' || stored.length === 0) return undefined;
-    return decryptApiKey(stored);
+    return typeof raw === 'string' ? JSON.parse(raw) : raw;
   } catch {
-    return undefined; // unreadable/undecryptable: treat as "no key", never a leak
+    return null;
   }
+}
+
+/**
+ * The caller's stored (decrypted) key, or undefined. Never logged or returned.
+ *
+ * A legacy plaintext value is re-encrypted and written back on read instead of
+ * throwing or being dropped: the row must not keep a secret in the clear, and
+ * the caller must still get the key it already had. If no secret is configured
+ * the re-encryption throws EncryptionKeyMissingError — that is a
+ * misconfiguration and must be loud, not a silent "no key".
+ */
+export function readStoredApiKey(db: any, userId: string): string | undefined {
+  const row = db.prepare('SELECT preferences FROM users WHERE id = ?').get(userId) as any;
+  const prefs = parsePreferencesJson(row?.preferences);
+  const stored = prefs?.apiKey;
+  if (typeof stored !== 'string' || stored.length === 0) return undefined;
+
+  let value: string;
+  try {
+    value = decryptApiKey(stored);
+  } catch (err) {
+    if (!(err instanceof LegacyPlaintextKeyError)) {
+      // Unreadable/corrupt ciphertext: treat as "no key", never a leak.
+      return undefined;
+    }
+    value = err.plaintext;
+    const encrypted = encryptApiKey(value); // EncryptionKeyMissingError if no secret
+    db.prepare('UPDATE users SET preferences = ? WHERE id = ?').run(
+      JSON.stringify({ ...prefs, apiKey: encrypted }),
+      userId,
+    );
+  }
+  return value;
 }
 
 export function createModelSettingsRouter(
@@ -206,17 +292,35 @@ export function createModelSettingsRouter(
     }
 
     const apiKeyValue = typeof apiKey === 'string' ? apiKey : '';
-    const merged = {
-      ...existing,
-      mode,
-      provider: provider || existing.provider,
-      apiKey: !hasApiKeyField
-        ? existing.apiKey
-        : apiKeyValue === ''
-          ? undefined
-          : encryptApiKey(apiKeyValue),
-      updatedAt: new Date().toISOString(),
-    };
+        // Encrypt at the call site, inside the request: with no LEADJIN_ADMIN_SECRET
+        // this raises EncryptionKeyMissingError and the key is never stored in
+        // plaintext. A key-free save (local mode) does not need the secret.
+        let encryptedApiKey: string | undefined;
+        if (hasApiKeyField && apiKeyValue !== '') {
+          try {
+            encryptedApiKey = encryptApiKey(apiKeyValue);
+          } catch (err) {
+            if (err instanceof EncryptionKeyMissingError) {
+              return res.status(500).json({
+                error: 'encryption_key_missing',
+                message: 'LEADJIN_ADMIN_SECRET is required to store API keys.',
+              });
+            }
+            throw err;
+          }
+        }
+        const keepStoredKey: boolean = hasApiKeyField === false;
+        const merged = {
+          ...existing,
+          mode,
+          provider: provider || existing.provider,
+          apiKey: keepStoredKey
+            ? existing.apiKey
+            : apiKeyValue === ''
+              ? undefined
+              : encryptedApiKey,
+          updatedAt: new Date().toISOString(),
+        };
     db.prepare('UPDATE users SET preferences = ? WHERE id = ?').run(JSON.stringify(merged), userId);
 
     // Return the reduced safe view (no key).
@@ -261,9 +365,22 @@ export function createModelSettingsRouter(
     }
 
     const model = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : undefined;
-    const apiKey = typeof body.apiKey === 'string' && body.apiKey
-      ? body.apiKey
-      : getStoredApiKey(db, userId);
+    let apiKey: string | undefined;
+    if (typeof body.apiKey === 'string' && body.apiKey) {
+      apiKey = body.apiKey;
+    } else {
+      try {
+        apiKey = readStoredApiKey(db, userId);
+      } catch (err) {
+        if (err instanceof EncryptionKeyMissingError) {
+          return res.status(500).json({
+            error: 'encryption_key_missing',
+            message: 'LEADJIN_ADMIN_SECRET is required to read a stored API key.',
+          });
+        }
+        throw err;
+      }
+    }
     if (mode === 'byok' && !apiKey) {
       return res.status(400).json({ error: 'apiKey is required when mode=byok (and none is stored)' });
     }

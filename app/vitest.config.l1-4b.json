@@ -1,0 +1,12 @@
+{
+  "resolve": {
+    "alias": {
+      "@": "." 
+    }
+  },
+  "test": {
+    "globals": true,
+    "environment": "node",
+    "include": ["tests/l1-4b-token-and-key-fix.test.ts"]
+  }
+}
