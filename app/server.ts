@@ -17,7 +17,13 @@ import { google } from "googleapis";
 import Database from "better-sqlite3";
 import { sendViaAgentMail, AgentMailError, agentMailConfigured } from "./src/services/agentmailTransport.js";
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "crypto";
-import { deriveKey, hmacKey as deriveHmacKey, sign as deriveSign, verify as deriveVerify } from "./src/services/keyDerivation.js";
+import { addUnsubscribeFooter } from "./src/services/unsubscribeFooter.js";
+import {
+  unsubscribeUrl,
+  verifyUnsubscribeToken,
+  calendarFeedToken,
+  verifyCalendarFeedToken,
+} from "./src/services/tokenLinks.js";
 import bcrypt from "bcryptjs";
 import rateLimit from "express-rate-limit";
 import helmet from "helmet";
@@ -4733,30 +4739,6 @@ function injectEmailTracking(body: string, emailQueueId: number): string {
   return trackedBody;
 }
 
-// Email unsubscribe footer helper
-function addUnsubscribeFooter(body: string, toEmail: string): string {
-  const appUrl = process.env.APP_URL || 'http://localhost:3000';
-  // Versioned HMAC key: v1:unsubscribe signs the email so old links still verify.
-  const unsubscribeToken = deriveHmacKey('unsubscribe', 1).slice(0, 16);
-  const unsubscribeUrl = `${appUrl}/unsubscribe?email=${encodeURIComponent(toEmail)}&token=${unsubscribeToken}`;
-
-  const footer = `
-    <div style="margin-top: 40px; padding-top: 20px; border-top: 1px solid #e5e7eb; font-size: 11px; color: #9ca3af;">
-      <p>This email was sent via LEADJIN outreach platform.</p>
-      <p><a href="${unsubscribeUrl}" style="color: #6b7280;">Unsubscribe</a> |
-      <a href="${appUrl}/privacy" style="color: #6b7280;">Privacy Policy</a></p>
-    </div>
-  `;
-
-  // If body already has HTML structure, insert before closing body/html, otherwise wrap
-  if (body.includes('</body>')) {
-    return body.replace('</body>', `${footer}</body>`);
-  } else if (body.includes('</html>')) {
-    return body.replace('</html>', `${footer}</html>`);
-  } else {
-    return `<div>${body}${footer}</div>`;
-}
-}
 // Mail account routes
 app.get("/api/mail/accounts", (req, res) => {
   const user = getUserFromTokenCached(req);
@@ -5672,14 +5654,14 @@ const escapeHtml = (value: string): string =>
 function unsubscribeTarget(email: unknown, token: unknown): UnsubscribeTarget {
   if (!email || !token) return { ok: false, status: 400, error: 'Email and token are required' };
   const address = String(email).trim();
-  // Versioned HMAC verification: try v1 first so old unsubscribe links still verify.
-  const verified = deriveVerify('unsubscribe', 1, address, String(token));
-  if (!verified) {
-    // Fallback to the original plain HMAC for v1 compatibility check.
-    const expectedToken = createHmac('sha256', ADMIN_SECRET).update(address).digest('hex').slice(0, 16);
-    if (String(token) !== expectedToken) {
-      return { ok: false, status: 400, error: 'Invalid unsubscribe link' };
-    }
+  // One acceptance rule for every unsubscribe link: a full MAC over the
+  // normalized address. There is deliberately no second verifier — the old
+  // fallback compared a different derivation (a truncated HMAC of the address
+  // under the raw admin secret) that nothing in the app ever mints, so it
+  // could only accept links that were never valid. Links minted before this
+  // fix are invalid and must be re-sent.
+  if (!verifyUnsubscribeToken(address, token)) {
+    return { ok: false, status: 400, error: 'Invalid unsubscribe link' };
   }
   return { ok: true, email: address };
 }
@@ -6255,19 +6237,9 @@ app.get("/api/calendar/events", (req, res) => {
 // and the user id, and only the feed route verifies it. It is stable (a
 // subscription lives as long as the link) and is revoked by rotating
 // LEADJIN_ADMIN_SECRET, which is what the app secret already protects.
-const CALENDAR_FEED_PURPOSE = 'calendar-feed';
-
-function calendarFeedToken(userId: number): string {
-  // Version 1:calendar-feed preserves links issued before rotation.
-  return deriveHmacKey('calendar-feed', 1);
-}
-
-function isCalendarFeedToken(userId: number, token: unknown): boolean {
-  if (typeof token !== 'string' || token.length === 0) return false;
-  const expected = Buffer.from(calendarFeedToken(userId), 'utf8');
-  const supplied = Buffer.from(token, 'utf8');
-  return supplied.length === expected.length && timingSafeEqual(supplied, expected);
-}
+// (calendarFeedToken/verifyCalendarFeedToken live in tokenLinks.ts so the mint
+// and the verify path cannot drift — the old key ignored the user id entirely,
+// which let any user's link feed any other user's calendar.)
 
 // Mint the caller's own feed link — the URL a calendar client subscribes to.
 // Auth-gated and scoped to the caller, so it cannot mint another user's feed.
@@ -6288,7 +6260,7 @@ app.get("/api/calendar/feed-url", (req, res) => {
 app.get("/api/calendar/feed.ics", (req, res) => {
   const rawUserId = req.query.user_id;
   const userId = Number(Array.isArray(rawUserId) ? rawUserId[0] : rawUserId);
-  if (!Number.isInteger(userId) || userId <= 0 || !isCalendarFeedToken(userId, req.query.token)) {
+  if (!Number.isInteger(userId) || userId <= 0 || !verifyCalendarFeedToken(userId, req.query.token)) {
     return res.status(401).json({ error: "authentication required" });
   }
   const user = db.prepare("SELECT * FROM users WHERE id = ?").get(userId) as any;
@@ -6546,8 +6518,9 @@ app.post("/api/unsubscribe", (req, res) => {
   const { email, token } = req.body;
   if (!email || !token) return replyOnce(res)(400, { error: "email and token required" });
 
-  // Versioned HMAC verification: try v1 first so old stored tokens still verify.
-  const verified = deriveVerify('unsubscribe', 1, email, token);
+  // One acceptance rule, shared with GET /unsubscribe: a full MAC over the
+  // normalized address. No legacy fallback.
+  const verified = verifyUnsubscribeToken(email, token);
   if (!verified) {
     return replyOnce(res)(400, { error: "Invalid unsubscribe token" });
   }

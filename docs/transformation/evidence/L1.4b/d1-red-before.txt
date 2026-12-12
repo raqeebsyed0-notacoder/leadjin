@@ -1,0 +1,33 @@
+
+ RUN  v4.1.2 /home/euphoria/euphoria-v2/work/leadjin/lane-L1.4b/app
+
+ ❯ tests/l1-4b-token-and-key-fix.test.ts (13 tests | 1 failed | 12 skipped) 28ms
+     × the email footer mints a per-address link (D1), not a shared truncated key 27ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/l1-4b-token-and-key-fix.test.ts > L1.4b (a) unsubscribe token is bound to the address > the email footer mints a per-address link (D1), not a shared truncated key
+AssertionError: footer token must be a full 64-hex MAC, not a truncated key: expected 'a6f572f5526db9b7' to match /^[0-9a-f]{64}$/
+
+- Expected:
+/^[0-9a-f]{64}$/
+
++ Received:
+"a6f572f5526db9b7"
+
+ ❯ tests/l1-4b-token-and-key-fix.test.ts:110:83
+    108|     const tokenB = new URL(linkB![1]).searchParams.get('token')!;
+    109|
+    110|     expect(tokenA, 'footer token must be a full 64-hex MAC, not a trun…
+       |                                                                                   ^
+    111|     expect(tokenA, 'footer tokens must differ per recipient').not.toBe…
+    112|     expect(new URL(linkA![1]).searchParams.get('email'), 'the link mus…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 12 skipped (13)
+   Start at  07:30:15
+   Duration  199ms (transform 49ms, setup 0ms, import 103ms, tests 28ms, environment 0ms)
+

@@ -1,0 +1,5 @@
+=== tsc --noEmit -p tsconfig.json ===
+exit:0
+
+=== tsc --noEmit -p tsconfig.server.json ===
+exit:0
