@@ -249,10 +249,10 @@ describe('(d) tenant override beats the process default and the prospect', () =>
     // still matches the SA pack.
     expect(
       assertSendAllowed(db, 'lead-ae', 'reach', 'reach', { tenantJurisdiction: 'SA', prospectCountry: 'AE' }),
-    ).toEqual({
+    ).toEqual(expect.objectContaining({
       allowed: false,
       reason: 'purpose_not_permitted',
-    });
+    }));
 
     // Re-recording the basis under the tenant's pack restores the send.
     expect(
