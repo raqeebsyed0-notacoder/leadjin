@@ -23,6 +23,7 @@ export default defineConfig({
     globalSetup: ['./tests/global-setup.ts'],
     include: [
       'src/db/migrations.test.ts',
+      'tests/l1-10-pdpl-data-model.test.ts',
       'tests/appPaths.test.ts',
       'tests/auth.test.ts',
       'tests/subscription.test.ts',
@@ -121,6 +122,7 @@ export const isolatedTestConfig = defineConfig({
     globalSetup: ['./tests/global-setup.ts'],
     include: [
       'src/db/migrations.test.ts',
+      'tests/l1-10-pdpl-data-model.test.ts',
       'tests/appPaths.test.ts',
       'tests/auth.test.ts',
       'tests/subscription.test.ts',

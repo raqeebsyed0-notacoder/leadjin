@@ -33,12 +33,15 @@ describe('L0.5 schema migration runner', () => {
 
   it('creates the full baseline schema on a fresh temp DB and reports zero pending on re-run', () => {
     const db = openTempDb();
+    // Expected baseline derives from the registry itself, so adding a
+    // migration never breaks this test by hard-coding today's versions.
+    const ALL = MIGRATIONS.map((migration) => migration.version);
 
     // First run: all migrations applied.
     const first = runMigrations(db, MIGRATIONS);
     expect(first.pending).toBe(0);
-    expect(first.applied.map((migration) => migration.version)).toEqual([1]);
-    expect(getAppliedVersions(db)).toEqual([1]);
+    expect(first.applied.map((migration) => migration.version)).toEqual(ALL);
+    expect(getAppliedVersions(db)).toEqual(ALL);
     expect(pendingMigrationCount(db, MIGRATIONS)).toBe(0);
 
     const tables = tableNames(db);
@@ -60,7 +63,7 @@ describe('L0.5 schema migration runner', () => {
     const second = runMigrations(db, MIGRATIONS);
     expect(second.pending).toBe(0);
     expect(second.applied).toEqual([]);
-    expect(getAppliedVersions(db)).toEqual([1]);
+    expect(getAppliedVersions(db)).toEqual(ALL);
     expect(tableNames(db).length).toBe(countAfterFirst);
 
     db.close();
@@ -68,20 +71,29 @@ describe('L0.5 schema migration runner', () => {
 
   it('applies only new migrations when a later migration is added to the registry', () => {
     const db = openTempDb();
+    // Expected versions derive from the registry, so adding a migration never
+    // re-breaks the test when a new migration is added.
+    const laterVersion = Math.max(...MIGRATIONS.map((m) => m.version)) + 1;
     const later: typeof MIGRATIONS[number] = {
-      version: 2,
+      version: laterVersion,
       name: 'later_migration',
       up(database: Database.Database) {
         database.exec('CREATE TABLE IF NOT EXISTS migration_later_marker (id INTEGER PRIMARY KEY)');
       },
     };
     const first = runMigrations(db, [...MIGRATIONS, later]);
-    expect(first.applied.map((migration) => migration.version)).toEqual([1, 2]);
+    expect(first.applied.map((migration) => migration.version)).toEqual([
+      ...MIGRATIONS.map((migration) => migration.version),
+      laterVersion,
+    ]);
+    expect(first.applied).toHaveLength(MIGRATIONS.length + 1);
+    expect(first.applied.at(-1)).toBe(later);
     expect(first.pending).toBe(0);
 
     const second = runMigrations(db, [...MIGRATIONS, later]);
     expect(second.pending).toBe(0);
     expect(second.applied).toEqual([]);
+    expect(getAppliedVersions(db)).toEqual([...MIGRATIONS.map((migration) => migration.version), laterVersion]);
     expect(tableNames(db)).toContain('migration_later_marker');
 
     db.close();
