@@ -1,0 +1,16 @@
+{
+  "resolve": {
+    "alias": {
+      "@": "."
+    }
+  },
+  "test": {
+    "globals": true,
+    "fileParallelism": false,
+    "sequence": {
+      "shuffle": false
+    },
+    "setupFiles": ["./tests/l4-6-offline.setup.ts"],
+    "include": ["tests/l4-6-precrawl-scope.test.ts"]
+  }
+}
