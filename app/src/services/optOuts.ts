@@ -15,6 +15,20 @@ import type Database from 'better-sqlite3';
 
 export const MIN_KEY_LENGTH = 16;
 
+/** Idempotent schema ensure, mirroring migration 0002's opt_outs DDL. */
+export function ensureOptOutSchema(db: Database.Database): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS opt_outs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tenant_id INTEGER NOT NULL REFERENCES client_workspaces(id) ON DELETE CASCADE,
+      email_hash TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE (tenant_id, email_hash)
+    );
+    CREATE INDEX IF NOT EXISTS idx_opt_outs_tenant ON opt_outs (tenant_id);
+  `);
+}
+
 export function normalizeEmail(email: string): string {
   return String(email ?? '').trim().toLowerCase();
 }
