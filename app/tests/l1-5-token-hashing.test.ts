@@ -28,18 +28,25 @@ import net from 'net';
  *     a page URL carrying ?reset= is redacted before it is logged.
  *
  * The test owns its server: it starts app/server.ts on a free port with its own
- * database (TEST_DB_PATH when set, else a scratch file in /tmp) and its own log
- * file, so it never touches the live runtime (port 3001) or a repo database.
- * If a healthy API_URL is supplied, it is used instead.
+ * scratch database in /tmp and its own log file, so the log assertion reads
+ * the log this server wrote and never the live runtime (port 3001) or a repo
+ * database. It must never use TEST_DB_PATH for that scratch database: in CI
+ * that file is the shared gate database other services hold open in WAL mode,
+ * and rmSync/spawn on it raced them (SQLITE_IOERR_SHORT_READ on boot, then an
+ * empty file left for every later direct-DB test; runs 48925803743 and
+ * 48940432343 — same pattern as tests/l7-2-rotating-refresh-oauth.test.ts).
+ * A shared API_URL is used only when L15_EXTERNAL_API_URL is set explicitly,
+ * because a shared server/log can be rotated or replaced underneath the
+ * assertion; only then does this file read the shared TEST_DB_PATH.
  */
 
 const APP_DIR = resolve(__dirname, '..');
 const TSX_BIN = resolve(APP_DIR, 'node_modules/.bin/tsx');
-const EXTERNAL_API_URL = process.env.API_URL || '';
-const DB_PATH =
-  process.env.TEST_DB_PATH ||
-  process.env.DATABASE_PATH ||
-  resolve(__dirname, '../data/test-gate1.db');
+const EXTERNAL_API_URL = process.env.L15_EXTERNAL_API_URL || '';
+// Own-server runs always use a private scratch file (see header). The shared
+// gate database is adopted only in explicit external-server mode, where
+// beforeAll repoints DB_PATH at it before any direct DB read.
+let DB_PATH = resolve(process.env.TMPDIR || '/tmp', `l15-db-${process.pid}-${Date.now()}.db`);
 
 const unique = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
@@ -93,10 +100,18 @@ beforeAll(async () => {
 
   if (externalHealthy) {
     base = EXTERNAL_API_URL;
+    // Explicit external mode only: read the shared gate database the external
+    // server is serving. Own-server runs never touch it (see header).
+    DB_PATH = process.env.TEST_DB_PATH || process.env.DATABASE_PATH || DB_PATH;
     logPath = process.env.LEADJIN_LOG_FILE || resolve(__dirname, '../../../logs/leadjin/server.jsonl');
   } else {
     // Own isolated server: fresh database + fresh log, never the live runtime.
+    // Clear WAL/journal sidecars with the main file so a reused path can
+    // never boot against a stale -wal (SQLITE_IOERR_SHORT_READ).
     rmSync(DB_PATH, { force: true });
+    rmSync(`${DB_PATH}-wal`, { force: true });
+    rmSync(`${DB_PATH}-shm`, { force: true });
+    rmSync(`${DB_PATH}-journal`, { force: true });
     const port = await freePort();
     logPath = resolve(process.env.TMPDIR || '/tmp', `l15-server-${process.pid}-${Date.now()}.jsonl`);
     const env = {
