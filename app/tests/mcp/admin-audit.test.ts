@@ -7,6 +7,7 @@ import * as path from 'node:path';
 import Database from 'better-sqlite3';
 import { hashToken, ensureMcpSchema } from '../../src/mcp/credentials.js';
 import { hashToken as hashResetToken } from '../../src/services/tokenHash.js';
+import { tenantIdForUser } from '../../src/services/tenantContext.js';
 
 /**
  * L9.15 — every destructive/privileged admin action writes exactly one atomic
@@ -285,8 +286,8 @@ describe('L9.15 audit coverage for destructive/privileged admin actions', () => 
 
   it('lead delete writes one success row; deleting another tenant lead is a refusal row and changes nothing', async () => {
     // user1 gets a lead.
-    db.prepare("INSERT INTO leads (lead_id, name, company, user_id) VALUES (?, ?, ?, ?)").run('l1-audit', 'Audit Lead', 'Acme', user1Id);
-    db.prepare("INSERT INTO leads (lead_id, name, company, user_id) VALUES (?, ?, ?, ?)").run('l2-audit', 'Other Lead', 'Beta', user2Id);
+    db.prepare("INSERT INTO leads (lead_id, name, company, user_id, tenant_id) VALUES (?, ?, ?, ?, ?)").run('l1-audit', 'Audit Lead', 'Acme', user1Id, tenantIdForUser(db, user1Id));
+    db.prepare("INSERT INTO leads (lead_id, name, company, user_id, tenant_id) VALUES (?, ?, ?, ?, ?)").run('l2-audit', 'Other Lead', 'Beta', user2Id, tenantIdForUser(db, user2Id));
 
     const res = await fetchJson('/api/leads/l1-audit', { method: 'DELETE', token: user1Token });
     expect(res.status).toBe(200);
@@ -335,7 +336,7 @@ describe('L9.15 audit coverage for destructive/privileged admin actions', () => 
       name: 'proposal',
       action: 'proposal.delete',
       create: async () => {
-        db.prepare("INSERT INTO leads (lead_id, name, company, user_id) VALUES (?, ?, ?, ?) ON CONFLICT(lead_id) DO NOTHING").run('lp-audit', 'Proposal Lead', 'Epsilon', user1Id);
+        db.prepare("INSERT INTO leads (lead_id, name, company, user_id, tenant_id) VALUES (?, ?, ?, ?, ?) ON CONFLICT(lead_id) DO NOTHING").run('lp-audit', 'Proposal Lead', 'Epsilon', user1Id, tenantIdForUser(db, user1Id));
         const res = await fetchJson('/api/proposals', {
           method: 'POST',
           token: user1Token,
@@ -412,7 +413,7 @@ describe('L9.15 audit coverage for destructive/privileged admin actions', () => 
     });
     expect(created.status).toBe(201);
     const id = lastId('email_sequences', user1Id);
-    db.prepare("INSERT INTO leads (lead_id, name, company, user_id) VALUES (?, ?, ?, ?)").run('lseq-audit', 'Seq Lead', 'Theta', user1Id);
+    db.prepare("INSERT INTO leads (lead_id, name, company, user_id, tenant_id) VALUES (?, ?, ?, ?, ?)").run('lseq-audit', 'Seq Lead', 'Theta', user1Id, tenantIdForUser(db, user1Id));
     db.prepare("INSERT INTO sequence_enrollments (sequence_id, lead_id, user_id, status, current_step) VALUES (?, ?, ?, 'active', 0)").run(id, 'lseq-audit', user1Id);
 
     const res = await fetchJson(`/api/sequences/${id}`, { method: 'DELETE', token: user1Token });
@@ -483,7 +484,7 @@ describe('L9.15 audit coverage for destructive/privileged admin actions', () => 
   });
 
   it('privacy data deletion writes one success row and deletes the data', async () => {
-    db.prepare("INSERT INTO leads (lead_id, name, company, email, user_id) VALUES (?, ?, ?, ?, ?)").run('l3-audit', 'Privacy Lead', 'Gamma', 'privacy@leadjin.test', user1Id);
+    db.prepare("INSERT INTO leads (lead_id, name, company, email, user_id, tenant_id) VALUES (?, ?, ?, ?, ?, ?)").run('l3-audit', 'Privacy Lead', 'Gamma', 'privacy@leadjin.test', user1Id, tenantIdForUser(db, user1Id));
     // A lead inserted directly has no outreach_basis row; deleteData refuses
     // without one, so seed the basis the app's lead creation writes.
     const basisAt = new Date().toISOString();
@@ -591,7 +592,7 @@ describe('L9.15 audit coverage for destructive/privileged admin actions', () => 
   it('forcing the audit insert to fail fails the action and leaves the target unchanged (transaction proof)', async () => {
     db.exec("CREATE TRIGGER zz_block_audit BEFORE INSERT ON mcp_admin_audit BEGIN SELECT RAISE(ABORT, 'audit_disabled'); END;");
     try {
-      db.prepare("INSERT INTO leads (lead_id, name, company, user_id) VALUES (?, ?, ?, ?)").run('l4-audit', 'Tx Lead', 'Delta', user1Id);
+      db.prepare("INSERT INTO leads (lead_id, name, company, user_id, tenant_id) VALUES (?, ?, ?, ?, ?)").run('l4-audit', 'Tx Lead', 'Delta', user1Id, tenantIdForUser(db, user1Id));
       const res = await fetchJson('/api/leads/l4-audit', { method: 'DELETE', token: user1FreshToken });
       expect(res.status).toBeGreaterThanOrEqual(500);
       // The mutation rolled back with the failed audit insert.

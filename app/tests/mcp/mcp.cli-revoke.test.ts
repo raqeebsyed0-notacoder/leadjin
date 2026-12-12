@@ -44,6 +44,10 @@ function makeDb(): CliDb {
   ensureTenantSchema(db);
   ensureMcpSchema(db);
   db.exec('DELETE FROM leads');
+  // The copied fixture is a shared seed, not a blank slate: historical audit
+  // rows in it are not this test's writes. Clear them (as leads above) so
+  // the absolute counts below measure only the CLI invocation under test.
+  db.exec('DELETE FROM mcp_admin_audit');
 
   const user = db.prepare('SELECT id FROM users ORDER BY id LIMIT 1 OFFSET 3').get() as { id: number };
   const workspace = createWorkspace(db, { slug: 'cli-a1', name: 'CLI workspace', userId: user.id });
