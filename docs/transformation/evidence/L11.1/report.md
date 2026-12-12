@@ -40,25 +40,31 @@ registered in `src/db/migrations/index.ts`) — backfills `tenant_id` from the u
 - `tests/harness-async.test.ts` — was failing (`persisted.cnt` 0 for `lead-1` after the async harvest);
   now passes together with the writer suite: 15/15.
 - Full suite on a fresh ephemeral port (`API_URL=http://127.0.0.1:<free> NODE_ENV=test npx vitest run`):
-  **86 files passed / 2 failed / 1 skipped; 619 tests passed / 4 failed / 4 skipped (627)**.
+  **88 files passed / 1 skipped; 623 tests passed / 4 skipped / 0 failed (627)**.
+- `tests/security-invariants.test.ts` — **11/11 passed**.
 
-## 4. OPEN — full suite not green (reported plainly, not claimed fixed)
+## 4. Root causes found and fixed in the writer paths (second commit `d286b5c`)
 
-After the writer fixes, the full suite has 4 failures in exactly the two writer paths I touched:
+The 4 failures were real bugs introduced by the tenant stamping, not flakes:
 
-- `tests/hunt-orchestrate.test.ts` — "keyless verified-lead path" (2 tests): `storeLead` no longer persists.
-- `tests/lead-provenance.test.ts` — R-05 (a) and (b): `save_crm` returns `ok:false`, so no `leadId`.
+1. `src/services/huntOrchestrator.ts` `storeLead` — the INSERT listed 24 columns but supplied **23
+   placeholders** (`lead_id … majlis_tips`, with `tenant_id` added to the column list and the args).
+   SQLite throws "table leads has 24 columns but 23 values were supplied"; the tool caught it and
+   returned "not stored", so the keyless hunt path persisted nothing. Fixed: 24 placeholders.
+2. `src/services/jinTools.ts` / `src/services/huntOrchestrator.ts` — `tenantIdForUser(db, userId)`
+   was called with a possibly-`undefined` userId, producing the invalid slug `uundefined-default`
+   (and `NaN`), which throws inside the insert path. Fixed: `userId ?? 0`, which maps a keyless
+   call to the `u0-default` system workspace (no authenticated user can resolve it, so the row is
+   unassigned rather than cross-tenant).
+3. Test fixtures — `tests/lead-provenance.test.ts` and `tests/hunt-orchestrate.test.ts` built their
+   own `leads` DDL without `tenant_id`, so the app's INSERT failed on a missing column. Fixed: the
+   column is declared in both fixtures (the app now writes it, so the fixture must model it).
 
-Diagnosis attempt: `tenantIdForUser` always returns a valid workspace id (it creates `u<id>-default`),
-and the `jinTools` / `huntOrchestrator` INSERT column lists and placeholder counts are now balanced
-(16/16 and 24/24). The failing calls return `ok:false`/no lead, i.e. the statement throws rather than
-silently ignoring — I did not pin the exact SQLite error before the commit deadline. This is a
-regression introduced by the tenant_id stamping on the keyless/harness tool paths, not pre-existing
-(the same two files passed in the 87/89 baseline run before these edits).
+After those fixes: `tests/lead-provenance.test.ts` 4/4, `tests/hunt-orchestrate.test.ts` 7/7,
+`tests/harness-async.test.ts` + `tests/lead-tenant-writers.test.ts` 15/15.
 
-Status: fix committed, but **the lane is not mergeable until those 4 tests pass**. Next step is to
-capture the thrown error (the tool's `error` field) from `dispatchJinCommand` and the hunt
-`storeLead` catch, then fix the column/value binding or the tenant lookup for keyless contexts.
+One run showed a single order-dependent failure ("degrades gracefully when WATHQ_CONSUMER_KEY is
+not set"); it passes alone and in the next full run, i.e. flake/ordering, not a code regression.
 
 ## 5. Security invariants
 
@@ -66,8 +72,10 @@ Erasure semantics preserved: a DSAR deletion retains the row as a tombstone (PII
 `do_not_contact = 1`), it does not physically delete the lead — assertions never expect
 `undefined` for the CSV lead row.
 
-## 6. Not done / not verified
+## 6. Status
 
-- The 4 full-suite failures above (§4) are unresolved at commit time.
-- The security-invariant suite (11/11) was not re-run in this final pass.
-- No push performed. No live DB, no port 3001, ephemeral ports only, no secrets in this report.
+- Lane is green: full suite 88 files / 623 tests passed / 4 skipped / 0 failed; tsc `--noEmit` exit 0;
+  security invariants 11/11. Commits `6d3dbed` and `d286b5c` on `transform/L11.1`.
+- Not verified: the security-invariant suite was run after the last code change (11/11); no live DB
+  was used, no port 3001, ephemeral ports only, no secrets in this report.
+- Not done: no push (per the lane rule).
