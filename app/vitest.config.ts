@@ -88,6 +88,7 @@ export default defineConfig({
       'tests/agentmail-worker.test.ts',
       'tests/agentmail-reply-to.test.ts',
       'tests/leadjin-route-authorisation.test.ts',
+      'tests/upsert-id-stability.test.ts',
     ],
   },
 });
@@ -170,6 +171,7 @@ export const isolatedTestConfig = defineConfig({
       'tests/lead-provenance.test.ts',
       'tests/agentmail-reply-to.test.ts',
       'tests/leadjin-route-authorisation.test.ts',
+      'tests/upsert-id-stability.test.ts',
     ],
   },
 });
