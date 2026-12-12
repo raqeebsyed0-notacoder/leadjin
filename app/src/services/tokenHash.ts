@@ -59,6 +59,199 @@ function tableColumns(db: Database.Database, table: string): Set<string> {
   return new Set(rows.map((r) => r.name));
 }
 
+interface ColumnMeta {
+  name: string;
+  type: string;
+  notnull: number;
+  dflt_value: string | null;
+  pk: number;
+}
+
+interface IndexMeta {
+  name: string;
+  unique: number;
+  origin: string;
+  partial: number;
+}
+
+/** PRAGMA table_info, typed: name/type/notnull/default/pk per column. */
+function columnMeta(db: Database.Database, table: string): ColumnMeta[] {
+  return db.prepare(`PRAGMA table_info(${table})`).all() as ColumnMeta[];
+}
+
+function tableIndexes(db: Database.Database, table: string): IndexMeta[] {
+  return db.prepare(`PRAGMA index_list(${table})`).all() as IndexMeta[];
+}
+
+function indexColumnNames(db: Database.Database, index: string): string[] {
+  return (db.prepare(`PRAGMA index_info(${index})`).all() as Array<{ name: string }>).map(
+    (row) => row.name,
+  );
+}
+
+function quotedIdentifier(name: string): string {
+  return `"${name.replace(/"/g, '""')}"`;
+}
+
+function tableExists(db: Database.Database, table: string): boolean {
+  return (
+    db
+      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+      .get(table) !== undefined
+  );
+}
+
+/**
+ * The value written for each column when copying a row into the replacement.
+ * Every column is carried verbatim except `token`: where a digest exists the
+ * plaintext is cleared (the digest is the credential and the lookup path), and
+ * where it does not the plaintext is carried forward so the legacy first-use
+ * fallback still works. Counts therefore stay comparable with the source.
+ */
+function copyExpression(column: ColumnMeta): string {
+  if (column.name !== 'token') return quotedIdentifier(column.name);
+  const token = quotedIdentifier('token');
+  const hash = quotedIdentifier('token_hash');
+  return `CASE WHEN ${token} IS NOT NULL AND ${token} <> '' AND ${hash} IS NOT NULL AND ${hash} <> '' THEN '' ELSE ${token} END`;
+}
+
+/**
+ * Build the replacement table's DDL from the source columns. Only `token` is
+ * relaxed (it is the column the rebuild rewrites); every other column keeps
+ * its declared type, NOT NULL and DEFAULT. The primary key is preserved —
+ * INTEGER PRIMARY KEY AUTOINCREMENT when the source had it, otherwise a table
+ *-level PRIMARY KEY for composite keys.
+ */
+function deriveReplacementTableSQL(
+  sourceTable: string,
+  sourceSql: string,
+  columns: ColumnMeta[],
+): string {
+  const pkColumns = columns.filter((column) => column.pk > 0).sort((a, b) => a.pk - b.pk);
+  const autoIncrement = /AUTOINCREMENT/i.test(sourceSql);
+  const singleIntegerPk =
+    pkColumns.length === 1 && pkColumns[0].pk === 1 && pkColumns[0].type.toUpperCase() === 'INTEGER';
+
+  const definitions = columns.map((column) => {
+    let definition = `${quotedIdentifier(column.name)} ${column.type}`;
+    if (column.name === 'token') {
+      // Relaxed, and NOT NULL is dropped unconditionally rather than kept when
+      // the source has no NULLs: the new shape must accept the NULL token that
+      // rotatingAuth.ts:117 writes next to a digest (rotating session slot)
+      // and the '' written when a legacy row is rehashed on first use. The
+      // pre-L1.5 DDL was nullable for exactly that reason, so keeping NOT
+      // NULL here would reject a write the product already performs.
+      if (column.dflt_value !== null) definition += ` DEFAULT ${column.dflt_value}`;
+      return definition;
+    }
+    if (column.notnull) definition += ' NOT NULL';
+    if (column.dflt_value !== null) definition += ` DEFAULT ${column.dflt_value}`;
+    return definition;
+  });
+
+  if (singleIntegerPk) {
+    const pk = pkColumns[0];
+    const index = columns.indexOf(pk);
+    definitions[index] = `${quotedIdentifier(pk.name)} INTEGER PRIMARY KEY${
+      autoIncrement ? ' AUTOINCREMENT' : ''
+    }`;
+  } else if (pkColumns.length > 0) {
+    definitions.push(`PRIMARY KEY (${pkColumns.map((column) => quotedIdentifier(column.name)).join(', ')})`);
+  }
+
+  return `CREATE TABLE ${quotedIdentifier(`${sourceTable}_l15`)} (\n  ${definitions.join(',\n  ')}\n)`;
+}
+
+/** Stable, type-aware cell comparison so INTEGER 5 and TEXT '5' are not conflated. */
+function canonicalValue(value: unknown): string {
+  if (value === null || value === undefined) return 'null';
+  if (Buffer.isBuffer(value)) return `buffer:${value.toString('hex')}`;
+  if (typeof value === 'number') return `number:${String(value)}`;
+  if (typeof value === 'bigint') return `bigint:${value.toString()}`;
+  if (typeof value === 'string') return `string:${value}`;
+  if (typeof value === 'boolean') return `boolean:${value}`;
+  return `other:${JSON.stringify(value)}`;
+}
+
+type RowCursor = Iterator<unknown[]> & Iterable<unknown[]>;
+
+/**
+ * Fail-safe verification, run inside the rebuild transaction before DROP:
+ * row count, every column's non-NULL count (using the same copy expression on
+ * the source) and every cell of every row. Any mismatch throws, which rolls
+ * the transaction back and leaves the original table untouched.
+ */
+function assertRebuildIntegrity(
+  db: Database.Database,
+  sourceTable: string,
+  targetTable: string,
+  columns: ColumnMeta[],
+  expressions: string[],
+  orderBy: string,
+): void {
+  const countOf = (table: string): number =>
+    (db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
+
+  const sourceRows = countOf(sourceTable);
+  const targetRows = countOf(targetTable);
+  if (sourceRows !== targetRows) {
+    throw new Error(`rebuild ${sourceTable} -> ${targetTable}: row count ${targetRows} != ${sourceRows}`);
+  }
+
+  for (let i = 0; i < columns.length; i += 1) {
+    const column = columns[i];
+    const sourceNulls = (
+      db.prepare(`SELECT COUNT(*) AS n FROM ${sourceTable} WHERE ${expressions[i]} IS NULL`).get() as {
+        n: number;
+      }
+    ).n;
+    const targetNulls = (
+      db
+        .prepare(`SELECT COUNT(*) AS n FROM ${targetTable} WHERE ${quotedIdentifier(column.name)} IS NULL`)
+        .get() as { n: number }
+    ).n;
+    if (sourceNulls !== targetNulls) {
+      throw new Error(
+        `rebuild ${sourceTable} -> ${targetTable}: column ${column.name} NULL count ${targetNulls} != ${sourceNulls}`,
+      );
+    }
+  }
+
+  const selectList = expressions
+    .map((expression, i) => `${expression} AS ${quotedIdentifier(columns[i].name)}`)
+    .join(', ');
+  const targetList = columns.map((column) => quotedIdentifier(column.name)).join(', ');
+  const sourceCursor = db
+    .prepare(`SELECT ${selectList} FROM ${sourceTable} ORDER BY ${orderBy}`)
+    .iterate() as unknown as RowCursor;
+  const targetCursor = db
+    .prepare(`SELECT ${targetList} FROM ${targetTable} ORDER BY ${orderBy}`)
+    .iterate() as unknown as RowCursor;
+
+  let row = 0;
+  let sourceRow = sourceCursor.next();
+  let targetRow = targetCursor.next();
+  while (!sourceRow.done) {
+    if (targetRow.done) {
+      throw new Error(`rebuild ${sourceTable} -> ${targetTable}: row ${row} is missing after the copy`);
+    }
+    const values = targetRow.value as unknown[];
+    for (let c = 0; c < columns.length; c += 1) {
+      if (canonicalValue(sourceRow.value[c]) !== canonicalValue(values[c])) {
+        throw new Error(
+          `rebuild ${sourceTable} -> ${targetTable}: row ${row} column ${columns[c].name} did not survive the copy`,
+        );
+      }
+    }
+    row += 1;
+    sourceRow = sourceCursor.next();
+    targetRow = targetCursor.next();
+  }
+  if (!targetRow.done) {
+    throw new Error(`rebuild ${sourceTable} -> ${targetTable}: target has more rows than the source`);
+  }
+}
+
 /**
  * Add the hash column to a legacy table if missing and back-fill it from any
  * plaintext rows still present (boot-time rehash migration). Rows that cannot
@@ -94,11 +287,28 @@ export function ensureTokenHashColumn(
 
 /**
  * Legacy tables created before L1.5 declared `token TEXT UNIQUE NOT NULL`.
- * That constraint made the cleared/NULL placeholder impossible, so rebuild the
- * table in the new shape: token becomes nullable and non-unique, token_hash
- * becomes UNIQUE, and every row's plaintext token is dropped (its hash is
- * already back-filled by ensureTokenHashColumn). Runs once: the rebuilt SQL no
- * longer matches the old definition, so a later boot is a no-op.
+ * That constraint made the cleared/NULL placeholder impossible, so the table
+ * is rebuilt in the new shape: token becomes nullable and non-unique,
+ * token_hash becomes UNIQUE, and every row's plaintext token is dropped (its
+ * hash is already back-filled by ensureTokenHashColumn).
+ *
+ * The replacement shape is DERIVED from the source table's own
+ * PRAGMA table_info, not from a fixed column list: every existing column is
+ * carried forward with its type, default and NOT NULL, token_hash is added
+ * when absent, and only the token column's UNIQUE/NOT NULL is relaxed (the
+ * rebuild writes '' for a row that has a digest and may write NULL for a row
+ * that has neither). Any column a later migration or boot DDL added — user
+ * agent, ip, last_seen — therefore survives the upgrade instead of being
+ * silently dropped.
+ *
+ * The copy is verified inside the same transaction before anything is
+ * dropped: row count, every column's non-NULL count and every cell are
+ * compared against the source, and any mismatch throws and rolls the
+ * transaction back, leaving the original table intact (fail-safe, not
+ * fail-open). Triggers on the table are refused outright because DROP TABLE
+ * would drop them, and foreign keys are off for the duration so dropping the
+ * table cannot cascade into child rows. Runs once: the rebuilt SQL no longer
+ * matches the old definition, so a later boot is a no-op.
  */
 function rebuildLegacyTokenTable(
   db: Database.Database,
@@ -108,51 +318,142 @@ function rebuildLegacyTokenTable(
     .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?")
     .get(table) as { sql?: string } | undefined;
   if (!meta?.sql) return;
-  if (!/token\s+TEXT\s+UNIQUE\s+NOT NULL/i.test(meta.sql)) return;
+  const sourceSql = meta.sql;
 
-  const isSessions = table === 'sessions';
+  const beforeColumns = columnMeta(db, table);
+  const token = beforeColumns.find((column) => column.name === 'token');
+  if (!token) return;
+
+  // The legacy constraint is UNIQUE(token), reported as a unique index with a
+  // single column. Without it there is nothing to relax and nothing to rebuild.
+  const indexes = tableIndexes(db, table);
+  const tokenUnique = indexes.some(
+    (index) =>
+      index.unique === 1 &&
+      indexColumnNames(db, index.name).length === 1 &&
+      indexColumnNames(db, index.name)[0] === 'token',
+  );
+  if (!tokenUnique) return;
+
+  // Refuse shapes the derived copy cannot reproduce faithfully: generated
+  // columns cannot be written, and partial indexes carry a WHERE clause this
+  // rebuild does not restate. Both would be silently lost by DROP TABLE.
+  if (/GENERATED\s+ALWAYS/i.test(sourceSql)) {
+    throw new Error(`refusing to rebuild ${table}: it contains generated columns`);
+  }
+  if (indexes.some((index) => index.partial === 1)) {
+    throw new Error(`refusing to rebuild ${table}: it contains partial indexes`);
+  }
+
+  // All refusals happen before any write so a refused rebuild leaves the
+  // original table completely untouched (not just row-wise intact).
+  const triggers = db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ?")
+    .all(table) as Array<{ name: string }>;
+  if (triggers.length > 0) {
+    throw new Error(
+      `refusing to rebuild ${table}: ${triggers.length} trigger(s) would be dropped (${triggers
+        .map((trigger) => trigger.name)
+        .join(', ')})`,
+    );
+  }
+
   const newTable = `${table}_l15`;
-  const ddl = isSessions
-    ? `CREATE TABLE ${newTable} (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        token TEXT,
-        token_hash TEXT UNIQUE,
-        user_id INTEGER NOT NULL,
-        expires_at DATETIME NOT NULL,
-        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-      )`
-    : `CREATE TABLE ${newTable} (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        user_id INTEGER NOT NULL,
-        token TEXT,
-        token_hash TEXT UNIQUE,
-        expires_at DATETIME NOT NULL,
-        used INTEGER DEFAULT 0,
-        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-      )`;
-  const copy = isSessions
-    ? `INSERT INTO ${newTable} (id, token, token_hash, user_id, expires_at, created_at)
-       SELECT id, NULL, token_hash, user_id, expires_at, created_at FROM ${table}`
-    : `INSERT INTO ${newTable} (id, user_id, token, token_hash, expires_at, used, created_at)
-       SELECT id, user_id, NULL, token_hash, expires_at, used, created_at FROM ${table}`;
+  if (tableExists(db, newTable)) {
+    throw new Error(`refusing to rebuild ${table}: leftover ${newTable} table exists`);
+  }
 
-  const rebuild = db.transaction(() => {
+  // DROP TABLE performs an implicit DELETE and would fire ON DELETE CASCADE on
+  // referencing children. Foreign keys are off only for this synchronous
+  // rebuild and restored in `finally`; the transaction still rolls back on error.
+  const foreignKeysOn = (db.pragma('foreign_keys', { simple: true }) as number) !== 0;
+  if (foreignKeysOn) db.pragma('foreign_keys = OFF');
+
+  // Capture the source index definitions before the swap: after the old table
+  // is dropped and the copy renamed into place, those index names no longer
+  // resolve, and PRAGMA index_info would return an empty column list.
+  const indexPlans = indexes.map((index) => ({
+    name: index.name,
+    unique: index.unique === 1,
+    columns: indexColumnNames(db, index.name),
+  }));
+
+  const rebuild = db.transaction((): { columns: number; rows: number } => {
+    // Inside the transaction so a failed verification rolls the token_hash
+    // ADD COLUMN and back-fill back out too, not just the table swap.
+    ensureTokenHashColumn(db, table, 'token_hash');
+
+    const columns = columnMeta(db, table);
+    const expressions = columns.map((column) => copyExpression(column));
+    const ddl = deriveReplacementTableSQL(table, sourceSql, columns);
+    const columnList = columns.map((column) => quotedIdentifier(column.name)).join(', ');
+    const orderBy = quotedIdentifier(columns.find((column) => column.pk > 0)?.name ?? 'rowid');
+    const sourceRows = (
+      db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }
+    ).n;
+
     db.exec(ddl);
-    db.exec(copy);
+    db.exec(`INSERT INTO ${newTable} (${columnList}) SELECT ${expressions.join(', ')} FROM ${table}`);
+    assertRebuildIntegrity(db, table, newTable, columns, expressions, orderBy);
+
+    // Swap first: SQLite index names are database-wide, so the replacement
+    // table cannot carry the source's index names while the old table (and
+    // its indexes) still exist. Dropping the old table frees them; the rename
+    // puts the verified copy back under the live name. Any failure below
+    // rolls the whole transaction back, original table and indexes intact.
     db.exec(`DROP TABLE ${table}`);
     db.exec(`ALTER TABLE ${newTable} RENAME TO ${table}`);
-    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_${table}_token_hash ON ${table}(token_hash)`);
+
+    // Recreate every index the source had, except the UNIQUE(token) constraint
+    // that this rebuild deliberately relaxes. Autoindexes get a deterministic
+    // name so the constraint is still enforced on the other columns.
+    for (const index of indexPlans) {
+      const isRelaxedTokenUnique =
+        index.unique && index.columns.length === 1 && index.columns[0] === 'token';
+      if (isRelaxedTokenUnique) continue;
+      const name = index.name.startsWith('sqlite_autoindex_')
+        ? `idx_${table}_${index.columns.join('_')}`
+        : index.name;
+      db.exec(
+        `CREATE ${index.unique ? 'UNIQUE ' : ''}INDEX ${quotedIdentifier(name)} ON ${table} (${index.columns
+          .map((column) => quotedIdentifier(column))
+          .join(', ')})`,
+      );
+    }
+    try {
+      db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_${table}_token_hash ON ${table}(token_hash)`);
+    } catch (error) {
+      // Duplicate digests: lookups still work, the index is best-effort. Data
+      // is already copied and verified, so this must not abort the upgrade.
+      console.log(`[TokenHash] warn: could not unique-index ${table}.token_hash: ${String(error)}`);
+    }
+
+    return { columns: columns.length, rows: sourceRows };
   });
-  rebuild();
+
+  let result: { columns: number; rows: number };
+  try {
+    result = rebuild();
+  } finally {
+    if (foreignKeysOn) db.pragma('foreign_keys = ON');
+  }
+
+  console.log(
+    `[TokenHash] rebuilt legacy ${table}: ${result.rows} rows, ${result.columns} columns carried ` +
+      `forward (${columnMeta(db, table).map((column) => column.name).join(', ')}), UNIQUE(token) relaxed`,
+  );
 }
 
 /** Boot-time schema for the hashed session/reset columns + stream tickets. */
 export function ensureHashedTokenSchema(db: Database.Database): void {
-  ensureTokenHashColumn(db, 'sessions', 'token_hash');
-  ensureTokenHashColumn(db, 'password_reset_tokens', 'token_hash');
-  // Convert pre-L1.5 tables (UNIQUE NOT NULL token) in place, preserving rows.
+  // Convert pre-L1.5 tables (UNIQUE NOT NULL token) in place, preserving rows
+  // and every extra column. The rebuild is self-contained: it adds and
+  // back-fills token_hash inside its own transaction, so a refusal or a failed
+  // verification leaves the original table completely untouched.
   rebuildLegacyTokenTable(db, 'sessions');
   rebuildLegacyTokenTable(db, 'password_reset_tokens');
+  ensureTokenHashColumn(db, 'sessions', 'token_hash');
+  ensureTokenHashColumn(db, 'password_reset_tokens', 'token_hash');
   db.exec(`
     CREATE TABLE IF NOT EXISTS stream_tickets (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
