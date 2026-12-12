@@ -16,6 +16,8 @@ import type { Transporter } from "nodemailer";
 import { google } from "googleapis";
 import Database from "better-sqlite3";
 import { sendViaAgentMail, AgentMailError, agentMailConfigured } from "./src/services/agentmailTransport.js";
+import { assertEmailSendable, blockQueueRow, isEmailSendDenial, resolveTenantId } from "./src/services/emailSendGate.js";
+import { sendQueueRow, type QueueRow, type SendMode } from "./src/services/emailSend.js";
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "crypto";
 import { addUnsubscribeFooter } from "./src/services/unsubscribeFooter.js";
 import {
@@ -77,7 +79,7 @@ import { createJinHuntStreamRouter } from './src/services/jinHuntStream.js';
 import { hashToken, newRawToken, findByRawToken, ensureHashedTokenSchema, issueStreamTicket, resolveStreamTicket, isExpired } from './src/services/tokenHash.js';
 import { ensureRotatingAuthSchema, mountRotatingAuth, issueSessionBundle } from './src/services/rotatingAuth.js';
 import { createArtisanRouter } from './src/services/artisanRoutes.js';
-import { assertSendable, ensureSuppressionSchema, suppress } from './src/services/suppressionGate.js';
+import { ensureSuppressionSchema, suppress } from './src/services/suppressionGate.js';
 // Autopilot v1 producers (wiring lane). All routes below use the existing requireAuth helper.
 import { assertSendAllowed, checkSendAllowed, releaseReach, ensureConsentSchema, recordBasis, withdrawConsent, sendSiteInventory } from './src/services/pdplGate.js';
 // 20-feature wiring (2026-12-03): send guard, approval ladder, reply poller, inbound, signals, discovery.
@@ -4850,26 +4852,23 @@ async function processEmailQueue() {
     AND eq.lead_id = 'system'
     AND eq.attempt_count < 3
     AND (eq.scheduled_at IS NULL OR eq.scheduled_at <= datetime('now'))
-    AND NOT EXISTS (SELECT 1 FROM suppression_list s WHERE s.email = eq.to_email COLLATE NOCASE)
     LIMIT 5
   `).all();
 
+  const optOutKey = process.env.LEADJIN_OPT_OUT_KEY;
+  const systemMail = resolveMailTransport();
+  const smtpTransporter = systemMail?.kind === 'smtp' ? systemMail.transporter : null;
+  const systemRender = (email: any) => {
+    const sanitizedBody = sanitizeHtml(email.body);
+    const bodyWithTracking = injectEmailTracking(sanitizedBody, email.id);
+    const bodyWithFooter = addUnsubscribeFooter(bodyWithTracking, email.to_email);
+    const plainText = email.body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    return { text: plainText, html: bodyWithFooter };
+  };
+
   for (const email of systemEmails as any[]) {
     try {
-      // HARD GATE: email-keyed suppression applies even without a lead row.
-      const gate = assertSendable(db, email.to_email);
-      if (!gate.ok) {
-        db.prepare("INSERT INTO email_events (email_queue_id, event_type, metadata) VALUES (?, 'suppressed', ?)").run(
-          email.id, JSON.stringify({ reason: gate.reason, to_email: email.to_email, path: 'system_smtp' })
-        );
-        db.prepare("UPDATE email_queue SET status = 'CANCELLED', last_error = ? WHERE id = ?").run(`suppressed: ${gate.reason}`, email.id);
-        console.log(`[EmailWorker] Skipping system email ${email.id} - ${gate.reason}`);
-        continue;
-      }
-
-      // Resolution order: SMTP -> AgentMail -> a clear FAILED row naming both.
-      const mail = resolveMailTransport();
-      if (!mail) {
+      if (!systemMail) {
         const reason = `${noMailTransportReason()} — system email ${email.id} was not sent`;
         console.error(`[EmailWorker] Cannot send system email ${email.id}: ${reason}`);
         db.prepare("UPDATE email_queue SET status = 'FAILED', last_error = ? WHERE id = ?").run(reason, email.id);
@@ -4879,51 +4878,46 @@ async function processEmailQueue() {
       // Update last_attempt_at
       db.prepare("UPDATE email_queue SET last_attempt_at = CURRENT_TIMESTAMP WHERE id = ?").run(email.id);
 
-      // Sanitize, add tracking, and send (system emails don't use Gmail OAuth)
-      const sanitizedBody = sanitizeHtml(email.body);
-      const bodyWithTracking = injectEmailTracking(sanitizedBody, email.id);
-      const bodyWithFooter = addUnsubscribeFooter(bodyWithTracking, email.to_email);
-      // PDPL consent gate (F7): fail closed before the send site. System mail is
-      // transactional account servicing to the address that owns the account,
-      // not outreach to a lead: there is no contact row for 'system', and
-      // requiring one would cancel every password reset. The hard suppression
-      // gate above still applies.
-      const pdpl = email.lead_id === 'system'
-        ? { allowed: true as const }
-        : assertSendAllowed(db, String(email.lead_id || email.to_email || ''), 'email');
-      if (!pdpl.allowed) {
-        const pdplReason = 'reason' in pdpl ? pdpl.reason : 'send_not_permitted';
-        db.prepare("INSERT INTO email_events (email_queue_id, event_type, metadata) VALUES (?, 'pdpl_blocked', ?)").run(
-          email.id, JSON.stringify({ reason: pdplReason, path: mail.kind === 'smtp' ? 'system_smtp' : 'system_agentmail' })
-        );
-        db.prepare("UPDATE email_queue SET status = 'CANCELLED', last_error = ? WHERE id = ?").run(`pdpl:${pdplReason}`, email.id);
+      // One gate: opt-out -> suppression -> PDPL (PDPL skipped only for this
+      // transactional mail, which has no outreach_basis row by design).
+      const outcome = await sendQueueRow(db, email, {
+        transports: {
+          sendSmtp: async (message) => {
+            if (!smtpTransporter) throw new Error('SMTP transport is not available for system mail');
+            await smtpTransporter.sendMail({
+              from: process.env.SMTP_FROM || '"LEADJIN" <outreach@leadjin.ai>',
+              replyTo: process.env.MAIL_REPLY_TO?.trim() || process.env.SMTP_FROM?.trim() || undefined,
+              to: message.to,
+              subject: message.subject,
+              html: message.html,
+            });
+          },
+          sendAgentMail: (dbHandle, tenantId, message) =>
+            sendViaAgentMail(dbHandle, tenantId ?? Number(email.user_id), {
+              to: message.to,
+              subject: message.subject,
+              text: message.text,
+              html: message.html,
+            }),
+          sendGmail: async () => {
+            throw new Error('system mail must not use Gmail');
+          },
+        },
+        mode: systemMail.kind === 'smtp' ? 'smtp' : 'agentmail',
+        optOutKey,
+        pdpl: 'skip',
+        resolveTenant: (userId) => resolveTenantId(db, userId),
+        render: systemRender,
+        logActivity: (leadId, userId, type, description) => logActivity(db, leadId, userId, type, description),
+      });
+
+      if (outcome.status === 'blocked') {
+        console.log(`[EmailWorker] Blocked system email ${email.id}: ${outcome.denial.code} - ${outcome.denial.reason}`);
         continue;
       }
-
-      if (mail.kind === 'smtp') {
-        await mail.transporter.sendMail({
-          from: process.env.SMTP_FROM || '"LEADJIN" <outreach@leadjin.ai>',
-          replyTo: process.env.MAIL_REPLY_TO?.trim() || process.env.SMTP_FROM?.trim() || undefined,
-          to: email.to_email,
-          subject: email.subject,
-          html: bodyWithFooter,
-        });
-        db.prepare("UPDATE email_queue SET status = 'SENT', sent_at = CURRENT_TIMESTAMP WHERE id = ?").run(email.id);
-        console.log(`[EmailWorker] System email ${email.id} sent successfully via SMTP`);
-      } else {
-        // The stored system body is HTML; AgentMail requires a text part, so
-        // send a tag-stripped fallback plus the full HTML body.
-        const plainText = email.body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-        const sent = await sendViaAgentMail(db, Number(email.user_id), {
-          to: email.to_email,
-          subject: email.subject,
-          text: plainText,
-          html: bodyWithFooter,
-        });
-        db.prepare("UPDATE email_queue SET status = 'SENT', sent_at = CURRENT_TIMESTAMP, agentmail_message_id = ? WHERE id = ?").run(
-          sent.message_id, email.id,
-        );
-        console.log(`[EmailWorker] System email ${email.id} sent successfully via AgentMail message_id=${sent.message_id}`);
+      if (outcome.status === 'failed') {
+        console.error(`[EmailWorker] Failed to send system email ${email.id}:`, outcome.error);
+        recordSendFailure(email.id, new Error(outcome.error));
       }
     } catch (error: any) {
       console.error(`[EmailWorker] Failed to send system email ${email.id}:`, error.message);
@@ -4942,21 +4936,24 @@ async function processEmailQueue() {
     AND eq.lead_id != 'system'
     AND eq.attempt_count < 3
     AND (eq.scheduled_at IS NULL OR eq.scheduled_at <= datetime('now'))
-    AND (l.do_not_contact IS NULL OR l.do_not_contact != 1)
-    AND NOT EXISTS (SELECT 1 FROM suppression_list s WHERE s.email = eq.to_email COLLATE NOCASE)
     LIMIT 5
   `).all();
 
   for (const email of pending as any[]) {
     try {
-      // HARD GATE: covers both Gmail API and SMTP fallback sends below.
-      const gate = assertSendable(db, email.to_email);
-      if (!gate.ok) {
-        db.prepare("INSERT INTO email_events (email_queue_id, event_type, metadata) VALUES (?, 'suppressed', ?)").run(
-          email.id, JSON.stringify({ reason: gate.reason, to_email: email.to_email, path: 'user_queue' })
-        );
-        db.prepare("UPDATE email_queue SET status = 'CANCELLED', last_error = ? WHERE id = ?").run(`suppressed: ${gate.reason}`, email.id);
-        console.log(`[EmailWorker] Skipping email ${email.id} - ${gate.reason}`);
+      // The single gate, before any approval/send-hold logic: an opted-out,
+      // suppressed or do-not-contact row is BLOCKED_*, never left queued.
+      const gate = assertEmailSendable(db, {
+        db,
+        email: email.to_email,
+        tenantId: resolveTenantId(db, email.user_id),
+        leadId: email.lead_id ?? undefined,
+        optOutKey,
+        pdpl: 'apply',
+      });
+      if (isEmailSendDenial(gate)) {
+        blockQueueRow(db, email.id, gate, 'user_queue');
+        console.log(`[EmailWorker] Blocked email ${email.id}: ${gate.code} - ${gate.reason}`);
         continue;
       }
 
@@ -4967,17 +4964,6 @@ async function processEmailQueue() {
           console.log(`[EmailWorker] Skipping email ${email.id} - Ramadan/Eid pause active`);
           continue; // Skip this email
         }
-      }
-
-      // PDPL consent gate (F7): covers both the Gmail OAuth and SMTP fallback branches below.
-      const pdpl = assertSendAllowed(db, String(email.lead_id || email.to_email || ''), 'email');
-      if (!pdpl.allowed) {
-        const pdplReason = 'reason' in pdpl ? pdpl.reason : 'send_not_permitted';
-        db.prepare("INSERT INTO email_events (email_queue_id, event_type, metadata) VALUES (?, 'pdpl_blocked', ?)").run(
-          email.id, JSON.stringify({ reason: pdplReason, path: 'user_queue' })
-        );
-        db.prepare("UPDATE email_queue SET status = 'CANCELLED', last_error = ? WHERE id = ?").run(`pdpl:${pdplReason}`, email.id);
-        continue;
       }
 
       // 20-feature wiring: approval ladder (F4) then the send guard (F1 cap,
@@ -5018,81 +5004,110 @@ async function processEmailQueue() {
       db.prepare("UPDATE email_queue SET last_attempt_at = CURRENT_TIMESTAMP WHERE id = ?").run(email.id);
 
       // Use user's OAuth client if available
-      const oauth2Client = email.token_user_id ? getOAuth2Client(email.token_user_id) : null;
+            const oauth2Client = email.token_user_id ? getOAuth2Client(email.token_user_id) : null;
+            const useGmail = Boolean(email.access_token && oauth2Client);
+            if (useGmail) {
+              oauth2Client!.setCredentials({
+                access_token: email.access_token,
+                refresh_token: email.refresh_token,
+              });
+            }
+            const gmailClient = useGmail ? google.gmail({ version: 'v1', auth: oauth2Client! }) : null;
 
-      if (email.access_token && oauth2Client) {
-        // Send via Gmail API
-        oauth2Client.setCredentials({
-          access_token: email.access_token,
-          refresh_token: email.refresh_token,
-        });
+            const renderGmail = (target: QueueRow) => {
+              const utf8Subject = `=?utf-8?B?${Buffer.from(target.subject).toString('base64')}?=`;
+              const sanitizedBody = sanitizeHtml(target.body);
+              const bodyWithTracking = injectEmailTracking(sanitizedBody, target.id);
+              const bodyWithFooter = addUnsubscribeFooter(bodyWithTracking, target.to_email);
+              const messageParts = [
+                `From: "LEADJIN" <${target.user_email ?? ''}>`,
+                `To: ${target.to_email}`,
+                'Content-Type: text/html; charset=utf-8',
+                'MIME-Version: 1.0',
+                `Subject: ${utf8Subject}`,
+                '',
+                bodyWithFooter,
+              ];
+              const raw = Buffer.from(messageParts.join('\n'))
+                .toString('base64')
+                .replace(/\+/g, '-')
+                .replace(/\//g, '_')
+                .replace(/=+$/, '');
+              return {
+                text: target.body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
+                html: bodyWithFooter,
+                raw,
+              };
+            };
 
-        const gmail = google.gmail({ version: 'v1', auth: oauth2Client });
-        const subject = email.subject;
-        const utf8Subject = `=?utf-8?B?${Buffer.from(subject).toString('base64')}?=`;
-        // Sanitize, add tracking, and add unsubscribe footer for legal compliance
-        const sanitizedBody = sanitizeHtml(email.body);
-        const bodyWithTracking = injectEmailTracking(sanitizedBody, email.id);
-        const bodyWithFooter = addUnsubscribeFooter(bodyWithTracking, email.to_email);
-        const messageParts = [
-          `From: "LEADJIN" <${email.user_email}>`,
-          `To: ${email.to_email}`,
-          'Content-Type: text/html; charset=utf-8',
-          'MIME-Version: 1.0',
-          `Subject: ${utf8Subject}`,
-          '',
-          bodyWithFooter,
-        ];
-        const message = messageParts.join('\n');
-        const encodedMessage = Buffer.from(message)
-          .toString('base64')
-          .replace(/\+/g, '-')
-          .replace(/\//g, '_')
-          .replace(/=+$/, '');
+            const renderSmtp = (target: QueueRow) => {
+              const sanitizedBody = sanitizeHtml(target.body);
+              const bodyWithTracking = injectEmailTracking(sanitizedBody, target.id);
+              const bodyWithFooter = addUnsubscribeFooter(bodyWithTracking, target.to_email);
+              return {
+                text: target.body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
+                html: bodyWithFooter,
+              };
+            };
 
-        await gmail.users.messages.send({
-          userId: 'me',
-          requestBody: {
-            raw: encodedMessage,
-          },
-        });
-      } else if (transporter) {
-        // Fallback to SMTP
-        // Sanitize, add tracking, and add unsubscribe footer for legal compliance
-        const sanitizedBody = sanitizeHtml(email.body);
-        const bodyWithTracking = injectEmailTracking(sanitizedBody, email.id);
-        const bodyWithFooter = addUnsubscribeFooter(bodyWithTracking, email.to_email);
-        await transporter.sendMail({
-          from: process.env.SMTP_FROM || '"LEADJIN" <outreach@leadjin.ai>',
-          replyTo: process.env.MAIL_REPLY_TO?.trim() || process.env.SMTP_FROM?.trim() || undefined,
-          to: email.to_email,
-          subject: email.subject,
-          html: bodyWithFooter,
-        });
-      } else {
-        throw new Error('No email transport available. Configure Gmail OAuth or SMTP.');
+            const mode: SendMode | null = useGmail ? 'gmail' : transporter ? 'smtp' : null;
+            if (!mode) {
+              const reason = 'No email transport available. Configure Gmail OAuth or SMTP.';
+              db.prepare("UPDATE email_queue SET attempt_count = COALESCE(attempt_count, 0) + 1, last_error = ? WHERE id = ?").run(reason, email.id);
+              const updated = db.prepare("SELECT attempt_count FROM email_queue WHERE id = ?").get(email.id) as any;
+              if (updated && updated.attempt_count >= 3) {
+                db.prepare("UPDATE email_queue SET status = 'FAILED' WHERE id = ?").run(email.id);
+                console.error(`[EmailWorker] Email ${email.id} marked as FAILED after 3 attempts`);
+              }
+              continue;
+            }
+
+            // The same gate, immediately before the transport: a refusal is blocked
+            // and never sent, and the row is left BLOCKED_* (not SENT/PENDING).
+            const outcome = await sendQueueRow(db, email, {
+              transports: {
+                sendSmtp: async (message) => {
+                  if (!transporter) throw new Error('SMTP transport is not available for user mail');
+                  await transporter.sendMail({
+                    from: process.env.SMTP_FROM || '"LEADJIN" <outreach@leadjin.ai>',
+                    replyTo: process.env.MAIL_REPLY_TO?.trim() || process.env.SMTP_FROM?.trim() || undefined,
+                    to: message.to,
+                    subject: message.subject,
+                    html: message.html,
+                  });
+                },
+                sendAgentMail: async () => {
+                  throw new Error('user mail must not use AgentMail');
+                },
+                sendGmail: async (message) => {
+                  await gmailClient!.users.messages.send({
+                    userId: 'me',
+                    requestBody: { raw: message.raw! },
+                  });
+                },
+              },
+              mode,
+              optOutKey,
+              pdpl: 'apply',
+              resolveTenant: (userId) => resolveTenantId(db, userId),
+              render: useGmail ? renderGmail : renderSmtp,
+              logActivity: (leadId, userId, type, description) => logActivity(db, leadId, userId, type, description),
+            });
+
+            if (outcome.status === 'blocked') {
+              console.log(`[EmailWorker] Blocked email ${email.id}: ${outcome.denial.code} - ${outcome.denial.reason}`);
+              continue;
+            }
+            if (outcome.status === 'failed') {
+              console.error(`[EmailWorker] Failed to send email ${email.id}:`, outcome.error);
+              recordSendFailure(email.id, new Error(outcome.error));
+            }
+          } catch (error: any) {
+            console.error(`[EmailWorker] Failed to send email ${email.id}:`, error.message);
+            recordSendFailure(email.id, error);
+          }
+        }
       }
-
-      db.prepare("UPDATE email_queue SET status = 'SENT', sent_at = CURRENT_TIMESTAMP WHERE id = ?").run(email.id);
-
-      // The queue row must belong to the lead's owner or the row is not
-      // written; the helper is the last line of defence if a bad row exists.
-      logActivity(db, email.lead_id, email.user_id, "EMAIL_SENT", `Email sent: ${email.subject}`);
-
-      console.log(`[EmailWorker] Email ${email.id} sent successfully`);
-    } catch (error: any) {
-      console.error(`[EmailWorker] Failed to send email ${email.id}:`, error.message);
-      db.prepare("UPDATE email_queue SET attempt_count = COALESCE(attempt_count, 0) + 1, last_error = ? WHERE id = ?").run(error.message, email.id);
-
-      // If 3 failed attempts, mark as FAILED
-      const updated = db.prepare("SELECT attempt_count FROM email_queue WHERE id = ?").get(email.id) as any;
-      if (updated && updated.attempt_count >= 3) {
-        db.prepare("UPDATE email_queue SET status = 'FAILED' WHERE id = ?").run(email.id);
-        console.error(`[EmailWorker] Email ${email.id} marked as FAILED after 3 attempts`);
-      }
-    }
-  }
-}
 
 // LJ-011: the email queue processor and the inbox reply poller used to start
 // here at module import; both now start inside startServer() on tracked timers.
@@ -5241,13 +5256,21 @@ app.post("/api/auth/google/test", async (req: express.Request, res: express.Resp
 
     const gmail = google.gmail({ version: 'v1', auth: oauth2Client });
 
-    // HARD GATE: even the self-test send is subject to address suppression.
-    const gate = assertSendable(db, tokens.user_email);
-    if (!gate.ok) {
+    // The single gate, including the tenant's hashed opt-out list. A
+    // transactional self-test has no outreach_basis row, so PDPL is skipped
+    // here; opt-out and suppression still apply.
+    const gate = assertEmailSendable(db, {
+      db,
+      email: tokens.user_email,
+      tenantId: resolveTenantId(db, user.id),
+      optOutKey: process.env.LEADJIN_OPT_OUT_KEY,
+      pdpl: 'skip',
+    });
+    if (isEmailSendDenial(gate)) {
       db.prepare("INSERT INTO activity_log (lead_id, user_id, type, description) VALUES (?, ?, 'EMAIL_SUPPRESSED', ?)").run(
-        null, user.id, `Suppressed connection-test email (${gate.reason}): ${tokens.user_email}`
+        null, user.id, `Blocked connection-test email (${gate.code}): ${tokens.user_email}`
       );
-      return replyOnce(res)(403, { error: 'Address is suppressed', reason: gate.reason });
+      return replyOnce(res)(403, { error: 'Address blocked', code: gate.code, reason: gate.reason });
     }
 
     // Send a test email to the user themselves
@@ -5637,11 +5660,18 @@ app.post("/api/email/queue", (req, res) => {
     return res.status(400).json({ error: "Body must be under 50KB" });
   }
 
-  // A suppressed address is refused at queue time: the opt-out is synchronous,
-  // no row is written, and the worker never sees a mail it would cancel later.
-  const sendable = assertSendable(db, to_email);
-  if (!sendable.ok) {
-    return res.status(409).json({ error: 'address_suppressed', reason: sendable.reason });
+  // The single gate at queue time: opt-out -> suppression -> PDPL. A
+  // refusal writes no row, so the worker never sees mail it would block later.
+  const sendable = assertEmailSendable(db, {
+    db,
+    email: to_email,
+    tenantId: resolveTenantId(db, user.id),
+    leadId: lead_id ?? undefined,
+    optOutKey: process.env.LEADJIN_OPT_OUT_KEY,
+    pdpl: 'apply',
+  });
+  if (isEmailSendDenial(sendable)) {
+    return res.status(409).json({ error: 'address_blocked', code: sendable.code, reason: sendable.reason });
   }
 
   // Basic rate limiting check (50/hour) - founder bypass
