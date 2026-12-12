@@ -100,6 +100,9 @@ function startServer(port: number, dbPath: string, extra: Record<string, string>
     'SMTP_PORT',
     'SMTP_USER',
     'SMTP_PASS',
+    'SMTP_FROM',
+    'SMTP_SECURE',
+    'MAIL_REPLY_TO',
   ]) {
     delete env[key];
   }

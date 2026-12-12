@@ -199,8 +199,22 @@ function startServer(
     SMTP_USER: 'leadjin-sink-user',
     SMTP_PASS: 'leadjin-sink-pass',
     EMAIL_WORKER_INTERVAL_MS: '200',
-    ...env,
   };
+  // Scrub inherited mail selection the test does not own: a developer shell
+  // (or CI secret) exporting AGENTMAIL_*/MAIL_REPLY_TO/SMTP_FROM must not
+  // leak into the child, or the "absent" cases below silently inherit the
+  // parent's reply-to / transport. The test's own env is applied after.
+  for (const key of [
+    'AGENTMAIL_API_KEY',
+    'AGENTMAIL_INBOX_ID',
+    'AGENTMAIL_BASE_URL',
+    'MAIL_REPLY_TO',
+    'SMTP_FROM',
+    'SMTP_SECURE',
+  ]) {
+    delete childEnv[key];
+  }
+  Object.assign(childEnv, env);
   delete childEnv.VITEST;
   const child = spawn('npx', ['tsx', join(APP, 'server.ts')], {
     cwd: APP,

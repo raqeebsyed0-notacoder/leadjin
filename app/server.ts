@@ -234,7 +234,13 @@ Object.defineProperty(LayerModule.prototype, "handle", {
 
 patchRouterParam();
 
-dotenv.config();
+// Honour DOTENV_CONFIG_PATH when set: throwaway test servers point it at a
+// nonexistent file so no real .env (and therefore no real mail credential)
+// is read. Plain dotenv.config() ignores that variable — it is only honoured
+// by the dotenv/config preload entry — so without this the child servers
+// silently reloaded app/.env and inherited its SMTP/AgentMail configuration.
+// Unset (production) keeps the default .env behaviour unchanged.
+dotenv.config(process.env.DOTENV_CONFIG_PATH ? { path: process.env.DOTENV_CONFIG_PATH } : undefined);
 
 // AI-backed routes must fail closed with 503 when the configured provider is
 // missing/unreachable (CI has no model key). Do not report that as a 500 server
