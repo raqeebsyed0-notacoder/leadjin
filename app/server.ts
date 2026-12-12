@@ -157,6 +157,7 @@ import { createModelSettingsRouter, decryptApiKey as decryptStoredApiKey } from 
 import { createModelCatalogRouter } from './src/services/modelCatalogRoutes.js';
 import { createDatasetRouter } from './src/services/datasetRoutes.js';
 import { createMcpRouter } from './src/mcp/router.js'; // L3.2: MCP tool surface (LJ-044)
+import { ensureMcpSchema } from './src/mcp/credentials.js'; // L3.3: MCP credential + audit tables (idempotent)
 import { craftOutreach, type LeadProfile, type OutreachContext } from './src/services/visionStrategist.js';
 import { ProtocolManager, type ClassifyOptions } from './src/services/protocolManager.js';
 import { verifyEmailSMTP, verifyPhoneHLR, verifyRegionalHQ } from './src/services/jinHandsVerifier.js';
@@ -2494,6 +2495,9 @@ app.use('/api/dataset', createDatasetRouter({ getUserFromToken: getUserFromToken
 // Declarative tools (list_leads, get_lead, search_leads) served over
 // authenticated Streamable HTTP. Credentials are bound to one user + one
 // client workspace, stored hashed, and revoked with no cache in the path.
+// ensureMcpSchema is idempotent and creates mcp_credentials plus the L3.3
+// mcp_admin_audit table before the router can write an audit row.
+ensureMcpSchema(db);
 app.use('/api/mcp', createMcpRouter({ db, adminSecret: process.env.LEADJIN_ADMIN_SECRET }));
 
 // Shared admin guard helper - requires BOTH admin secret AND valid user session with is_admin flag
