@@ -189,6 +189,7 @@ Removed the five untracked files: `app/tests/security-invariants.{test,helper,al
 | Check | Result |
 |---|---|
 | `npx vitest run --config vitest.admin-audit.config.ts` | **20 passed / 0 failed** (exit 0) |
+| `npx vitest run --config vitest.security-invariants.config.ts` (files extracted from `transform/L9.10`, run, then removed — not shipped) | **10 passed / 0 failed** (exit 0) |
 | `npx tsc --noEmit` in `app/` | exit 0 |
 | `npx tsc --noEmit` at lane root | exit 1 — root tsconfig compiler-option error, not a type error |
 
