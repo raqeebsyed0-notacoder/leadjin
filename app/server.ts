@@ -87,6 +87,8 @@ import { hashToken, newRawToken, findByRawToken, ensureHashedTokenSchema, issueS
 import { ensureRotatingAuthSchema, mountRotatingAuth, issueSessionBundle, signOutEverywhere } from './src/services/rotatingAuth.js';
 import { createArtisanRouter } from './src/services/artisanRoutes.js';
 import { ensureSuppressionSchema, suppress } from './src/services/suppressionGate.js';
+import { buildOutreachMail, buildTransactionalMail } from "./src/services/outreachMail.js";
+import { handleEmailEvent, verifyWebhookSecret, EmailWebhookError } from "./src/services/emailWebhook.js";
 // Autopilot v1 producers (wiring lane). All routes below use the existing requireAuth helper.
 import { assertSendAllowed, checkSendAllowed, releaseReach, ensureConsentSchema, recordBasis, withdrawConsent, sendSiteInventory } from './src/services/pdplGate.js';
 import { buildComplianceLead } from './src/services/pdplCompliance.js';
@@ -5353,16 +5355,19 @@ async function processEmailQueue() {
       // tenant-resolved mode, mark SENT (with the AgentMail message id) and
       // log the activity. PDPL is pre-checked above and skipped here so the
       // transactional system path keeps its no-contact-row exemption.
+      // L2.7: system mail is built by buildTransactionalMail — SMTP html-only,
+      // AgentMail with a text part, and no List-Unsubscribe headers.
       const outcome = await sendQueueRow(db, email, {
         transports: {
           sendSmtp: async (message) => {
             if (!smtp) throw new Error('SMTP transport is not available for system mail');
+            const transactional = buildTransactionalMail({ html: message.html ?? '', transport: 'smtp' });
             await smtp.sendMail({
               from: process.env.SMTP_FROM || '"LEADJIN" <outreach@leadjin.ai>',
               replyTo: process.env.MAIL_REPLY_TO?.trim() || process.env.SMTP_FROM?.trim() || undefined,
               to: message.to,
               subject: message.subject,
-              html: message.html,
+              html: transactional.html,
             });
           },
           sendAgentMail: (dbHandle, _tenantId, message) =>
@@ -5374,7 +5379,11 @@ async function processEmailQueue() {
             sendViaAgentMail(dbHandle, Number(email.user_id), {
               to: message.to,
               subject: message.subject,
-              text: message.text,
+              text: buildTransactionalMail({
+                html: message.html ?? '',
+                transport: 'agentmail',
+                plainText: message.text,
+              }).text ?? '',
               html: message.html,
             }),
           sendGmail: async () => {
@@ -5501,29 +5510,20 @@ async function processEmailQueue() {
             const gmailClient = useGmail ? google.gmail({ version: 'v1', auth: oauth2Client! }) : null;
 
             const renderGmail = (target: QueueRow) => {
-              const utf8Subject = `=?utf-8?B?${Buffer.from(target.subject).toString('base64')}?=`;
               const sanitizedBody = sanitizeHtml(target.body);
               const bodyWithTracking = injectEmailTracking(sanitizedBody, target.id);
               const bodyWithFooter = addUnsubscribeFooter(bodyWithTracking, target.to_email);
-              const messageParts = [
-                `From: "LEADJIN" <${target.user_email ?? ''}>`,
-                `To: ${target.to_email}`,
-                'Content-Type: text/html; charset=utf-8',
-                'MIME-Version: 1.0',
-                `Subject: ${utf8Subject}`,
-                '',
-                bodyWithFooter,
-              ];
-              const raw = Buffer.from(messageParts.join('\n'))
-                .toString('base64')
-                .replace(/\+/g, '-')
-                .replace(/\//g, '_')
-                .replace(/=+$/, '');
-              return {
-                text: target.body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
+              // L2.7: outreach carries List-Unsubscribe + List-Unsubscribe-Post
+              // and a text/plain part; the header URL is the same token-bound
+              // footer URL, so the header and the footer cannot drift.
+              const outreach = buildOutreachMail({
+                from: `"LEADJIN" <${target.user_email ?? ''}>`,
+                to: target.to_email,
+                subject: target.subject,
                 html: bodyWithFooter,
-                raw,
-              };
+                appUrl: process.env.APP_URL,
+              });
+              return { text: outreach.text, html: outreach.html, raw: outreach.raw };
             };
 
             const renderSmtp = (target: QueueRow) => {
@@ -5554,18 +5554,30 @@ async function processEmailQueue() {
               transports: {
                 sendSmtp: async (message) => {
                   if (!transporter) throw new Error('SMTP transport is not available for user mail');
+                  // L2.7: same outreach headers and text part as the Gmail path.
+                  const outreach = buildOutreachMail({
+                    from: process.env.SMTP_FROM || '"LEADJIN" <outreach@leadjin.ai>',
+                    to: message.to,
+                    subject: message.subject,
+                    html: message.html ?? '',
+                    appUrl: process.env.APP_URL,
+                  });
                   await transporter.sendMail({
                     from: process.env.SMTP_FROM || '"LEADJIN" <outreach@leadjin.ai>',
                     replyTo: process.env.MAIL_REPLY_TO?.trim() || process.env.SMTP_FROM?.trim() || undefined,
                     to: message.to,
                     subject: message.subject,
-                    html: message.html,
+                    html: outreach.html,
+                    text: outreach.text,
+                    headers: outreach.headers,
                   });
                 },
                 sendAgentMail: async () => {
                   throw new Error('user mail must not use AgentMail');
                 },
                 sendGmail: async (message) => {
+                  // L2.7: the Gmail path sends the same outreach raw (headers
+                  // and text part) built by renderGmail.
                   await gmailClient!.users.messages.send({
                     userId: 'me',
                     requestBody: { raw: message.raw! },
@@ -6283,6 +6295,36 @@ app.get("/unsubscribe", (req, res) => {
     `<body style="font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;color:#111">` +
     `<h1>You have been unsubscribed</h1><p>You will no longer receive emails from LEADJIN.</p><p><a href="/">Return to LEADJIN</a></p></body></html>`,
   );
+});
+
+// --- L2.7 bounce/complaint webhook ---
+// Provider events (hard bounce, soft bounce, complaint) are routed into the
+// existing suppression_list through bounceHandling.recordBounce — never a
+// second list. Hard bounce and complaint suppress immediately; a soft bounce
+// increments the durable per-address counter and suppresses at the bound.
+// Shared-secret gated (no public route); fails closed when EMAIL_WEBHOOK_SECRET
+// is unset. No mail is sent by this route.
+app.post("/api/webhooks/email-events", (req, res) => {
+  const expected = process.env.EMAIL_WEBHOOK_SECRET?.trim();
+  if (!expected) {
+    res.status(503).json({ error: "webhook_not_configured" });
+    return;
+  }
+  if (!verifyWebhookSecret(req.headers["x-email-webhook-secret"], expected)) {
+    res.status(401).json({ error: "unauthorized" });
+    return;
+  }
+  try {
+    const result = handleEmailEvent(db, req.body);
+    res.json({ ok: true, ...result });
+  } catch (error) {
+    if (error instanceof EmailWebhookError) {
+      res.status(error.status).json({ error: error.code, message: error.message });
+      return;
+    }
+    console.error("[EmailWebhook] Failed to record event:", error);
+    res.status(500).json({ error: "internal_error" });
+  }
 });
 
 // --- Quotation Routes ---

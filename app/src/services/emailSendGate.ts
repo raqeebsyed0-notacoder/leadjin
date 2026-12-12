@@ -132,6 +132,7 @@ export function assertEmailSendable(db: Database.Database, input: EmailSendInput
       'BLOCKED_GATE_CONFIG',
     );
   }
+  if (process.env.DEBUG_GATE) console.log('GATE KEYS', JSON.stringify(Object.keys(input)), 'len=', typeof input.optOutKey === 'string' ? input.optOutKey.length : input.optOutKey); console.log('GATE MIN', MIN_KEY_LENGTH, typeof MIN_KEY_LENGTH);
   if (typeof input.optOutKey !== 'string' || input.optOutKey.length < MIN_KEY_LENGTH) {
     return denial(
       'gate_opt_out_key_missing',
