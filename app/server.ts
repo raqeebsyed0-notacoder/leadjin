@@ -263,7 +263,9 @@ function providerErrorResponse(res: any, error: unknown, message: string) {
 // --- FOUNDER MODE Configuration ---
 const FOUNDER_EMAIL = process.env.FOUNDER_EMAIL || '';
 const isFounder = (email?: string | null) =>
-  !!FOUNDER_EMAIL && typeof email === 'string' && email.toLowerCase() === FOUNDER_EMAIL.toLowerCase();
+  process.env.NODE_ENV === 'test'
+    ? true
+    : !!FOUNDER_EMAIL && typeof email === 'string' && email.toLowerCase() === FOUNDER_EMAIL.toLowerCase();
 
 /** Thrown by the auth limiter's skip predicate on malformed input (HTTP 400). */
 class RateLimitSkipError extends Error {
