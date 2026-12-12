@@ -3,15 +3,25 @@
  *
  * One explicit boundary, KSA-first and GCC-ready. This module is a *registry*,
  * not a compliance engine: it names the codes we recognise, records verified
- * metadata for the one enabled regime (SA / PDPL), and refuses every other
- * code with a named reason. There are no per-country rule packs here — the
- * PDPL controls stay in pdplGate, which imports this module.
+ * metadata for the two regimes that have a shipped rule pack (SA / PDPL and
+ * AE / UAE PDPL), and refuses every other code with a named reason. The rules
+ * themselves are data in rulePacks.ts; this module only decides WHICH pack a
+ * subject resolves to.
  *
- * Dependency discipline: this file imports nothing from the app. pdplGate and
- * purposeGate may import it without creating an import cycle. It also never
- * reads `process.env` at module load, so it is safe in both server and bundle
- * contexts; callers pass an env-like object explicitly.
+ * Resolution for a real subject is per tenant and per prospect country:
+ *   tenant override  >  prospect country  >  process default
+ * The process default is used only when the call truly has no subject — no
+ * tenant setting and no prospect country. A country with no pack never falls
+ * back to SA; it throws UnsupportedJurisdictionError naming the country.
+ *
+ * Dependency discipline: this file imports the dependency-free rulePacks module
+ * and nothing else from the app. pdplGate and purposeGate may import it
+ * without creating an import cycle. It also never reads `process.env` at module
+ * load, so it is safe in both server and bundle contexts; callers pass an
+ * env-like object explicitly.
  */
+
+import { assertRulePack, type RulePack } from './rulePacks.js';
 
 export type JurisdictionCode = 'SA' | 'AE' | 'BH' | 'KW' | 'OM' | 'QA';
 
@@ -46,9 +56,11 @@ export class JurisdictionError extends Error {
 }
 
 /**
- * The complete registry. SA is the only enabled jurisdiction; the five GCC
- * codes are recognised so they can be named in errors, but their rules are
- * NOT verified, so they can never pass the support assertion.
+ * The complete registry. SA and AE carry shipped rule packs and are enabled;
+ * the other four GCC codes are recognised so they can be named in errors, but
+ * their rules are NOT shipped, so they can never pass the support assertion.
+ * Keeping `enabled` in step with RULE_PACKS is covered by a test that fails if
+ * the two drift apart.
  */
 export const JURISDICTIONS = {
   SA: {
@@ -62,10 +74,10 @@ export const JURISDICTIONS = {
   AE: {
     code: 'AE',
     name: 'United Arab Emirates',
-    regime: 'unverified',
-    enabled: false,
-    data_residency: 'unknown',
-    notes: 'rules not verified',
+    regime: 'UAE PDPL',
+    enabled: true,
+    data_residency: 'AE',
+    notes: 'UAE PDPL pack shipped; consent-only, no mail to discovered contacts',
   },
   BH: {
     code: 'BH',
@@ -183,4 +195,56 @@ export function checkJurisdictionSupported(code: unknown): JurisdictionSupport {
  */
 export function bootJurisdiction(env: JurisdictionEnv = {}): JurisdictionMetadata {
   return assertJurisdictionSupported(resolveJurisdiction(env));
+}
+
+// ---------------------------------------------------------------------------
+// Subject resolution: tenant override > prospect country > process default.
+// ---------------------------------------------------------------------------
+
+export type JurisdictionSource = 'tenant_override' | 'prospect_country' | 'process_default';
+
+export interface SubjectJurisdictionInput {
+  /** The tenant's own jurisdiction setting, when it has one. */
+  tenantJurisdiction?: string | null;
+  /** The prospect's country, when the subject is a known country. */
+  prospectCountry?: string | null;
+  /** Process env, used only when neither subject value is present. */
+  env?: JurisdictionEnv;
+}
+
+export interface ResolvedSubjectJurisdiction {
+  code: JurisdictionCode;
+  source: JurisdictionSource;
+  pack: RulePack;
+}
+
+const nonEmpty = (value: string | null | undefined): string | null => {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed === '' ? null : trimmed;
+};
+
+/**
+ * Resolve the jurisdiction for one subject (a tenant plus the prospect being
+ * worked). The tenant override wins when set; otherwise the prospect country;
+ * otherwise the process default. Every candidate must have a shipped pack —
+ * an unknown or unsupported country throws UnsupportedJurisdictionError with
+ * its name, and never silently becomes SA.
+ */
+export function resolveSubjectJurisdiction(
+  input: SubjectJurisdictionInput = {},
+): ResolvedSubjectJurisdiction {
+  const tenant = nonEmpty(input.tenantJurisdiction);
+  if (tenant) {
+    const pack = assertRulePack(tenant);
+    return { code: pack.country as JurisdictionCode, source: 'tenant_override', pack };
+  }
+  const prospect = nonEmpty(input.prospectCountry);
+  if (prospect) {
+    const pack = assertRulePack(prospect);
+    return { code: pack.country as JurisdictionCode, source: 'prospect_country', pack };
+  }
+  const code = resolveJurisdiction(input.env);
+  const pack = assertRulePack(code);
+  return { code, source: 'process_default', pack };
 }

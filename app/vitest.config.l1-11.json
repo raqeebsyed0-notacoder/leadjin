@@ -1,0 +1,22 @@
+{
+  "resolve": {
+    "alias": {
+      "@": "."
+    }
+  },
+  "test": {
+    "globals": true,
+    "environment": "node",
+    "fileParallelism": false,
+    "include": [
+      "tests/pdpl-rule-packs.test.ts",
+      "tests/pdpl-gate.test.ts",
+      "tests/pdpl-reach.test.ts",
+      "tests/privacy-requests.test.ts",
+      "tests/l1-10-pdpl-data-model.test.ts",
+      "tests/sending-policy.test.ts",
+      "tests/purpose-gate.test.ts",
+      "tests/jurisdiction.test.ts"
+    ]
+  }
+}

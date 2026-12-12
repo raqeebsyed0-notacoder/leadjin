@@ -18,7 +18,7 @@ import {
   type JurisdictionCode,
 } from '../src/services/jurisdiction.js';
 
-const GCC: JurisdictionCode[] = ['AE', 'BH', 'KW', 'OM', 'QA'];
+// AE carries a shipped pack; the disabled codes are named per test below.
 
 describe('G7 jurisdiction registry', () => {
   it('exposes exactly the six named codes', () => {
@@ -36,17 +36,20 @@ describe('G7 jurisdiction registry', () => {
     }
   });
 
-  it('enables only SA, with regime PDPL', () => {
-    const sa = getJurisdictionMetadata('SA');
-    expect(sa.enabled).toBe(true);
-    expect(sa.regime).toBe('PDPL');
+  it('enables SA and AE, the two codes with a shipped pack', () => {
+    expect(DEFAULT_JURISDICTION).toBe('SA');
+    expect(getJurisdictionMetadata('SA').enabled).toBe(true);
+    expect(getJurisdictionMetadata('SA').regime).toBe('PDPL');
+    expect(getJurisdictionMetadata('AE').enabled).toBe(true);
+    expect(getJurisdictionMetadata('AE').regime).toBe('UAE PDPL');
     for (const code of JURISDICTION_CODES) {
-      expect(JURISDICTIONS[code].enabled).toBe(code === 'SA');
+      expect(JURISDICTIONS[code].enabled).toBe(code === 'SA' || code === 'AE');
     }
   });
 
-  it('recognises the five GCC codes but marks them unverified and disabled', () => {
-    for (const code of GCC) {
+  it('recognises the four unverified GCC codes but marks them disabled', () => {
+    const UNSUPPORTED: JurisdictionCode[] = ['BH', 'KW', 'OM', 'QA'];
+    for (const code of UNSUPPORTED) {
       expect(isJurisdictionCode(code)).toBe(true);
       const meta = getJurisdictionMetadata(code);
       expect(meta.enabled).toBe(false);
@@ -86,8 +89,9 @@ describe('G7 assertJurisdictionSupported', () => {
     expect(assertJurisdictionSupported('SA')).toMatchObject({ code: 'SA', regime: 'PDPL', enabled: true });
   });
 
-  it('refuses every GCC code with jurisdiction_disabled while recognising it', () => {
-    for (const code of GCC) {
+  it('refuses every disabled code with jurisdiction_disabled while recognising it', () => {
+    const UNSUPPORTED: JurisdictionCode[] = ['BH', 'KW', 'OM', 'QA'];
+    for (const code of UNSUPPORTED) {
       expect(isJurisdictionCode(code)).toBe(true);
       expect(() => assertJurisdictionSupported(code)).toThrow(JurisdictionError);
       try {
@@ -125,7 +129,7 @@ describe('G7 boot validation', () => {
 
   it('rejects a recognised-but-disabled override at boot', () => {
     try {
-      bootJurisdiction({ [JURISDICTION_ENV_KEY]: 'AE' });
+      bootJurisdiction({ [JURISDICTION_ENV_KEY]: 'BH' });
       throw new Error('expected refusal');
     } catch (error) {
       expect((error as JurisdictionError).code).toBe('jurisdiction_disabled');

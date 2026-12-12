@@ -20,9 +20,28 @@
 import type Database from 'better-sqlite3';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+import {
+  resolveSubjectJurisdiction,
+  type JurisdictionEnv,
+  type ResolvedSubjectJurisdiction,
+} from './jurisdiction.js';
+import { UnsupportedJurisdictionError, type Basis, type RulePack } from './rulePacks.js';
 
-export type Basis = 'given' | 'found';
+export type { Basis } from './rulePacks.js';
 export type SendChannel = string;
+
+/**
+ * The subject a send or a basis recording is for: the tenant's own
+ * jurisdiction setting, the prospect's country, and the process env used only
+ * when neither is present. The resolver (jurisdiction.ts) applies
+ * tenant override > prospect > process default and refuses a country with no
+ * pack instead of falling back to SA.
+ */
+export interface SendGateSubject {
+  tenantJurisdiction?: string | null;
+  prospectCountry?: string | null;
+  env?: JurisdictionEnv;
+}
 
 export interface RecordBasisInput {
   contact_id: string;
@@ -34,7 +53,17 @@ export interface RecordBasisInput {
   discovered_at?: string | null;
   purpose?: string;
   permitted_channels?: string | readonly string[];
+  /**
+   * The country the subject is in. `jurisdiction` is kept as the recorded
+   * country; the tenant/prospect pair is the resolution input.
+   */
   jurisdiction?: string;
+  /** The tenant's jurisdiction setting, when it has one. */
+  tenantJurisdiction?: string | null;
+  /** The prospect's country, when the subject is a known country. */
+  prospectCountry?: string | null;
+  /** Process env, used only when neither subject value is present. */
+  env?: JurisdictionEnv;
 }
 
 export interface BasisRow {
@@ -48,6 +77,7 @@ export interface BasisRow {
   purpose: string;
   permitted_channels: string;
   jurisdiction: string;
+  consent_key: string;
   withdrawn_at: string | null;
   withdrawn_action: string | null;
   reach_used_at: string | null;
@@ -66,6 +96,9 @@ export type RecordBasisReason =
   | 'missing_discovered_at'
   | 'invalid_discovered_at'
   | 'invalid_purpose'
+  | 'unsupported_jurisdiction'
+  | 'basis_not_permitted'
+  | 'channel_not_permitted'
   | 'consent_withdrawn';
 
 export type SendBlockReason =
@@ -74,15 +107,21 @@ export type SendBlockReason =
   | 'consent_withdrawn'
   | 'purpose_not_permitted'
   | 'channel_not_permitted'
+  | 'basis_not_permitted'
+  | 'retention_expired'
+  | 'consent_key_outdated'
   | 'missing_sender_identity'
   | 'missing_arabic_notice'
-  | 'reach_already_used';
+  | 'reach_already_used'
+  | 'unsupported_jurisdiction';
 
 export type RecordBasisResult =
   | { ok: true; contact_id: string }
-  | { ok: false; reason: RecordBasisReason };
+  | { ok: false; reason: RecordBasisReason; country?: string; message?: string };
 
-export type SendAllowedResult = { allowed: true } | { allowed: false; reason: SendBlockReason };
+export type SendAllowedResult =
+  | { allowed: true }
+  | { allowed: false; reason: SendBlockReason; country?: string; message?: string };
 
 export type WithdrawResult =
   | { ok: true; deleted_fields: number }
@@ -185,12 +224,14 @@ export function ensureConsentSchema(db: Database.Database): void {
   ensureColumn(db, 'outreach_basis', 'discovered_at TEXT');
   ensureColumn(db, 'outreach_basis', `purpose TEXT NOT NULL DEFAULT 'reach'`);
   ensureColumn(db, 'outreach_basis', `permitted_channels TEXT NOT NULL DEFAULT '["email"]'`);
-  ensureColumn(db, 'outreach_basis', `jurisdiction TEXT NOT NULL DEFAULT 'SA'`);
+  ensureColumn(db, 'outreach_basis', `jurisdiction TEXT NOT NULL DEFAULT ''`);
+  ensureColumn(db, 'outreach_basis', `consent_key TEXT NOT NULL DEFAULT ''`);
   ensureColumn(db, 'outreach_basis_audit', 'reach_used_at TEXT');
   ensureColumn(db, 'outreach_basis_audit', 'discovered_at TEXT');
   ensureColumn(db, 'outreach_basis_audit', `purpose TEXT NOT NULL DEFAULT 'reach'`);
   ensureColumn(db, 'outreach_basis_audit', `permitted_channels TEXT NOT NULL DEFAULT '["email"]'`);
-  ensureColumn(db, 'outreach_basis_audit', `jurisdiction TEXT NOT NULL DEFAULT 'SA'`);
+  ensureColumn(db, 'outreach_basis_audit', `jurisdiction TEXT NOT NULL DEFAULT ''`);
+  ensureColumn(db, 'outreach_basis_audit', `consent_key TEXT NOT NULL DEFAULT ''`);
 }
 
 const ensureColumn = (
@@ -222,6 +263,7 @@ function auditRow(
     | 'purpose'
     | 'permitted_channels'
     | 'jurisdiction'
+    | 'consent_key'
     | 'withdrawn_at'
     | 'withdrawn_action'
     | 'created_at'
@@ -232,8 +274,8 @@ function auditRow(
   db.prepare(
     `INSERT INTO outreach_basis_audit
        (contact_id, basis, consent_at, discovered_at, evidence_ref, sender_identity, arabic_notice,
-        purpose, permitted_channels, jurisdiction, withdrawn_at, withdrawn_action, created_at, event, at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        purpose, permitted_channels, jurisdiction, consent_key, withdrawn_at, withdrawn_action, created_at, event, at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     row.contact_id,
     row.basis,
@@ -245,6 +287,7 @@ function auditRow(
     row.purpose,
     row.permitted_channels,
     row.jurisdiction,
+    row.consent_key,
     row.withdrawn_at,
     row.withdrawn_action,
     row.created_at,
@@ -254,9 +297,27 @@ function auditRow(
 }
 
 /**
+ * The channels a basis may use when the caller does not state any. The
+ * historical default (email for a given basis, reach for a found one) is kept
+ * where the pack still permits it; a pack that forbids the legacy default gets
+ * its own channel set, so a stricter country cannot inherit a default it bans.
+ */
+const defaultChannels = (basis: Basis, pack: RulePack): string[] => {
+  const legacy = basis === 'given' ? ['email'] : ['reach', 'reach-email'];
+  return pack.sendRestrictions.channels.includes(legacy[0])
+    ? [...legacy]
+    : [...pack.sendRestrictions.channels];
+};
+
+/**
  * Record the lawful basis for contacting a person. The customer is the
  * controller: a basis needs an evidence reference, a sender identity and an
  * Arabic notice. A withdrawn contact is a tombstone — it cannot be re-added.
+ *
+ * The subject's pack is resolved from the tenant override, the prospect country
+ * and the process default (jurisdiction.ts), and the row is written with that
+ * pack's jurisdiction and consent wording key. A country with no pack is
+ * refused here; it is never stored and never downgraded to SA.
  */
 export function recordBasis(db: Database.Database, input: RecordBasisInput): RecordBasisResult {
   ensureConsentSchema(db);
@@ -271,8 +332,44 @@ export function recordBasis(db: Database.Database, input: RecordBasisInput): Rec
 
   const senderIdentity = text(input?.sender_identity);
   if (!senderIdentity) return { ok: false, reason: 'missing_sender_identity' };
+
+  // The pack decides everything below: whether this basis and these channels
+  // are lawful for the subject's country, which wording key the record pins,
+  // and whether an Arabic notice is required at all. An unknown country is
+  // refused here instead of being stored.
+  let subject: ResolvedSubjectJurisdiction;
+  try {
+    subject = resolveSubjectJurisdiction({
+      tenantJurisdiction: input?.tenantJurisdiction ?? null,
+      prospectCountry: input?.prospectCountry ?? input?.jurisdiction ?? null,
+      env: input?.env,
+    });
+  } catch (error) {
+    if (error instanceof UnsupportedJurisdictionError) {
+      return {
+        ok: false,
+        reason: 'unsupported_jurisdiction',
+        country: error.country,
+        message: error.message,
+      };
+    }
+    throw error;
+  }
+  const pack = subject.pack;
+
+  if (!pack.allowedBases.includes(basis)) {
+    return {
+      ok: false,
+      reason: 'basis_not_permitted',
+      country: subject.code,
+      message: `${pack.country} pack does not permit the ${basis} basis`,
+    };
+  }
+
   const arabicNotice = text(input?.arabic_notice);
-  if (!arabicNotice) return { ok: false, reason: 'missing_arabic_notice' };
+  if (!arabicNotice && pack.sendRestrictions.requiresArabicNotice) {
+    return { ok: false, reason: 'missing_arabic_notice' };
+  }
 
   let consentAt: string | null = null;
   if (basis === 'given') {
@@ -291,9 +388,25 @@ export function recordBasis(db: Database.Database, input: RecordBasisInput): Rec
   const purpose = input?.purpose ? text(input.purpose) : (basis === 'given' ? 'service' : 'reach');
   if (!isValidPurpose(purpose)) return { ok: false, reason: 'invalid_purpose' };
 
-  const permittedChannels =
-    input?.permitted_channels ?? (basis === 'given' ? '["email"]' : '["reach","reach-email"]');
-  const jurisdiction = input?.jurisdiction ? text(input.jurisdiction) : 'SA';
+  const requestedChannels = input?.permitted_channels
+    ? typeof input.permitted_channels === 'string'
+      ? parseChannels(input.permitted_channels)
+      : input.permitted_channels.map((channel) => text(channel).toLowerCase()).filter((channel) => channel !== '')
+    : defaultChannels(basis, pack);
+  const disallowed = requestedChannels.filter(
+    (channel) => !pack.sendRestrictions.channels.includes(channel),
+  );
+  if (disallowed.length > 0) {
+    return {
+      ok: false,
+      reason: 'channel_not_permitted',
+      country: subject.code,
+      message: `${pack.country} pack does not permit ${disallowed.join(', ')}`,
+    };
+  }
+  const permittedChannels = requestedChannels;
+  const jurisdiction = subject.code;
+  const consentKey = pack.consentWordingKeys.consent;
 
   const at = nowIso();
   const existing = db
@@ -313,6 +426,7 @@ export function recordBasis(db: Database.Database, input: RecordBasisInput): Rec
     permitted_channels:
       typeof permittedChannels === 'string' ? permittedChannels : JSON.stringify(permittedChannels),
     jurisdiction,
+    consent_key: consentKey,
     withdrawn_at: null,
     withdrawn_action: null,
     reach_used_at: null,
@@ -325,8 +439,8 @@ export function recordBasis(db: Database.Database, input: RecordBasisInput): Rec
   db.prepare(
     `INSERT INTO outreach_basis
        (contact_id, basis, consent_at, discovered_at, evidence_ref, sender_identity, arabic_notice,
-        purpose, permitted_channels, jurisdiction, withdrawn_at, withdrawn_action, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        purpose, permitted_channels, jurisdiction, consent_key, withdrawn_at, withdrawn_action, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(contact_id) DO UPDATE SET
        basis = excluded.basis,
        consent_at = excluded.consent_at,
@@ -337,6 +451,7 @@ export function recordBasis(db: Database.Database, input: RecordBasisInput): Rec
        purpose = excluded.purpose,
        permitted_channels = excluded.permitted_channels,
        jurisdiction = excluded.jurisdiction,
+       consent_key = excluded.consent_key,
        withdrawn_at = excluded.withdrawn_at,
        withdrawn_action = excluded.withdrawn_action`,
   ).run(
@@ -350,6 +465,7 @@ export function recordBasis(db: Database.Database, input: RecordBasisInput): Rec
     row.purpose,
     row.permitted_channels,
     row.jurisdiction,
+    row.consent_key,
     row.withdrawn_at,
     row.withdrawn_action,
     row.created_at,
@@ -364,30 +480,65 @@ export function recordBasis(db: Database.Database, input: RecordBasisInput): Rec
  * so the GET /api/pdpl/check route calls this and not `assertSendAllowed`.
  *
  * Refuses unless a basis row exists, has a non-empty evidence_ref, is not
- * withdrawn, permits this channel (`given` permits email only; `found` permits
- * exactly one `reach` first touch and no mail), and carries both sender
- * identity and Arabic notice.
+ * withdrawn, is inside the pack's retention window, carries the pack's current
+ * consent wording key, permits this channel (the pack's channel set is a hard
+ * ceiling: a `given` basis permits email only under SA; a `found` basis permits
+ * exactly one `reach` first touch and no mail), is a basis the pack allows for
+ * this purpose, and carries both sender identity and the Arabic notice the pack
+ * requires.
+ *
+ * The pack is resolved from the tenant override, the prospect country and the
+ * process default (jurisdiction.ts). A country with no pack is denied with
+ * `unsupported_jurisdiction` and its name; there is no SA fallback.
  */
 export function checkSendAllowed(
   db: Database.Database,
   contactId: string,
   channel: SendChannel,
   purpose: string = purposeForChannel(channel),
+  subject?: SendGateSubject,
 ): SendAllowedResult {
   ensureConsentSchema(db);
   const id = text(contactId);
   const row = db
     .prepare('SELECT * FROM outreach_basis WHERE contact_id = ?')
     .get(id) as BasisRow | undefined;
+
+  // Resolve before evaluating anything else: an unsupported country is a
+  // refusal, never a reason to fall back to the process default.
+  let resolved: ResolvedSubjectJurisdiction;
+  try {
+    resolved = resolveSubjectJurisdiction({
+      tenantJurisdiction: subject?.tenantJurisdiction ?? null,
+      prospectCountry: subject?.prospectCountry ?? (row ? text(row.jurisdiction) : null) ?? null,
+      env: subject?.env,
+    });
+  } catch (error) {
+    if (error instanceof UnsupportedJurisdictionError) {
+      return {
+        allowed: false,
+        reason: 'unsupported_jurisdiction',
+        country: error.country,
+        message: error.message,
+      };
+    }
+    throw error;
+  }
+  const pack = resolved.pack;
+
   if (!row) return { allowed: false, reason: 'no_basis' };
   if (!text(row.evidence_ref)) return { allowed: false, reason: 'empty_evidence_ref' };
   if (text(row.withdrawn_at)) return { allowed: false, reason: 'consent_withdrawn' };
 
+  // The pack is a ceiling, not a rewrite: a row may only use channels the pack
+  // also permits. Legacy rows that predate the pack are narrowed here.
   const ch = text(channel).toLowerCase();
   const isReach = ch === 'reach' || ch === 'reach-email';
   // permitted_channels is JSON text; membership must be parsed, not substring-matched
   // ("reach-email" contains "email" as a substring).
-  const channels = parseChannels(row.permitted_channels);
+  const channels = parseChannels(row.permitted_channels).filter((channel) =>
+    pack.sendRestrictions.channels.includes(channel),
+  );
   const permitted =
     (ch === 'email' && channels.includes('email')) ||
     (isReach && (channels.includes('reach') || channels.includes('reach-email')));
@@ -398,8 +549,40 @@ export function checkSendAllowed(
   // more precise reason the send sites act on.
   if (row.purpose !== purpose) return { allowed: false, reason: 'purpose_not_permitted' };
 
+  if (!pack.allowedBases.includes(row.basis as Basis)) {
+    return {
+      allowed: false,
+      reason: 'basis_not_permitted',
+      country: resolved.code,
+      message: `${pack.country} pack does not permit the ${row.basis} basis for this subject`,
+    };
+  }
+
   if (!text(row.sender_identity)) return { allowed: false, reason: 'missing_sender_identity' };
-  if (!text(row.arabic_notice)) return { allowed: false, reason: 'missing_arabic_notice' };
+  if (pack.sendRestrictions.requiresArabicNotice && !text(row.arabic_notice)) {
+    return { allowed: false, reason: 'missing_arabic_notice' };
+  }
+
+  const createdAt = Date.parse(row.created_at);
+  const ageDays = Number.isNaN(createdAt) ? null : (Date.now() - createdAt) / 86_400_000;
+  if (ageDays === null || ageDays > pack.retentionDays) {
+    return {
+      allowed: false,
+      reason: 'retention_expired',
+      country: resolved.code,
+      message: `${pack.country} pack allows ${pack.retentionDays} days; this basis is older or undated`,
+    };
+  }
+
+  if (text(row.consent_key) !== pack.consentWordingKeys.consent) {
+    return {
+      allowed: false,
+      reason: 'consent_key_outdated',
+      country: resolved.code,
+      message: `${pack.country} pack requires wording key ${pack.consentWordingKeys.consent}`,
+    };
+  }
+
   if (row.basis === 'found' && isReach && text(row.reach_used_at)) {
     return { allowed: false, reason: 'reach_already_used' };
   }
@@ -418,8 +601,9 @@ export function assertSendAllowed(
   contactId: string,
   channel: SendChannel,
   purpose: string = purposeForChannel(channel),
+  subject?: SendGateSubject,
 ): SendAllowedResult {
-  const check = checkSendAllowed(db, contactId, channel, purpose);
+  const check = checkSendAllowed(db, contactId, channel, purpose, subject);
   if (!check.allowed) return check;
 
   const id = text(contactId);
