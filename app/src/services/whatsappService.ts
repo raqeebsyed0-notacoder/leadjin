@@ -1,14 +1,21 @@
-/**
- * WhatsApp Business Cloud API Service
+/***
+ * WhatsApp Business Cloud API Service — per-tenant credential resolution
  *
- * Required environment variables:
- *   WHATSAPP_PHONE_NUMBER_ID      — Phone number ID from Meta Business Suite
- *   WHATSAPP_ACCESS_TOKEN         — Permanent or temporary access token (System User token recommended)
- *   WHATSAPP_BUSINESS_ACCOUNT_ID  — WhatsApp Business Account ID from Meta Business Suite
- *   WHATSAPP_WEBHOOK_VERIFY_TOKEN — Any secret string you choose; used to verify webhook registration
+ * Credentials are resolved per-tenant at call time from the
+ * integration_credentials table via resolveCredential().  There
+ * are no process‑wide WHATSAPP_* environment fallbacks; a missing
+ * credential throws a typed error naming the tenant and integration.
  *
- * Cloud API reference: https://developers.facebook.com/docs/whatsapp/cloud-api/reference/messages
+ * Resolution happens at call time (every send/revalidate re-reads the row),
+ * so rotating or revoking a credential takes effect on the next call with no
+ * restart.  Revocation sets revoked_at; the row is kept for audit but is never
+ * returned.
  */
+
+import type Database from 'better-sqlite3';
+import { resolveCredential, MissingIntegrationCredentialError } from './integrationCredentials.js';
+
+type Db = Database.Database;
 
 const WA_API_VERSION = 'v21.0';
 const WA_BASE_URL = `https://graph.facebook.com/${WA_API_VERSION}`;
@@ -27,91 +34,105 @@ export interface WhatsAppMessageResult {
   raw?: any;
 }
 
-// In-memory status cache for sent messages
-const messageStatusCache = new Map<string, string>();
+/** Format a phone number for the WhatsApp API (no +, no spaces, country code prefix). */
+export function formatPhone(phone: string): string {
+  if (!phone) return '';
+  // Strip all non-digit characters except leading +
+  let cleaned = phone.replace(/[\s-().]/g, '');
 
-class WhatsAppService {
-  private config: WhatsAppConfig | null = null;
-
-  constructor() {
-    const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
-    const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
-    const businessAccountId = process.env.WHATSAPP_BUSINESS_ACCOUNT_ID;
-    const webhookVerifyToken = process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN;
-
-    if (phoneNumberId && accessToken && businessAccountId && webhookVerifyToken) {
-      this.config = { phoneNumberId, accessToken, businessAccountId, webhookVerifyToken };
-      console.log('[WhatsApp] Service initialized — phone number ID:', phoneNumberId);
-    } else {
-      console.warn('[WhatsApp] Service not configured — set WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_ACCESS_TOKEN, WHATSAPP_BUSINESS_ACCOUNT_ID, WHATSAPP_WEBHOOK_VERIFY_TOKEN');
-    }
+  // Remove leading +
+  if (cleaned.startsWith('+')) {
+    cleaned = cleaned.slice(1);
   }
 
-  isConfigured(): boolean {
-    return this.config !== null;
-  }
-
-  /**
-   * Format a phone number for the WhatsApp API (no +, no spaces, country code prefix).
-   *
-   * Handles KSA (+966) and UAE (+971) formats:
-   *   "0551234567"     → "966551234567"  (leading 0 = KSA local, strip and add 966)
-   *   "+966551234567"  → "966551234567"  (strip +)
-   *   "966551234567"   → "966551234567"  (already correct)
-   *   "551234567"      → "966551234567"  (9 digits starting with 5 = assume KSA)
-   *   "+971501234567"  → "971501234567"  (UAE, strip +)
-   */
-  formatPhone(phone: string): string {
-    if (!phone) return '';
-    // Strip all non-digit characters except leading +
-    let cleaned = phone.replace(/[\s\-().]/g, '');
-
-    // Remove leading +
-    if (cleaned.startsWith('+')) {
-      cleaned = cleaned.slice(1);
-    }
-
-    // Already has country code (11+ digits starting with known country code)
-    if (cleaned.startsWith('966') || cleaned.startsWith('971') || cleaned.startsWith('974') || cleaned.startsWith('973')) {
-      return cleaned;
-    }
-
-    // Leading 0 — assume KSA local
-    if (cleaned.startsWith('0')) {
-      return '966' + cleaned.slice(1);
-    }
-
-    // 9-digit number starting with 5 — assume KSA mobile
-    if (cleaned.length === 9 && cleaned.startsWith('5')) {
-      return '966' + cleaned;
-    }
-
-    // 10-digit number — likely KSA with leading 0 already stripped by previous step
-    // (shouldn't reach here but be safe)
-    if (cleaned.length === 10 && cleaned.startsWith('05')) {
-      return '966' + cleaned.slice(1);
-    }
-
-    // Fallback — return as-is (may be an already-formatted international number)
+  // Already has country code (11+ digits starting with known country code)
+  if (cleaned.startsWith('966') || cleaned.startsWith('971') || cleaned.startsWith('974') || cleaned.startsWith('973')) {
     return cleaned;
   }
 
-  /**
-   * Check whether the WhatsApp Cloud API considers a number valid.
-   * Uses the contacts endpoint (requires a Business tier approval).
-   * Returns true if the number exists on WhatsApp, false otherwise.
-   * NOTE: this endpoint may not be available on all Meta app tiers.
-   */
+  // Leading 0 — assume KSA local
+  if (cleaned.startsWith('0')) {
+    return '966' + cleaned.slice(1);
+  }
+
+  // 9-digit number starting with 5 — assume KSA mobile
+  if (cleaned.length === 9 && cleaned.startsWith('5')) {
+    return '966' + cleaned;
+  }
+
+  // 10-digit number — likely KSA with leading 0 already stripped by previous step
+  if (cleaned.length === 10 && cleaned.startsWith('05')) {
+    return '966' + cleaned.slice(1);
+  }
+
+  // Fallback — return as‑is (may be an already‑formatted international number)
+  return cleaned;
+}
+
+/** Module‑level per‑tenant message status cache. */
+const messageStatusCache: Record<number, Map<string, string>> = {};
+
+/** Per‑tenant WhatsApp service.  Credentials are resolved from the
+ * integration_credentials table at call time; there is no process‑wide
+ * fallback.  A missing credential throws MissingIntegrationCredentialError.
+ * The accessToken is stored in credential.secret; supplementary fields
+ * (phoneNumberId, businessAccountId, webhookVerifyToken) are stored in
+ * credential.meta as a JSON object. */
+export class WhatsAppService {
+  private db: Db;
+  private tenantId: number;
+
+  constructor(db: Db, tenantId: number) {
+    this.db = db;
+    this.tenantId = tenantId;
+  }
+
+  /** Factory: create a WhatsAppService scoped to a tenant. */
+  static create(db: Db, tenantId: number): WhatsAppService {
+    return new WhatsAppService(db, tenantId);
+  }
+
+  /** Resolve the active credential for this tenant, or throw a typed error. */
+  private getConfig(): WhatsAppConfig {
+    const credential = resolveCredential(this.db, this.tenantId, 'whatsapp');
+    if (!credential) {
+      throw new MissingIntegrationCredentialError(this.tenantId, 'whatsapp');
+    }
+    const meta = credential.meta as { phoneNumberId?: string; businessAccountId?: string; webhookVerifyToken?: string };
+    return {
+      phoneNumberId: meta.phoneNumberId ?? '',
+      accessToken: credential.secret,
+      businessAccountId: meta.businessAccountId ?? '',
+      webhookVerifyToken: meta.webhookVerifyToken ?? '',
+    } as WhatsAppConfig;
+  }
+
+  /** Check whether the service has a credential for this tenant. */
+  isConfigured(): boolean {
+    try {
+      this.getConfig();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Format a phone number for the WhatsApp API (no +, no spaces, country code prefix). */
+  formatPhone(phone: string): string {
+    return formatPhone(phone);
+  }
+
+  /** Validate a phone number via the WhatsApp Cloud API. */
   async validatePhone(phone: string): Promise<boolean> {
-    if (!this.config) return false;
-    const formatted = this.formatPhone(phone);
+    const config = this.getConfig();
+    const formatted = formatPhone(phone);
     try {
       const response = await fetch(
-        `${WA_BASE_URL}/${this.config.phoneNumberId}/contacts`,
+        `${WA_BASE_URL}/${config.phoneNumberId}/contacts`,
         {
           method: 'POST',
           headers: {
-            Authorization: `Bearer ${this.config.accessToken}`,
+            Authorization: `Bearer ${config.accessToken}`,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
@@ -129,15 +150,10 @@ class WhatsAppService {
     }
   }
 
-  /**
-   * Send a plain text message to a phone number.
-   */
+  /** Send a plain text message to a phone number. */
   async sendMessage(to: string, text: string): Promise<WhatsAppMessageResult> {
-    if (!this.config) {
-      return { success: false, error: 'WhatsApp not configured' };
-    }
-
-    const formatted = this.formatPhone(to);
+    const config = this.getConfig();
+    const formatted = formatPhone(to);
     const body = {
       messaging_product: 'whatsapp',
       to: formatted,
@@ -148,26 +164,16 @@ class WhatsAppService {
     return this._post(body);
   }
 
-  /**
-   * Send a template message. Required for the first outbound message to a contact
-   * (outside the 24-hour customer service window).
-   *
-   * @param to           Destination phone number (will be formatted)
-   * @param templateName Approved template name in Meta Business Suite
-   * @param params       Ordered list of variable substitution values for the template body
-   * @param languageCode BCP-47 language code; defaults to 'ar' for Arabic (KSA default)
-   */
+  /** Send a template message. Required for the first outbound message to a contact
+   * (outside the 24-hour customer service window). */
   async sendTemplate(
     to: string,
     templateName: string,
     params: string[],
     languageCode = 'ar'
   ): Promise<WhatsAppMessageResult> {
-    if (!this.config) {
-      return { success: false, error: 'WhatsApp not configured' };
-    }
-
-    const formatted = this.formatPhone(to);
+    const config = this.getConfig();
+    const formatted = formatPhone(to);
     const components: any[] = [];
 
     if (params.length > 0) {
@@ -191,20 +197,15 @@ class WhatsAppService {
     return this._post(body);
   }
 
-  /**
-   * Send an image or document by URL.
-   */
+  /** Send an image or document by URL. */
   async sendMedia(
     to: string,
     type: 'image' | 'document',
     url: string,
     caption?: string
   ): Promise<WhatsAppMessageResult> {
-    if (!this.config) {
-      return { success: false, error: 'WhatsApp not configured' };
-    }
-
-    const formatted = this.formatPhone(to);
+    const config = this.getConfig();
+    const formatted = formatPhone(to);
     const mediaPayload: any = { link: url };
     if (caption) mediaPayload.caption = caption;
 
@@ -218,16 +219,14 @@ class WhatsAppService {
     return this._post(body);
   }
 
-  /**
-   * Mark an incoming message as read (shows double blue ticks to the sender).
-   */
+  /** Mark an incoming message as read (shows double blue ticks to the sender). */
   async markAsRead(messageId: string): Promise<void> {
-    if (!this.config) return;
+    const config = this.getConfig();
     try {
-      await fetch(`${WA_BASE_URL}/${this.config.phoneNumberId}/messages`, {
+      await fetch(`${WA_BASE_URL}/${config.phoneNumberId}/messages`, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${this.config.accessToken}`,
+          Authorization: `Bearer ${config.accessToken}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
@@ -241,31 +240,30 @@ class WhatsAppService {
     }
   }
 
-  /**
-   * Get the last known delivery status for a message ID (from the in-memory cache).
-   * The cache is populated by the webhook handler in server.ts.
-   */
+  /** Get the last known delivery status for a message ID. */
   getMessageStatus(messageId: string): string {
-    return messageStatusCache.get(messageId) || 'unknown';
+    return messageStatusCache[this.tenantId]?.get(messageId) || 'unknown';
   }
 
-  /**
-   * Update message status in the in-memory cache (called from webhook handler).
-   */
+  /** Update message status in the per‑tenant cache (called from webhook handler). */
   updateMessageStatus(messageId: string, status: string): void {
-    messageStatusCache.set(messageId, status);
+    if (!messageStatusCache[this.tenantId]) {
+      messageStatusCache[this.tenantId] = new Map<string, string>();
+    }
+    messageStatusCache[this.tenantId].set(messageId, status);
   }
 
   // ---- private helpers ----
 
   private async _post(body: object): Promise<WhatsAppMessageResult> {
     try {
+      const config = this.getConfig();
       const response = await fetch(
-        `${WA_BASE_URL}/${this.config!.phoneNumberId}/messages`,
+        `${WA_BASE_URL}/${config.phoneNumberId}/messages`,
         {
           method: 'POST',
           headers: {
-            Authorization: `Bearer ${this.config!.accessToken}`,
+            Authorization: `Bearer ${config.accessToken}`,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify(body),
@@ -273,7 +271,6 @@ class WhatsAppService {
       );
 
       const data: any = await response.json();
-
       if (!response.ok) {
         const errMsg = data?.error?.message || `HTTP ${response.status}`;
         console.error('[WhatsApp] API error:', errMsg, JSON.stringify(data));
@@ -282,9 +279,8 @@ class WhatsAppService {
 
       const messageId = data?.messages?.[0]?.id;
       if (messageId) {
-        messageStatusCache.set(messageId, 'sent');
+        this.updateMessageStatus(messageId, 'sent');
       }
-
       return { success: true, messageId, raw: data };
     } catch (err: any) {
       console.error('[WhatsApp] Fetch error:', err.message);
@@ -292,6 +288,3 @@ class WhatsAppService {
     }
   }
 }
-
-// Export singleton
-export const whatsappService = new WhatsAppService();

@@ -63,7 +63,7 @@ import {
 } from './src/enrichmentCredits.js';
 import { initPreCrawlTables, runPreCrawlBatch, getPreCrawlStats, lookupCompany, lookupPerson, searchPeople, startPerpetualCrawl, runDailyVerification, KSA_CITIES, INDUSTRIES, CRAWL_PHASES } from './src/services/preCrawler.js';
 import { initEnrichmentTables } from './src/services/enrichmentCache.js';
-import { whatsappService } from './src/services/whatsappService.js';
+import { formatPhone } from "./src/services/whatsappService.js";
 import { intentSignalService } from './src/services/intentSignals.js';
 import { createCompleteJinRouter } from './src/services/jinCompleteRoutes.js';
 import { createJinHuntStreamRouter } from './src/services/jinHuntStream.js';
@@ -6697,7 +6697,7 @@ app.post("/api/whatsapp/send", async (req, res) => {
   // The QR bridge is the WhatsApp transport — no Business-API credentials and
   // no template path here. Plain text is sent to the linked personal number.
   const bridgeUrl = process.env.WHATSAPP_BRIDGE_URL || `http://localhost:${process.env.WHATSAPP_BRIDGE_PORT || '3000'}`;
-  const chatId = whatsappService.formatPhone(lead.phone) + '@s.whatsapp.net';
+  const chatId = formatPhone(lead.phone) + '@s.whatsapp.net';
   const payload = { chatId, message };
 
   try {
@@ -7861,7 +7861,7 @@ async function processWaSequences() {
         continue;
       }
 
-      const formattedPhone = whatsappService.formatPhone(lead.phone);
+      const formattedPhone = formatPhone(lead.phone);
       const bridgeChatId = `${formattedPhone}@s.whatsapp.net`;
       let sendResult: { success: boolean; messageId?: string; error?: string };
       let messageContent = '';

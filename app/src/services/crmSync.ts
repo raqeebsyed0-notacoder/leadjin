@@ -14,6 +14,11 @@
 
 import type Database from 'better-sqlite3';
 import { createHmac } from 'crypto';
+import {
+  hasCredential,
+  resolveCredential,
+  MissingIntegrationCredentialError,
+} from './integrationCredentials.js';
 
 type Db = Database.Database;
 
@@ -25,7 +30,9 @@ export interface CrmStatus {
   reason: string;
 }
 
-export function crmStatus(env: NodeJS.ProcessEnv = process.env): CrmStatus[] {
+export function crmStatus(db: Database.Database, tenantId: number): CrmStatus[] {
+  const attio = hasCredential(db, tenantId, 'crmSync', 'attio');
+  const webhook = hasCredential(db, tenantId, 'crmSync', 'webhook');
   return [
     {
       adapter: 'internal',
@@ -34,13 +41,13 @@ export function crmStatus(env: NodeJS.ProcessEnv = process.env): CrmStatus[] {
     },
     {
       adapter: 'attio',
-      status: env.ATTIO_API_KEY ? 'ready' : 'unconfigured',
-      reason: env.ATTIO_API_KEY ? 'api_key_present' : 'missing:ATTIO_API_KEY (optional mirror)',
+      status: attio ? 'ready' : 'unconfigured',
+      reason: attio ? 'credential_present' : 'missing:crmSync/attio for this tenant',
     },
     {
       adapter: 'webhook',
-      status: env.CRM_WEBHOOK_URL ? 'ready' : 'unconfigured',
-      reason: env.CRM_WEBHOOK_URL ? 'webhook_url_present' : 'missing:CRM_WEBHOOK_URL (optional mirror)',
+      status: webhook ? 'ready' : 'unconfigured',
+      reason: webhook ? 'credential_present' : 'missing:crmSync/webhook for this tenant',
     },
   ];
 }
@@ -106,13 +113,11 @@ export async function pushDeal(
     leadId: string;
     stage?: string;
     adapter?: CrmAdapter;
-    env?: NodeJS.ProcessEnv;
     fetchImpl?: typeof fetch;
     /** The pipeline's own stage list, so a push can never invent a stage. */
     validStages?: string[];
   },
 ): Promise<PushResult> {
-  const env = options.env ?? process.env;
   // Default is LeadJin's own CRM: the pipeline it already has. An outside CRM is
   // an optional mirror, never a requirement.
   const adapter: CrmAdapter = options.adapter ?? 'internal';
@@ -180,11 +185,12 @@ export async function pushDeal(
       status = 'pushed';
       externalId = `internal:${options.leadId}:${payload.stage}`;
     } else if (adapter === 'attio') {
-      const key = env.ATTIO_API_KEY;
-      if (!key) return { ok: false, adapter, status: 'unconfigured', reason: 'missing:ATTIO_API_KEY' };
+      // The credential is this lead owner's, resolved per call — never a
+      // process-wide key and never a value read from the environment.
+      const credential = resolveCredential(db, Number(lead.user_id), 'crmSync', { provider: 'attio' });
       const res = await fetchImpl('https://api.attio.com/v2/objects/companies/records', {
         method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${credential.secret}` },
         body: JSON.stringify({
           data: {
             values: {
@@ -207,11 +213,12 @@ export async function pushDeal(
         }
       }
     } else {
-      const url = env.CRM_WEBHOOK_URL;
-      if (!url) return { ok: false, adapter, status: 'unconfigured', reason: 'missing:CRM_WEBHOOK_URL' };
+      const credential = resolveCredential(db, Number(lead.user_id), 'crmSync', { provider: 'webhook' });
+      const url = String(credential.meta.webhookUrl ?? '');
+      if (!url) throw new Error('webhook credential is missing its webhookUrl');
       const body = JSON.stringify(payload);
       const headers: Record<string, string> = { 'content-type': 'application/json' };
-      if (env.CRM_WEBHOOK_SECRET) headers['x-leadjin-signature'] = sign(env.CRM_WEBHOOK_SECRET, body);
+      if (credential.secret) headers['x-leadjin-signature'] = sign(credential.secret, body);
       const res = await fetchImpl(url, { method: 'POST', headers, body });
       const text = await res.text().catch(() => '');
       if (!res.ok) {

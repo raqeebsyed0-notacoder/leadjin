@@ -10,6 +10,7 @@
  */
 
 import type Database from 'better-sqlite3';
+import { hasCredential, resolveCredential } from './integrationCredentials.js';
 
 type Db = Database.Database;
 
@@ -28,10 +29,10 @@ export interface SocialPostRow {
   created_at: string;
 }
 
-export function publisherStatus(env: NodeJS.ProcessEnv = process.env): { publisher: 'postiz'; status: 'ready' | 'unconfigured'; reason: string } {
-  if (env.POSTIZ_API_KEY && env.POSTIZ_API_URL) return { publisher: 'postiz', status: 'ready', reason: 'key_and_url_present' };
-  if (env.POSTIZ_API_KEY) return { publisher: 'postiz', status: 'ready', reason: 'key_present_default_url' };
-  return { publisher: 'postiz', status: 'unconfigured', reason: 'missing:POSTIZ_API_KEY' };
+export function publisherStatus(db: Db, tenantId: number): { publisher: 'postiz'; status: 'ready' | 'unconfigured'; reason: string } {
+  const configured = hasCredential(db, tenantId, 'social', 'postiz');
+  if (configured) return { publisher: 'postiz', status: 'ready', reason: 'credential_present' };
+  return { publisher: 'postiz', status: 'unconfigured', reason: `missing:social/postiz for tenant ${tenantId}` };
 }
 
 /**
@@ -120,27 +121,22 @@ export interface PublishResult {
 export async function publishPost(
   db: Db,
   postId: number,
-  options: { userId: number; env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch },
+  options: { userId: number; fetchImpl?: typeof fetch },
 ): Promise<PublishResult> {
   ensureSocialTables(db);
-  const env = options.env ?? process.env;
   const post = db
     .prepare('SELECT * FROM social_posts WHERE id = ? AND user_id = ?')
     .get(postId, options.userId) as SocialPostRow | undefined;
   if (!post) return { ok: false, status: 'failed', reason: 'post_not_found' };
 
-  const status = publisherStatus(env);
-  if (status.status === 'unconfigured') {
-    db.prepare("UPDATE social_posts SET status = 'queued', error = ? WHERE id = ?").run(`unconfigured:${status.reason}`, postId);
-    return { ok: false, status: 'unconfigured', reason: status.reason };
-  }
-
-  const base = (env.POSTIZ_API_URL || 'https://api.postiz.com').replace(/\/$/, '');
+  // The publisher credential is this user's, resolved at call time.
+  const credential = resolveCredential(db, options.userId, 'social', { provider: 'postiz' });
+  const base = String(credential.meta.baseUrl ?? 'https://api.postiz.com').replace(/\/$/, '');
   const fetchImpl = options.fetchImpl ?? fetch;
   try {
     const res = await fetchImpl(`${base}/public/v1/posts`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: env.POSTIZ_API_KEY as string },
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${credential.secret}` },
       body: JSON.stringify({
         type: 'now',
         posts: [
