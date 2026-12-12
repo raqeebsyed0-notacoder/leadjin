@@ -6582,7 +6582,24 @@ app.post("/api/email/queue", (req, res) => {
     pdpl: 'apply',
   });
   if (isEmailSendDenial(sendable)) {
-    return res.status(409).json({ error: 'address_blocked', code: sendable.code, reason: sendable.reason });
+    // The refusal names the purpose the send needs and the one recorded, so
+    // the operator can act instead of guessing: queue for reach, or record a
+    // basis with the service purpose.
+    let message: string | undefined;
+    if (sendable.code === 'pdpl_purpose_not_permitted') {
+      const row = db
+        .prepare('SELECT purpose FROM outreach_basis WHERE contact_id = ?')
+        .get(String(lead_id ?? '')) as { purpose?: string } | undefined;
+      const recorded = row?.purpose ?? 'unknown';
+      const required = 'service'; // email outreach requires the service purpose
+      message = `This contact's basis is recorded for purpose "${recorded}", but email outreach requires purpose "${required}". Record a basis with the "${required}" purpose, or queue this contact for reach outreach.`;
+    }
+    return res.status(409).json({
+      error: 'address_blocked',
+      code: sendable.code,
+      reason: sendable.reason,
+      ...(message ? { message } : {}),
+    });
   }
 
   // Basic rate limiting check (50/hour) - founder bypass
@@ -9651,7 +9668,11 @@ app.post('/api/pdpl/basis', (req, res) => {
       .get(basisContact, user.id);
     if (!owned) return res.status(404).json({ error: 'lead_not_found' });
   }
-  res.json(recordBasis(db, req.body));
+  // A refused basis is a 422, never a 200: the client must not treat a
+  // refusal as success. The body carries the reason and the actionable message.
+  const outcome = recordBasis(db, req.body);
+  if (!outcome.ok) return res.status(422).json(outcome);
+  res.json(outcome);
 });
 app.post('/api/pdpl/withdraw', (req, res) => {
   const user = requireAuth(req, res) as any;
