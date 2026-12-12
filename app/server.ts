@@ -267,8 +267,10 @@ class RateLimitSkipError extends Error {
 }
 
 // ── Observability: redacted structured JSON logs with size-based rotation ────
-// Every console call is mirrored as one JSON line. Founder email addresses and
-// raw Error objects are redacted before anything reaches stdout or the file.
+// Every console call is mirrored as one JSON line. Founder email addresses,
+// token-shaped values and credential-shaped keys are redacted before anything
+// reaches stdout or the file. Error objects are reduced to name, message and
+// code (see redactLogValue) so failures stay diagnosable.
 const LOG_FILE = process.env.LEADJIN_LOG_FILE
   ? path.resolve(process.env.LEADJIN_LOG_FILE)
   : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../logs/leadjin/server.jsonl');
@@ -288,7 +290,19 @@ function redactTokenQueryValues(value: string): string {
 }
 
 function redactLogValue(value: unknown, depth = 0, seen = new WeakSet<object>()): unknown {
-  if (value instanceof Error) return '[Error redacted]';
+  if (value instanceof Error) {
+    // A raw Error object carries no enumerable fields (message/name/code are
+    // non-enumerable), so logging it verbatim hid every failure behind
+    // "[Error redacted]" — including the test-mode database-init failure that
+    // silently degraded the gate run to an empty in-memory schema. Reduce it
+    // to a safe, diagnosable form instead: name, code and the message passed
+    // through the same string redaction, truncated. No stack (paths only, no
+    // diagnostic value beyond the message).
+    const code = (value as { code?: unknown }).code;
+    const noFounder = FOUNDER_EMAIL_RE ? value.message.replace(FOUNDER_EMAIL_RE, '[redacted-founder-email]') : value.message;
+    const message = redactTokenQueryValues(noFounder).slice(0, 500);
+    return `${value.name}: ${message}${typeof code === 'string' && code ? ` (code=${code})` : ''}`;
+  }
   if (typeof value === 'bigint') return value.toString();
   if (typeof value === 'string') {
     const noFounder = FOUNDER_EMAIL_RE ? value.replace(FOUNDER_EMAIL_RE, '[redacted-founder-email]') : value;
@@ -1162,8 +1176,20 @@ try {
 } catch (error) {
   console.error("Failed to initialize database:", error);
   // In production, crash on DB failure. Only use in-memory for test environment
+  const explicitDbPath = process.env.DATABASE_PATH || process.env.DB_PATH;
   if (process.env.NODE_ENV === 'production') {
     console.error('[FATAL] Database connection failed in production. Exiting.');
+    process.exit(1);
+  } else if (process.env.NODE_ENV === 'test' && explicitDbPath && explicitDbPath !== ':memory:') {
+    // An explicitly configured database file that cannot be opened must fail
+    // here, named, at the point of failure. Falling back to an empty
+    // in-memory schema turned one real cause into dozens of unrelated
+    // "no such table" test failures across the whole gate suite (L7.2 run
+    // 48925803743). In-memory stays only for imports with no path configured.
+    console.error(
+      `[FATAL] Database failed to open at explicitly configured path ${explicitDbPath} in test mode. ` +
+      'Refusing the in-memory fallback: it would serve an empty schema. Fix the path/file, then rerun.',
+    );
     process.exit(1);
   } else if (process.env.NODE_ENV === 'test') {
     db = new Database(":memory:");
@@ -8824,7 +8850,11 @@ async function startServer() {
   if (isDev) {
     const vite = await createViteServer({
       root: PROJECT_ROOT,
-      server: { middlewareMode: true, hmr: { port: 24700 } },
+      // HMR off in test mode: tests never need hot reload, and a pinned HMR
+      // port (24700) collides whenever more than one server under test runs
+      // in the same suite ("WebSocket server error: Port 24700 is already in
+      // use"). Real dev keeps the pinned port.
+      server: { middlewareMode: true, hmr: process.env.NODE_ENV === 'test' ? false : { port: 24700 } },
       appType: "custom",
     });
     app.use(vite.middlewares);

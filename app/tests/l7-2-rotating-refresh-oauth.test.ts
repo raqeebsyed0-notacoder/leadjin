@@ -24,13 +24,17 @@ import net from 'net';
  * stored as SHA-256 digests only, and the access token is a 15-minute session
  * row that the existing /api/auth/me accepts.
  *
- * The test owns its server: free port, fresh database file in /tmp (or
- * TEST_DB_PATH), never the live runtime (port 3001) or a repository database.
+ * The test owns its server: free port, fresh database file in /tmp, never the
+ * live runtime (port 3001) or a repository database. It must never use
+ * TEST_DB_PATH: in CI that file is the gate database the Start-service step's
+ * service holds open in WAL mode, and this test's rmSync/spawn on it raced
+ * that service (SQLITE_IOERR_SHORT_READ, silent in-memory fallback, dozens
+ * of unrelated failures; run 48925803743).
  */
 
 const APP_DIR = resolve(__dirname, '..');
 const TSX_BIN = resolve(APP_DIR, 'node_modules/.bin/tsx');
-const DB_PATH = process.env.TEST_DB_PATH || resolve('/tmp', `l72-${process.pid}-${Date.now()}.db`);
+const DB_PATH = resolve(process.env.TMPDIR || '/tmp', `l72-${process.pid}-${Date.now()}.db`);
 
 const unique = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
