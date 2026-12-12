@@ -35,7 +35,7 @@ export type SendChannel = string;
  * jurisdiction setting, the prospect's country, and the process env used only
  * when neither is present. The resolver (jurisdiction.ts) applies
  * tenant override > prospect > process default and refuses a country with no
- * pack instead of falling back to SA.
+ * pack instead of falling back to a default.
  */
 export interface SendGateSubject {
   tenantJurisdiction?: string | null;
@@ -317,7 +317,7 @@ const defaultChannels = (basis: Basis, pack: RulePack): string[] => {
  * The subject's pack is resolved from the tenant override, the prospect country
  * and the process default (jurisdiction.ts), and the row is written with that
  * pack's jurisdiction and consent wording key. A country with no pack is
- * refused here; it is never stored and never downgraded to SA.
+ * refused here; it is never stored and never downgraded to a default pack.
  */
 export function recordBasis(db: Database.Database, input: RecordBasisInput): RecordBasisResult {
   ensureConsentSchema(db);
@@ -482,14 +482,14 @@ export function recordBasis(db: Database.Database, input: RecordBasisInput): Rec
  * Refuses unless a basis row exists, has a non-empty evidence_ref, is not
  * withdrawn, is inside the pack's retention window, carries the pack's current
  * consent wording key, permits this channel (the pack's channel set is a hard
- * ceiling: a `given` basis permits email only under SA; a `found` basis permits
+ * ceiling: a `given` basis permits email only under the baseline pack; a `found` basis permits
  * exactly one `reach` first touch and no mail), is a basis the pack allows for
  * this purpose, and carries both sender identity and the Arabic notice the pack
  * requires.
  *
  * The pack is resolved from the tenant override, the prospect country and the
  * process default (jurisdiction.ts). A country with no pack is denied with
- * `unsupported_jurisdiction` and its name; there is no SA fallback.
+ * `unsupported_jurisdiction` and its name; there is no default fallback.
  */
 export function checkSendAllowed(
   db: Database.Database,
