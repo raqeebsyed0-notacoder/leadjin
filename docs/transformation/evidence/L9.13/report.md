@@ -261,4 +261,22 @@ no real provider call (stubbed fetch), no secret in output.
 
 **Commit:** `8128a4f` (billing code) + merge `50c6542` + integration `0e04770`
 + this report's docs commit on `transform/L9.13`.
+
+## Addendum — gate commands from the lane root
+
+The gate commands as written (`npx vitest run --config vitest.billing-invariants.config.ts`,
+likewise the L4.3/L4.4 configs and `tsc -p tsconfig.server.json`) only resolved
+from `app/`. Lane-root shims were added so they pass from either directory:
+`vitest.billing-invariants.config.ts`, `vitest.config.l4.3.json`,
+`vitest.config.l4.4.json` (all point vitest's root at `app/` and mirror the app
+configs exactly) and `tsconfig.server.json` (extends the app server config).
+Verified from the lane root: billing 10/10, L4.3 3/3, L4.4 6/6,
+`tsc -p tsconfig.server.json` exit 0. (A root `tsconfig.json` shim was tried
+and removed: `npx tsc` from the root fetches TypeScript 7, whose stricter
+defaults reject pre-existing app code such as CSS side-effect imports — the
+app pins TS 5.8.3, and both app configs exit 0 under it. That is a
+pre-existing toolchain property of the base, not an L9.13 change.)
+Also cleaned up during this pass: orphaned throwaway test servers from this
+lane's suite runs were killed, and the tracked `app/data/test-gate1.db`
+fixture (dirtied by isolated-suite runs) was restored pristine.
 **Push:** owed to parent.
