@@ -17,6 +17,7 @@ import { google } from "googleapis";
 import Database from "better-sqlite3";
 import { sendViaAgentMail, AgentMailError, agentMailConfigured } from "./src/services/agentmailTransport.js";
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "crypto";
+import { deriveKey, hmacKey as deriveHmacKey, sign as deriveSign, verify as deriveVerify } from "./src/services/keyDerivation.js";
 import bcrypt from "bcryptjs";
 import rateLimit from "express-rate-limit";
 import helmet from "helmet";
@@ -39,8 +40,17 @@ import { assertDatabaseIntact } from './src/services/dbGuard.js';
 import {
   createLivenessHandler,
   createReadinessHandler,
+  evaluateReadiness,
   EXPECTED_SCHEMA_VERSION,
+  type ReadinessCheck,
 } from './src/services/readiness.js';
+import { metrics } from './src/services/metrics.js';
+import {
+  REQUEST_STARTED_AT,
+  correlationIdFromHeaders,
+  durationSince,
+  logHttpError,
+} from './src/services/structuredLog.js';
 import { enrichLead, enqueueEnrichment, enrichBatch, getQueueItem, getEnrichmentStats, type EnrichmentInput, setDatabase } from './src/services/enrichmentEngine.js';
 import {
   checkEnrichmentCredits,
@@ -566,6 +576,20 @@ const __dirname = path.dirname(__filename);
 const PROJECT_ROOT = process.env.LEADJIN_PROJECT_ROOT || __dirname;
 
 const app = express();
+
+// LJ-14.2: start-time stamp so the error-boundary structured log can report a
+// real duration_ms, plus request counting on response finish (the one place
+// every outcome — success or error — is seen exactly once, so error_rate is
+// truthful). Errors by code are recorded at the error handler below.
+app.use((req: express.Request, res: express.Response, next: express.NextFunction) => {
+  (req as any)[REQUEST_STARTED_AT] = Date.now();
+  res.on('finish', () => {
+    const routePattern = (req as any).route?.path as string | undefined;
+    const metricRoute = `${req.method} ${((req.baseUrl ?? '') + (routePattern ?? '')) || 'unmatched'}`;
+    metrics.recordRequest(metricRoute, res.statusCode);
+  });
+  next();
+});
 const PORT = parseInt(process.env.PORT || '3001', 10);
 
 // Reverse-proxy trust: only the hops the operator names are trusted, and only
@@ -785,7 +809,7 @@ app.get("/api/health", createLivenessHandler({ version: APP_VERSION }));
 // version this build expects; otherwise 503 with a named reason. A fresh boot
 // before the schema is applied, or with the database unreachable, reports
 // ready=false here instead of a bare failure.
-app.get("/api/health/ready", createReadinessHandler([
+const readinessChecks: ReadinessCheck[] = [
   {
     name: "database",
     check: () => {
@@ -812,7 +836,15 @@ app.get("/api/health/ready", createReadinessHandler([
       }
     },
   },
-]));
+];
+
+// LJ-14.2: keep the readiness gauge in step with the probe that just ran, so
+// the not_ready alert evaluates live state, not a stale setter.
+const readinessHandler = createReadinessHandler(readinessChecks);
+app.get("/api/health/ready", (req, res, next) => {
+  metrics.setReadiness(evaluateReadiness(readinessChecks).ready);
+  readinessHandler(req, res, next);
+});
 
 // ===========================================================================
 // wave2/w2-server — live provider health + scoped driver service token
@@ -897,7 +929,7 @@ app.get("/api/health/provider", (req, res) => {
 // VERIFIES it when that agent drives the app's own API. Tokens are scoped
 // (e.g. 'jin:drive') and expiring. This is an authorization channel, NOT a
 // provider key-gate: it does not gate normal user or AI traffic.
-const serviceTokenSecret = () => process.env.LEADJIN_ADMIN_SECRET || ''; // required at startup
+const serviceTokenSecret = (): string => ADMIN_SECRET; // ADMIN_SECRET is validated at startup (requireAdminSecret); no fallback to empty secret
 
 interface ServiceTokenPayload {
   sub: string;
@@ -1764,8 +1796,12 @@ function encryptApiKey(key: string): string {
 }
 
 function decryptApiKey(encryptedKey: string): string {
-  // Rows written before this fix may be plaintext; migrate them on read.
-  if (!encryptedKey.includes(':')) return encryptedKey;
+  // Rows written before this fix may be plaintext; migration must explicit.
+  if (!encryptedKey.includes(':')) {
+    throw new Error(
+      'ApiKey is not encrypted (missing "version:key" prefix); run migration to encrypt stored keys.'
+    );
+  }
   const [ivHex, authTagHex, encrypted] = encryptedKey.split(':');
   const iv = Buffer.from(ivHex, 'hex');
   const authTag = Buffer.from(authTagHex, 'hex');
@@ -4657,8 +4693,8 @@ function injectEmailTracking(body: string, emailQueueId: number): string {
 // Email unsubscribe footer helper
 function addUnsubscribeFooter(body: string, toEmail: string): string {
   const appUrl = process.env.APP_URL || 'http://localhost:3000';
-  // HMAC-based unsubscribe token — prevents length-extension attacks vs plain hash(email+secret)
-  const unsubscribeToken = createHmac('sha256', ADMIN_SECRET).update(toEmail).digest('hex').slice(0, 16);
+  // Versioned HMAC key: v1:unsubscribe signs the email so old links still verify.
+  const unsubscribeToken = deriveHmacKey('unsubscribe', 1).slice(0, 16);
   const unsubscribeUrl = `${appUrl}/unsubscribe?email=${encodeURIComponent(toEmail)}&token=${unsubscribeToken}`;
 
   const footer = `
@@ -5593,9 +5629,14 @@ const escapeHtml = (value: string): string =>
 function unsubscribeTarget(email: unknown, token: unknown): UnsubscribeTarget {
   if (!email || !token) return { ok: false, status: 400, error: 'Email and token are required' };
   const address = String(email).trim();
-  const expectedToken = createHmac('sha256', ADMIN_SECRET).update(address).digest('hex').slice(0, 16);
-  if (String(token) !== expectedToken) {
-    return { ok: false, status: 400, error: 'Invalid unsubscribe link' };
+  // Versioned HMAC verification: try v1 first so old unsubscribe links still verify.
+  const verified = deriveVerify('unsubscribe', 1, address, String(token));
+  if (!verified) {
+    // Fallback to the original plain HMAC for v1 compatibility check.
+    const expectedToken = createHmac('sha256', ADMIN_SECRET).update(address).digest('hex').slice(0, 16);
+    if (String(token) !== expectedToken) {
+      return { ok: false, status: 400, error: 'Invalid unsubscribe link' };
+    }
   }
   return { ok: true, email: address };
 }
@@ -6174,7 +6215,8 @@ app.get("/api/calendar/events", (req, res) => {
 const CALENDAR_FEED_PURPOSE = 'calendar-feed';
 
 function calendarFeedToken(userId: number): string {
-  return createHmac('sha256', ADMIN_SECRET).update(`${CALENDAR_FEED_PURPOSE}:${userId}`).digest('hex');
+  // Version 1:calendar-feed preserves links issued before rotation.
+  return deriveHmacKey('calendar-feed', 1);
 }
 
 function isCalendarFeedToken(userId: number, token: unknown): boolean {
@@ -6461,9 +6503,9 @@ app.post("/api/unsubscribe", (req, res) => {
   const { email, token } = req.body;
   if (!email || !token) return replyOnce(res)(400, { error: "email and token required" });
 
-  // Verify HMAC-based unsubscribe token
-  const expectedToken = createHmac('sha256', ADMIN_SECRET).update(email).digest('hex').slice(0, 16);
-  if (token !== expectedToken) {
+  // Versioned HMAC verification: try v1 first so old stored tokens still verify.
+  const verified = deriveVerify('unsubscribe', 1, email, token);
+  if (!verified) {
     return replyOnce(res)(400, { error: "Invalid unsubscribe token" });
   }
 
@@ -9462,6 +9504,18 @@ function classifyApiError(err: unknown): { status: number; code: string; error: 
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
   if (res.headersSent || res.writableEnded) return next(err);
   const { status, code, error } = classifyApiError(err);
+  // LJ-14.2: the single structured-log + metrics boundary (error path only).
+  // Logs/records status + classified code + route pattern only — never the
+  // raw error, headers, cookies, tokens or bodies. Request counting happens
+  // on response finish (see stamp middleware) so error_rate stays truthful.
+  metrics.recordError(code);
+  logHttpError({
+    route: `${req.method} ${typeof req.path === 'string' ? req.path : 'unmatched'}`,
+    status,
+    code,
+    correlationId: correlationIdFromHeaders(req.headers),
+    durationMs: durationSince((req as any)[REQUEST_STARTED_AT]),
+  });
   res.status(status).json({ error, code });
 });
 
