@@ -3,7 +3,7 @@ import Database from 'better-sqlite3';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { getAppliedVersions, pendingMigrationCount, runMigrations } from './migrate';
+import { getAppliedVersions, pendingMigrationCount, runMigrations, rollbackLastMigration } from './migrate';
 import { MIGRATIONS } from './migrations';
 
 describe('L0.5 schema migration runner', () => {
@@ -54,6 +54,32 @@ describe('L0.5 schema migration runner', () => {
     expect(tables).toContain('product_memory');
     expect(tables).toContain('whatsapp_messages');
     expect(tables).toContain('wa_sequences');
+    // L4.2: usage ledger, budget counters, reservations and plan caps
+    expect(tables).toContain('model_usage');
+    expect(tables).toContain('usage_budgets');
+    expect(tables).toContain('usage_reservations');
+    expect(tables).toContain('plan_budgets');
+    const usageColumns = (db.prepare('PRAGMA table_info(model_usage)').all() as Array<{ name: string }>).map((row) => row.name);
+    for (const column of [
+      'user_id',
+      'tenant_id',
+      'provider',
+      'model',
+      'prompt_tokens',
+      'completion_tokens',
+      'cost_micro_usd',
+      'latency_ms',
+      'status',
+      'day',
+      'month',
+      'reservation_id',
+    ]) {
+      expect(usageColumns).toContain(column);
+    }
+    const planRows = db.prepare('SELECT plan, enabled FROM plan_budgets ORDER BY plan').all() as Array<{ plan: string; enabled: number }>;
+    const planNames = planRows.map((row) => row.plan).sort();
+    expect(planNames).toEqual(['basic', 'founder', 'free', 'pro', 'trial']);
+    expect(planRows.every((row) => row.enabled === 1)).toBe(true);
     expect(leadColumns(db)).toContain('confidence_score');
     expect(leadColumns(db)).toContain('outreach_status');
 
@@ -95,6 +121,44 @@ describe('L0.5 schema migration runner', () => {
     expect(second.applied).toEqual([]);
     expect(getAppliedVersions(db)).toEqual([...MIGRATIONS.map((migration) => migration.version), laterVersion]);
     expect(tableNames(db)).toContain('migration_later_marker');
+
+    db.close();
+  });
+
+  it('L4.2 — migration 3 (model usage ledger) has a clean up/down/up cycle and reports zero pending on re-run', () => {
+    const db = openTempDb();
+    const usageTables = ['model_usage', 'usage_budgets', 'usage_reservations', 'plan_budgets'];
+
+    // Up: every migration applied, zero pending.
+    const first = runMigrations(db, MIGRATIONS);
+    expect(first.pending).toBe(0);
+    expect(getAppliedVersions(db)).toEqual(MIGRATIONS.map((migration) => migration.version));
+    expect(getAppliedVersions(db)).toContain(3);
+    for (const table of usageTables) expect(tableNames(db)).toContain(table);
+
+    // Down: roll the newest migration back alone — its tables are gone, the
+    // registry still knows versions 1 and 2, and nothing is pending for them.
+    const rolledBack = rollbackLastMigration(db, MIGRATIONS);
+    expect(rolledBack.rolledBack.map((migration) => migration.version)).toEqual([3]);
+    expect(rolledBack.remaining).toBe(2);
+    expect(getAppliedVersions(db)).toEqual([1, 2]);
+    for (const table of usageTables) expect(tableNames(db)).not.toContain(table);
+    // The rolled-back migration is pending again; the registry still applies it on the next up.
+    expect(pendingMigrationCount(db, MIGRATIONS)).toBe(1);
+
+    // Up again: the cycle is clean and the ledger returns.
+    const second = runMigrations(db, MIGRATIONS);
+    expect(second.pending).toBe(0);
+    expect(second.applied.map((migration) => migration.version)).toEqual([3]);
+    for (const table of usageTables) expect(tableNames(db)).toContain(table);
+    expect(getAppliedVersions(db)).toEqual(MIGRATIONS.map((migration) => migration.version));
+
+    // Re-run: zero pending, nothing applied.
+    const third = runMigrations(db, MIGRATIONS);
+    expect(third.pending).toBe(0);
+    expect(third.applied).toEqual([]);
+    expect(getAppliedVersions(db)).toEqual(MIGRATIONS.map((migration) => migration.version));
+    expect(pendingMigrationCount(db, MIGRATIONS)).toBe(0);
 
     db.close();
   });

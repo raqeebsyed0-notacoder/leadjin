@@ -40,7 +40,8 @@ import {
   runHarvestJob,
 } from "./src/services/harvestJobs.js";
 import type { LeadjinLead } from "./src/services/geminiService.ts";
-import { getGenAI, resolveModel, LEADJIN_PROVIDER, type UserAiPreferences, runWithUserAiPreferences, clearUserAiPreferences } from "./src/services/genaiClient.js";
+import { getGenAI, resolveModel, LEADJIN_PROVIDER, type UserAiPreferences, runWithUserAiPreferences, clearUserAiPreferences, runWithCallerContext, clearCallerContext } from "./src/services/genaiClient.js";
+import { installModelUsage } from "./src/services/modelUsage.js";
 import { waterfallEnrichment } from './src/services/waterfallEnrichment.js';
 import { assertDatabaseIntact } from './src/services/dbGuard.js';
 import {
@@ -1207,6 +1208,11 @@ try {
   }
 }
 
+// L4.2 — install the per-user usage tracker on the app database. Every
+// genaiClient model call in this process now reserves budget and writes exactly
+// one model_usage row attributed to the request's caller (see withUsageAccounting).
+installModelUsage(db);
+
 // Initialize tables first (all columns consolidated — fresh DB has complete schema).
 // L7.2: rotating refresh tokens + PKCE/device-code schema and routes, mounted once.
 ensureRotatingAuthSchema(db);
@@ -2336,6 +2342,41 @@ app.use((req, res, next) => {
     res.on('finish', () => clearUserAiPreferences());
     next();
   });
+});
+
+// --- Per-request caller identity for usage accounting (L4.2) -----------------
+// Establish the billing identity once per request and run the whole request in
+// that AsyncLocalStorage context, so every genaiClient model call resolves the
+// SAME caller (user id + workspace tenant) and the tracker cannot attribute a
+// row to another request. The tenant is the user's workspace (client_workspaces.id),
+// read with a plain SELECT — this middleware never creates a workspace as a
+// side effect. Anonymous requests publish an explicit "no caller" context so a
+// model call inside them is rejected by requireCallerIdentity() rather than
+// being attributed to a default user.
+app.use((req, res, next) => {
+  const user = getUserFromTokenCached(req);
+  // Plain SELECT of the caller's workspace — never created as a side effect.
+  // If the table is missing on a pre-migration-2 database the tenant is null
+  // and model calls still attribute by user id; the boot migrator owns the
+  // schema, so this is only a safety net for a stale handle.
+  let tenantId: string | null = null;
+  if (user?.id) {
+    try {
+      const tenantRow = db
+        .prepare('SELECT id FROM client_workspaces WHERE user_id = ? ORDER BY id LIMIT 1')
+        .get(user.id) as { id: number } | undefined;
+      tenantId = tenantRow ? String(tenantRow.id) : null;
+    } catch {
+      tenantId = null;
+    }
+  }
+  runWithCallerContext(
+    user?.id ? { userId: user.id, tenantId } : { userId: null, tenantId: null },
+    () => {
+      res.on('finish', () => clearCallerContext());
+      next();
+    },
+  );
 });
 
 // --- LeadJin campaign board data (real lead rows only) ---

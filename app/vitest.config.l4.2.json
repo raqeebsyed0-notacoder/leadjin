@@ -1,0 +1,13 @@
+{
+  "resolve": {
+    "alias": {
+      "@": "."
+    }
+  },
+  "test": {
+    "globals": true,
+    "fileParallelism": false,
+    "setupFiles": ["./tests/l4-2-offline.setup.ts"],
+    "include": ["src/db/migrations.test.ts", "tests/l4-2-usage-ledger.test.ts"]
+  }
+}
