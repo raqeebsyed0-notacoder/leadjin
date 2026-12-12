@@ -81,7 +81,20 @@ jobs:
           fi
           cp data/test-gate1.db "$TEST_DB_PATH"
           echo "TEST_DB_PATH=$TEST_DB_PATH" >> "$GITHUB_ENV"
-          DATABASE_PATH="$TEST_DB_PATH" npm run start > /tmp/leadjin-ci.log 2>&1 &
+          # This root workflow is the one GitHub executes. `npm run start`
+          # forces NODE_ENV=production (app/package.json), so no test-mode
+          # ceiling or test-mode detach in server.ts ever applies to the
+          # process serving API_URL here. With no override, the auth limiter
+          # (app/server.ts authLimiter, max=RATE_LIMIT_MAX) keeps its
+          # production default of 100/15min/IP and the suite's many
+          # register/login calls from 127.0.0.1 exhaust it, returning the
+          # limiter's own 429 "Too many requests, please try again in
+          # 15 minutes." (run 48941673953, tests/auth.test.ts 1.1-1.7/1.10).
+          # Raise only this throwaway CI service's ceiling via the existing
+          # raise-only LEADJIN_RATE_LIMIT_MAX flag; production without the
+          # flag stays exactly 100. (A prior attempt set this in
+          # app/.github/workflows/ci.yml, which GitHub never reads.)
+          DATABASE_PATH="$TEST_DB_PATH" LEADJIN_RATE_LIMIT_MAX=100000 npm run start > /tmp/leadjin-ci.log 2>&1 &
           for i in $(seq 1 40); do
             if curl -sf http://127.0.0.1:3001/api/health > /dev/null; then
               # Healthy is not enough: a service whose database init failed
