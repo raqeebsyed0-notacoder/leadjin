@@ -2070,6 +2070,61 @@ app.put("/api/user/profile", (req, res) => {
   res.json({ saved: true });
 });
 
+// --- Click-token signing (open-redirect protection) ---
+// Click-through targets in outgoing emails are signed so
+// GET /api/email/track/:id/click cannot be abused as an open redirect.
+// Only a signed token is honored; unsigned or tampered targets are rejected 400.
+const CLICK_SECRET = process.env.LEADJIN_CLICK_SECRET || process.env.LEADJIN_ADMIN_SECRET || 'leadjin-click-fallback';
+
+export function signTarget(target: string): string {
+  const payload = { v: 1, t: target, iat: Date.now() };
+  const sig = createHmac('sha256', CLICK_SECRET).update(JSON.stringify(payload)).digest('hex');
+  return Buffer.from(JSON.stringify({ ...payload, s: sig })).toString('base64url');
+}
+
+function verifyTarget(token: string): { ok: boolean; target?: string; code?: string } {
+  let data: { v?: unknown; t?: unknown; iat?: unknown; s?: unknown };
+  try {
+    data = JSON.parse(Buffer.from(token, 'base64url').toString('utf8'));
+  } catch {
+    return { ok: false, code: 'CLICK_TOKEN_INVALID' };
+  }
+  if (!data || typeof data.t !== 'string' || typeof data.s !== 'string') {
+    return { ok: false, code: 'CLICK_TOKEN_INVALID' };
+  }
+  const expected = createHmac('sha256', CLICK_SECRET)
+    .update(JSON.stringify({ v: data.v, t: data.t, iat: data.iat }))
+    .digest('hex');
+  if (data.s.length !== expected.length || !timingSafeEqual(Buffer.from(data.s), Buffer.from(expected))) {
+    return { ok: false, code: 'CLICK_TOKEN_TAMPERED' };
+  }
+  try {
+    const parsed = new URL(data.t);
+    if (!['http:', 'https:'].includes(parsed.protocol)) {
+      return { ok: false, code: 'CLICK_TARGET_UNSAFE' };
+    }
+  } catch {
+    return { ok: false, code: 'CLICK_TARGET_INVALID' };
+  }
+  return { ok: true, target: data.t };
+}
+
+// Explicit allowlist of preference keys callers may store.
+// Any key not on this list is rejected with a named 400.
+const PREFERENCE_ALLOWLIST = new Set([
+  // company_name is a user-owned profile field that clients may also persist
+  // through this route; the same bearer token can already write it on
+  // PUT /api/user/profile, so allowing it grants no new authority.
+  'company_name',
+  'language',
+  'theme',
+  'notifications_email',
+  'notifications_push',
+  'digest_frequency',
+  'marketing_emails',
+  'whatsapp_opt_in',
+]);
+
 // --- User Preferences Management ---
 app.get("/api/user/preferences", (req, res) => {
   const user = requireAuth(req, res) as any;
@@ -2085,10 +2140,18 @@ app.get("/api/user/preferences", (req, res) => {
 app.put("/api/user/preferences", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
+  const body = req.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return res.status(400).json({ error: "preferences body must be an object", code: "PREFERENCE_INVALID_BODY" });
+  }
+  const unknown = Object.keys(body).filter((key) => !PREFERENCE_ALLOWLIST.has(key));
+  if (unknown.length > 0) {
+    return res.status(400).json({ error: "unknown preference keys", code: "PREFERENCE_UNKNOWN_KEY", keys: unknown });
+  }
   const existing = db.prepare("SELECT preferences FROM users WHERE id = ?").get(user.id) as any;
   let prefs = {};
   try { prefs = JSON.parse(existing?.preferences || '{}'); } catch (e: unknown) { console.error('[Preferences] Failed to parse stored preferences:', (e as Error).message); }
-  const merged = { ...prefs, ...req.body };
+  const merged = { ...prefs, ...body };
   db.prepare("UPDATE users SET preferences = ? WHERE id = ?").run(JSON.stringify(merged), user.id);
   replyOnce(res)(200, { saved: true });
 });
@@ -6030,6 +6093,25 @@ app.post("/api/calendar/book", async (req: express.Request, res: express.Respons
     );
 
     // Calendar event stored in bookings table (open-source calendar replacement)
+    // Create Google Calendar event if tokens exist
+    try {
+      const tokens = db.prepare('SELECT * FROM google_tokens WHERE user_id = ?').get(user.id) as any;
+      if (tokens) {
+        const oauth2 = new google.auth.OAuth2(process.env.GOOGLE_CLIENT_ID, process.env.GOOGLE_CLIENT_SECRET, process.env.GOOGLE_REDIRECT_URI);
+        oauth2.setCredentials({ access_token: tokens.access_token, refresh_token: tokens.refresh_token });
+        const calendar = google.calendar({ version: 'v3', auth: oauth2 });
+        await calendar.events.insert({
+          calendarId: 'primary',
+          requestBody: {
+            summary: `Meeting: ${summary || 'Client Meeting'}`,
+            description: req.body.notes || '',
+            start: { dateTime: start_time, timeZone: 'Asia/Riyadh' },
+            end: { dateTime: end_time, timeZone: 'Asia/Riyadh' },
+          }
+        });
+      }
+    } catch (calErr: any) { console.error('Calendar sync failed:', calErr.message); }
+
     // Get lead and user info for emails
     const lead = db.prepare("SELECT name FROM leads WHERE lead_id = ? AND user_id = ?").get(lead_id, user.id) as any;
     const leadName = lead?.name || 'Contact';
@@ -6420,34 +6502,29 @@ app.get("/api/email/track/:id/open", (req, res) => {
 // Track email click and redirect
 app.get("/api/email/track/:id/click", (req, res) => {
   const { id } = req.params;
-  const url = req.query.url as string;
+  const token = req.query.t as string | undefined;
 
-  if (!url) {
-    return res.status(400).send('Missing url');
+  if (!token) {
+    return res.status(400).json({ error: "missing click token", code: "CLICK_TOKEN_MISSING" });
   }
 
-  // Block non-HTTP protocols and validate URL format
-  try {
-    const parsed = new URL(url);
-    if (!['http:', 'https:'].includes(parsed.protocol)) {
-      return res.status(400).send('Invalid URL protocol');
-    }
-  } catch {
-    return res.status(400).send('Invalid URL');
+  const verified = verifyTarget(token);
+  if (!verified.ok || !verified.target) {
+    return res.status(400).json({ error: "invalid click token", code: verified.code ?? 'CLICK_TOKEN_INVALID' });
   }
 
   try {
     // Record the click event
     db.prepare("INSERT INTO email_events (email_queue_id, event_type, metadata) VALUES (?, 'click', ?)").run(
-      id, JSON.stringify({ url, userAgent: req.headers['user-agent'], ip: req.ip })
+      id, JSON.stringify({ url: verified.target, userAgent: req.headers['user-agent'], ip: req.ip })
     );
-    console.log(`[EmailTrack] Click recorded for email ${id} to ${url}`);
+    console.log(`[EmailTrack] Click recorded for email ${id} to ${verified.target}`);
   } catch (e: any) {
     console.error(`[EmailTrack] Error recording click:`, (e as Error).message);
   }
 
-  // Redirect to the original URL
-  res.redirect(url);
+  // Redirect only to the signed target
+  res.redirect(verified.target);
 });
 
 // Get email engagement analytics
