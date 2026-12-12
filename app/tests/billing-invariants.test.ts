@@ -172,6 +172,15 @@ async function registerUser(tag: string): Promise<{ token: string; userId: numbe
   const password = `Fixt${randomBytes(12).toString('hex')}!`;
   const r = await api('POST', '/api/auth/register', undefined, { email, password });
   if (r.status !== 200 || !r.body?.token) throw new Error(`register failed: ${r.status} ${JSON.stringify(r.body)}`);
+  // L4.3/L4.4 (merged into this lane for gate (g)): model calls must carry an
+  // authenticated caller context with a resolvable tenant, so fixture users
+  // seat a workspace exactly like the L4.3/L4.4 suites do. Without one the
+  // caller context is anonymous and enrich-bulk refuses as unattributed_call.
+  const ws = await api('POST', '/api/workspaces', r.body.token, {
+    slug: `l911-${tag}-${randomBytes(4).toString('hex')}`,
+    name: `l911-${tag}`,
+  });
+  if (ws.status !== 200) throw new Error(`workspace seat failed: ${ws.status} ${JSON.stringify(ws.body)}`);
   const row = db!.prepare('SELECT id FROM users WHERE email = ?').get(email) as { id: number };
   return { token: r.body.token, userId: row.id, email };
 }

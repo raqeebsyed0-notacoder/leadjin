@@ -33,6 +33,12 @@ export const MONEY_FILES = [
   'src/services/enrichmentEngine.ts',
   'src/services/genaiClient.ts',
   'src/services/waterfallEnrichment.ts',
+  // L4.4 (merged for L9.13 gate (g)): the bulk budget/credits gate lives in the
+  // bulk service now — runBulkItems reads the caller's credit balance and
+  // denies per item before dispatch. It is a money file for the same reason
+  // the ledger is: a route delegating here is only budget-gated if this gate
+  // is present, so the guard must be able to see (and fail on its absence).
+  'src/services/bulkEnrichment.ts',
 ] as const;
 
 export const LEDGER_WRITERS = [
@@ -52,6 +58,9 @@ export const SPEND_ENTRY_POINTS = [
   'enqueueEnrichment',
   'runLeadDiscovery',
   'huntExecutives',
+  // L4.4 bulk service: admits each item through the per-item budget/credits
+  // gate before dispatch (src/services/bulkEnrichment.ts).
+  'runBulkItems',
 ] as const;
 
 export interface CallSite {
@@ -585,6 +594,26 @@ function subtreeCallees(root: ts.Node): Set<string> {
   return names;
 }
 
+/**
+ * L4.4 service-level credits gate, verified at its new location
+ * (src/services/bulkEnrichment.ts): runBulkItems reads the caller's credit
+ * balance from users and denies an item (and the rest of the batch) before
+ * dispatch when `creditsAvailable - creditsSpent < 1`. Both facts must be
+ * present; if the gate is removed or weakened the pattern stops matching and
+ * familyCoverage reports the route as uncovered again — this recognises the
+ * gate's relocation, it does not drop the requirement.
+ */
+function bulkServiceGatesCredits(): boolean {
+  try {
+    const text = fs.readFileSync(path.resolve(APP_ROOT, 'src/services/bulkEnrichment.ts'), 'utf8');
+    const readsBalance = /enrichment_credits/.test(text) && /FROM users WHERE id = \?/.test(text);
+    const deniesPerItem = /creditsAvailable\s*-\s*creditsSpent\s*<\s*1/.test(text);
+    return readsBalance && deniesPerItem;
+  } catch {
+    return false;
+  }
+}
+
 export function familyCoverage(): Array<{
   family: string;
   routes: string[];
@@ -597,18 +626,27 @@ export function familyCoverage(): Array<{
     const matched = routes.filter((r) => f.patterns.some((p) => matches(p, r.path)));
     const spending = matched.filter((r) => r.expandedCalls.some((c) => c.spend));
     const guards = new Set<string>();
+    const serviceGate = bulkServiceGatesCredits();
     for (const r of spending) {
       const names = subtreeCallees(r.handler);
       const debits = ['debitEnrichmentCredits', 'debitEnrichmentBatch'].filter((n) => names.has(n));
       if (names.has('checkEnrichmentCredits') && debits.length > 0) {
         guards.add(`checkEnrichmentCredits + ${debits.join(' + ')} (server.ts:1273/1279)`);
+      } else if (names.has('runBulkItems') && serviceGate && debits.length > 0) {
+        // L4.4: the credits gate moved into runBulkItems (per-item denial in
+        // src/services/bulkEnrichment.ts); the handler still debits delivered
+        // items through debitEnrichmentBatch. Covered only while the service
+        // gate pattern above still matches.
+        guards.add(`runBulkItems service credits gate (bulkEnrichment.ts) + ${debits.join(' + ')}`);
       } else if (names.has('checkEnrichmentCredits')) guards.add('checkEnrichmentCredits only (no debit in the handler — check manually)');
       else guards.add('none');
     }
     const missing = spending
       .filter((r) => {
         const names = subtreeCallees(r.handler);
-        return !names.has('checkEnrichmentCredits');
+        if (names.has('checkEnrichmentCredits')) return false;
+        if (names.has('runBulkItems') && serviceGate && names.has('debitEnrichmentBatch')) return false;
+        return true;
       })
       .map((r) => `${r.method} ${r.path} (server.ts:${r.line}) has no checkEnrichmentCredits in its expanded body`);
     return { family: f.name, routes: matched.map((r) => `${r.method} ${r.path}`), spends: spending.length > 0, guard: [...guards], missing };

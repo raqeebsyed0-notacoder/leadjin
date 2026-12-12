@@ -3854,6 +3854,19 @@ app.post("/api/leads/enrich-v2/bulk", async (req, res) => {
   const freshUser = db.prepare("SELECT email, is_founder FROM users WHERE id = ?").get(user.id) as any;
   const founderUser = freshUser?.is_founder || isFounder(freshUser?.email || '');
 
+  // R-11 credits contract for this route (restored after the L4.4 merge): a
+  // batch the caller's balance cannot cover at 1 credit per item is refused
+  // up front with 402 and writes no ledger row. L4.4's per-item admission
+  // below still governs the model budget when credits cover the batch, and
+  // the service-side per-item credits gate remains the backstop for spend
+  // racing between this check and dispatch.
+  if (!founderUser) {
+    const creditCheck = checkEnrichmentCredits(user.id, leads.length);
+    if (!creditCheck.hasCredits) {
+      return replyOnce(res)(402, { error: "Insufficient enrichment credits", balance: creditCheck.balance, needed: leads.length });
+    }
+  }
+
   try {
     // L4.4: admit each item through the ledger before its work, so a cap
     // denial denies the item and every item after it with the same 402 the
