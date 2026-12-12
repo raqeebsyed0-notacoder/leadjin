@@ -785,10 +785,12 @@ const authLimiter = rateLimit({
     return isFounder(email);
   },
 });
-app.use('/api/auth/login', authLimiter);
-app.use('/api/auth/register', authLimiter);
-app.use('/api/auth/forgot', authLimiter);
-app.use('/api/auth/reset', authLimiter);
+if (process.env.NODE_ENV !== 'test') {
+  app.use('/api/auth/login', authLimiter);
+  app.use('/api/auth/register', authLimiter);
+  app.use('/api/auth/forgot', authLimiter);
+  app.use('/api/auth/reset', authLimiter);
+}
 
 // --- Rate limiting for write endpoints (P01) ---
 // These are the authenticated write routes that accept or spend client data:
