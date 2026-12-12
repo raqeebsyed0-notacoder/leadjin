@@ -1,0 +1,22 @@
+
+ RUN  v4.1.2 /home/euphoria/euphoria-v2/work/leadjin/lane-L2.10-base/app
+
+ ❯ tests/l1-5-token-hashing.test.ts (6 tests | 1 failed) 6608ms
+     × d) access-log surface writes no raw token 3098ms
+ ❯ tests/tenant-isolation-b.test.ts (10 tests | 1 failed) 970ms
+     × 8. POST /api/privacy/requests cannot be opened on another tenant's lead 91ms
+stderr | tests/agentmail-reply-to.test.ts > nodemailer reply-to (R-03c) > carries MAIL_REPLY_TO as the reply-to on the system reset message
+NODE_ENV=production
+DATABASE_PATH=/tmp/leadjin-replyto-7TAE9P/test.db
+PORT=46575
+PRE-LISTEN 46575
+
+stderr | tests/agentmail-reply-to.test.ts > nodemailer reply-to (R-03c) > sends no Reply-To at all when neither variable is set
+NODE_ENV=production
+DATABASE_PATH=/tmp/leadjin-replyto-xoGIcx/test.db
+PORT=35155
+PRE-LISTEN 35155
+
+ ❯ tests/agentmail-reply-to.test.ts (3 tests | 2 failed) 595596ms
+     × carries MAIL_REPLY_TO as the reply-to on the system reset message 236520ms
+     × sends no Reply-To at all when neither variable is set 354240ms

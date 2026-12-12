@@ -26,8 +26,10 @@
  * Claim order: the dedupe row is inserted (status 'processing') before any
  * suppression/counter work, and the outcome is written after. Because the
  * handler is synchronous end to end, a live claim can never be observed as a
- * duplicate; a row left 'processing' by a crash is reclaimed rather than
- * treated as already processed, so a crash never swallows an event.
+ * duplicate; a claim older than the in-flight grace is reclaimed rather than
+ * treated as already processed, so a crash never swallows an event. A duplicate
+ * arriving while the first delivery is still running is answered 200 with
+ * `in_flight: true` and no result, and performs no work.
  *
  * @module webhookDedupe
  */
@@ -63,10 +65,27 @@ export interface WebhookEventRecord {
 export interface WebhookClaim {
   duplicate: boolean;
   record: WebhookEventRecord;
+  /** True when the key is held by a live claim, not by a finished event. */
+  inFlight?: boolean;
 }
 
 /** Retention for dedupe rows, in days; longer than any provider retry window. */
 export const WEBHOOK_DEDUPE_RETENTION_DAYS = 30;
+
+/** How long a live claim stays un-reclaimable; longer than any handler run. */
+const CLAIM_IN_FLIGHT_MS = 2 * 60 * 1000;
+
+/**
+ * Parse a timestamp from this database. SQLite's datetime('now') is UTC and is
+ * stored as 'YYYY-MM-DD HH:MM:SS', which Date.parse would read as local time —
+ * a timezone mistake there ages a live claim into an abandoned one and lets a
+ * duplicate through. ISO strings are parsed as given; bare values are UTC.
+ */
+function parseStoredTime(value: string | null | undefined): number {
+  if (!value) return Number.POSITIVE_INFINITY;
+  const withZone = value.includes('T') ? value : `${value.replace(' ', 'T')}Z`;
+  return Date.parse(withZone);
+}
 
 export function ensureWebhookDedupeSchema(db: Database.Database): void {
   db.exec(`
@@ -193,12 +212,19 @@ export function claimWebhookEvent(
     .prepare('SELECT * FROM webhook_events WHERE dedupe_key = ? LIMIT 1')
     .get(identity.key) as WebhookEventRecord | undefined;
 
-  if (existing && existing.status === 'processed') {
-    return { duplicate: true, record: existing };
-  }
   if (existing) {
-    // Crash or interrupted attempt: the event was never processed, so the key
-    // is free again. Reclaim it instead of losing the event.
+    // A live claim belongs to a delivery that owns the effect right now. It is
+    // never reclaimed, or the duplicate would apply the event a second time.
+    // Only a claim older than the grace window is treated as abandoned.
+    const received = parseStoredTime(existing.received_at);
+    const ageMs = Number.isFinite(received) ? Date.now() - received : Number.POSITIVE_INFINITY;
+    if (existing.status === 'processing' && ageMs < CLAIM_IN_FLIGHT_MS) {
+      return { duplicate: true, record: existing, inFlight: true };
+    }
+    if (existing.status === 'processed') {
+      return { duplicate: true, record: existing };
+    }
+    // Abandoned claim (crash or interrupted attempt): the key is free again.
     db.prepare('DELETE FROM webhook_events WHERE dedupe_key = ?').run(identity.key);
   }
 

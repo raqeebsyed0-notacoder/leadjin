@@ -6,12 +6,8 @@ import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 
 /**
- * L2.10 webhook replay protection — proofs (a), (b), (c) and (e).
- *
- * The app is imported in-process against a throwaway copy of the harness
- * fixture (never the live DB); no port is opened and no mail is sent. Every
- * event carries an identity (message id + timestamp) as the provider contract
- * requires, so dedupe keys are the real ones.
+ * L2.10 webhook replay protection — proofs (a), (b), (c), (e), (g) and (h).
+ * Proof (d), the rate limiter, lives in webhook-limiter.test.ts.
  *
  * Assertion order matters for the red-before run: each proof asserts the
  * observable defect first (counter, suppression row, cancellation, 429, log
@@ -65,6 +61,35 @@ function queueRows(email: string): Array<Record<string, any>> {
 
 function bounceCount(email: string): { count: number; bound: number } {
   return query('SELECT count, bound FROM bounce_counts WHERE email = ?', email) ?? { count: 0, bound: 3 };
+}
+
+/** Seed a claim that another delivery owns, as a crash-free concurrent first call would. */
+function seedClaim(
+  key: string,
+  email: string,
+  type: string,
+  receivedAt = 'now',
+): void {
+  const db = new Database(DB_PATH);
+  try {
+    db.prepare(
+      `INSERT INTO webhook_events (dedupe_key, event_id, event_type, email, status, received_at)
+       VALUES (?, NULL, ?, ?, 'processing', datetime('now', ?))` ,
+    ).run(key, type, email, receivedAt);
+  } finally {
+    db.close();
+  }
+}
+
+/** Age a claim in UTC, the way the database records time. */
+function dbUpdateReceivedAt(key: string, modifier: string): void {
+  const db = new Database(DB_PATH);
+  try {
+    db.prepare("UPDATE webhook_events SET received_at = datetime('now', ?) WHERE dedupe_key = ?")
+      .run(modifier, key);
+  } finally {
+    db.close();
+  }
 }
 
 async function registerUser(): Promise<{ token: string; email: string }> {
@@ -381,6 +406,52 @@ describe('L2.10 webhook idempotency and replay protection', () => {
       expect(count('SELECT COUNT(*) c FROM webhook_events WHERE email = ?', victim)).toBe(0);
     } finally {
       spy.mockRestore();
+    }
+  });
+
+  it('(h) a duplicate arriving while the first delivery owns the key is answered in flight and processes nothing; an abandoned claim is reclaimed', async () => {
+    const user = await registerUser();
+    const email = `l210-h-${Date.now()}@example.test`;
+    expect((await queueMail(user.token, email)).status).toBe(200);
+
+    const messageId = 'msg-h-1';
+    const timestamp = '2026-12-12T16:00:00Z';
+    const key = `evt:${messageId}|soft_bounce|${timestamp}`;
+
+    // SQLite stores datetime('now') as UTC text. A non-UTC process zone makes
+    // the old `Date.parse('YYYY-MM-DD HH:MM:SS')` misread that as local time:
+    // a claim one minute old becomes five hours old and gets reclaimed, so the
+    // duplicate would be processed a second time. The test pins the zone so it
+    // fails on the old parser and passes on the UTC-aware one.
+    const previousTZ = process.env.TZ;
+    process.env.TZ = 'America/New_York';
+    try {
+      // Live claim: one minute old in UTC (four in local time). No second
+      // suppression, counter or cancellation, and the response says so instead
+      // of pretending the event was processed.
+      seedClaim(key, email, 'soft_bounce', '-60 seconds');
+      const inFlight = await sendEvent(softEvent(email, messageId, timestamp));
+      expect(inFlight.status).toBe(200);
+      expect(inFlight.body).toMatchObject({
+        deduplicated: true,
+        already_processed: false,
+        in_flight: true,
+      });
+      expect(bounceCount(email).count).toBe(0);
+      expect(count('SELECT COUNT(*) c FROM suppression_list WHERE email = ?', email)).toBe(0);
+      expect(queueRows(email)[0].status).toBe('PENDING');
+
+      // Once the claim is older than the in-flight grace it is abandoned, so
+      // the event is still delivered exactly once rather than swallowed.
+      dbUpdateReceivedAt(key, '-3 minutes');
+      const retry = await sendEvent(softEvent(email, messageId, timestamp));
+      expect(retry.status).toBe(200);
+      expect(retry.body).toMatchObject({ deduplicated: false });
+      expect(bounceCount(email).count).toBe(1);
+      expect(count('SELECT COUNT(*) c FROM webhook_events WHERE email = ?', email)).toBe(1);
+    } finally {
+      if (previousTZ === undefined) delete process.env.TZ;
+      else process.env.TZ = previousTZ;
     }
   });
 });

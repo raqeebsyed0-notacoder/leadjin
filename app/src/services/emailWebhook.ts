@@ -91,7 +91,10 @@ export interface EmailEventOutcome {
   /** The dedupe key, or null when the payload carried no identity. */
   dedupe_key: string | null;
   dedupe_source: string | null;
-  result: BounceRecordResult;
+  /** The recorded outcome; null when the event is still in flight or has no identity. */
+  result: BounceRecordResult | null;
+  /** True when the key is held by a live claim: no work was done, retry later. */
+  in_flight?: boolean;
 }
 
 /**
@@ -124,19 +127,23 @@ export function handleEmailEventIdempotent(
 
   const claim = claimWebhookEvent(db, identity, { email, type });
   if (claim.duplicate) {
+    if (claim.inFlight) {
+      // A live claim: the first delivery owns the effect. Answer 200 without
+      // applying the event a second time and without inventing an outcome.
+      return {
+        deduplicated: true,
+        dedupe_key: claim.record.dedupe_key,
+        dedupe_source: identity.source,
+        result: null,
+        in_flight: true,
+      };
+    }
     const stored = parseStoredOutcome(claim.record.outcome);
-    const result = (stored ?? {
-      email: claim.record.email,
-      type: claim.record.event_type as BounceEventType,
-      count: 0,
-      bound: 3,
-      suppressed: false,
-    }) as unknown as BounceRecordResult;
     return {
       deduplicated: true,
       dedupe_key: claim.record.dedupe_key,
       dedupe_source: identity.source,
-      result,
+      result: (stored ?? null) as unknown as BounceRecordResult | null,
     };
   }
 

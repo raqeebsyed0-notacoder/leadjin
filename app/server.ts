@@ -5867,6 +5867,19 @@ app.post("/api/webhooks/email-events", (req, res) => {
   try {
     const outcome = handleEmailEventIdempotent(db, req.body);
     if (outcome.deduplicated) {
+      if (outcome.in_flight) {
+        // The first delivery still owns this key. Answer 200 without changing
+        // anything; the provider's retry lands on the recorded outcome.
+        res.json({
+          ok: true,
+          deduplicated: true,
+          already_processed: false,
+          in_flight: true,
+          message: 'Event is already being processed; no changes applied. Retry shortly.',
+          dedupe_key: outcome.dedupe_key,
+        });
+        return;
+      }
       res.json({
         ok: true,
         deduplicated: true,
