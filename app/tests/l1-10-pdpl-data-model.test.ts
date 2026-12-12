@@ -53,9 +53,10 @@ afterEach(() => {
 });
 
 function migrateUp(db: Database.Database): void {
+  const ALL = MIGRATIONS.map((m) => m.version);
   const result = runMigrations(db, MIGRATIONS);
   expect(result.pending).toBe(0);
-  expect(getAppliedVersions(db)).toEqual([1, 2]);
+  expect(getAppliedVersions(db)).toEqual(ALL);
 }
 
 function createTenant(db: Database.Database, slug: string, retentionDays: number): number {
@@ -81,6 +82,14 @@ function columnNames(db: Database.Database, table: string): string[] {
   );
 }
 
+function lastMigrationVersion(): number {
+  return MIGRATIONS[MIGRATIONS.length - 1].version;
+}
+
+function remainingVersions(): number[] {
+  return MIGRATIONS.slice(0, -1).map((m) => m.version);
+}
+
 describe('L1.10 PDPL data model — migration up / down / up', () => {
   it('applies both migrations, rolls the PDPL objects back, and re-applies them', () => {
     const db = openDb();
@@ -98,16 +107,16 @@ describe('L1.10 PDPL data model — migration up / down / up', () => {
     );
 
     const rolled = rollbackLastMigration(db, MIGRATIONS);
-    expect(rolled.rolledBack.map((migration) => migration.version)).toEqual([2]);
-    expect(getAppliedVersions(db)).toEqual([1]);
+    expect(rolled.rolledBack.map((migration) => migration.version)).toEqual([lastMigrationVersion()]);
+    expect(getAppliedVersions(db)).toEqual(remainingVersions());
     expect(tableNames(db)).not.toContain('workspace_people');
     expect(tableNames(db)).not.toContain('opt_outs');
     expect(tableNames(db)).not.toContain('retention_runs');
     expect(columnNames(db, 'client_workspaces')).not.toContain('retention_days');
 
     const again = runMigrations(db, MIGRATIONS);
-    expect(again.applied.map((migration) => migration.version)).toEqual([2]);
-    expect(getAppliedVersions(db)).toEqual([1, 2]);
+    expect(again.applied.map((migration) => migration.version)).toEqual(MIGRATIONS.map((m) => m.version));
+    expect(getAppliedVersions(db)).toEqual(MIGRATIONS.map((m) => m.version));
     expect(tableNames(db)).toContain('workspace_people');
     expect(tableNames(db)).toContain('opt_outs');
     expect(columnNames(db, 'client_workspaces')).toContain('retention_days');
