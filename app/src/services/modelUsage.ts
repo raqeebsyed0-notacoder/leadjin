@@ -356,6 +356,17 @@ export interface BudgetStatus {
 const PERIODS = ['daily', 'monthly'] as const;
 type PeriodScope = (typeof PERIODS)[number];
 
+interface ReservationRow {
+  id: string;
+  user_id: number;
+  plan: string;
+  estimate_micro_usd: number;
+  day: string;
+  month: string;
+  settled_at: string | null;
+  released_at: string | null;
+}
+
 export class ModelUsageTracker {
   readonly db: Database.Database;
   readonly now: () => Date;
@@ -395,6 +406,73 @@ export class ModelUsageTracker {
     if (!row) throw new UnknownPlanError(plan);
     if (row.enabled === 0) throw new UnknownPlanError(plan);
     return scope === 'daily' ? row.daily_cap_micro_usd : row.monthly_cap_micro_usd;
+  }
+
+ /** Whether the account can absorb `amountMicroUsd` more on both scopes
+   *  without crossing the plan caps. Used by the bulk runner's per-item gate
+   *  so a denied item never dispatches. Mirrors the single call's cap source
+   *  (the plan caps, not a stale budget-row copy). */
+  canAfford(userId: number, amountMicroUsd: number): boolean {
+    const plan = this.planFor(userId);
+    const day = new Date().toISOString().slice(0, 10);
+    const month = day.slice(0, 7);
+    for (const scope of PERIODS) {
+      const period = scope === 'daily' ? day : month;
+      const cap = this.capFor(plan, scope);
+      const row = this.db
+        .prepare('SELECT COALESCE(spent_micro_usd, 0) AS spent, COALESCE(reserved_micro_usd, 0) AS reserved FROM usage_budgets WHERE user_id = ? AND scope = ? AND period = ?')
+        .get(userId, scope, period) as { spent: number; reserved: number } | undefined;
+      const committed = (row?.spent ?? 0) + (row?.reserved ?? 0);
+      if (committed + amountMicroUsd > cap) return false;
+    }
+    return true;
+  }
+
+ /** The budget_exceeded body for the first scope `amountMicroUsd` would push
+   *  over its plan cap, or null when both scopes fit. */
+  capacityError(
+    userId: number,
+    amountMicroUsd: number,
+  ): {
+    code: string;
+    message: string;
+    scope: string;
+    period: string;
+    capMicroUsd: number;
+    spentMicroUsd: number;
+    reservedMicroUsd: number;
+    requestedMicroUsd: number;
+  } | null {
+    const plan = this.planFor(userId);
+    const day = new Date().toISOString().slice(0, 10);
+    const month = day.slice(0, 7);
+    for (const scope of PERIODS) {
+      const period = scope === 'daily' ? day : month;
+      const cap = this.capFor(plan, scope);
+      const row = this.db
+        .prepare('SELECT COALESCE(spent_micro_usd, 0) AS spent, COALESCE(reserved_micro_usd, 0) AS reserved FROM usage_budgets WHERE user_id = ? AND scope = ? AND period = ?')
+        .get(userId, scope, period) as { spent: number; reserved: number } | undefined;
+      const committed = (row?.spent ?? 0) + (row?.reserved ?? 0);
+      if (committed + amountMicroUsd > cap) {
+        return {
+          code: 'budget_exceeded',
+          message: `${scope} budget exceeded`,
+
+          scope,
+          period,
+          capMicroUsd: cap,
+          spentMicroUsd: row?.spent ?? 0,
+          reservedMicroUsd: row?.reserved ?? 0,
+          requestedMicroUsd: amountMicroUsd,
+        };
+      }
+    }
+    return null;
+  }
+
+  private planFor(userId: number): string {
+    const row = this.db.prepare('SELECT plan FROM users WHERE id = ?').get(userId) as { plan: string } | undefined;
+    return row?.plan ?? 'free';
   }
 
   private ensureBudgetRow(userId: number, scope: PeriodScope, period: string, plan: string, cap: number): void {
@@ -664,7 +742,229 @@ export class ModelUsageTracker {
     step();
   }
 
-  /** Aggregated recorded usage for a user (failed rows carry zero tokens). */
+  // ---------------------------------------------------------------------------
+// L4.4 — item budgets
+//
+// A bulk item is more than one model call, but the plan cap is still admitted
+// and charged as one reservation that the item's calls draw down. The runner
+// opens the reservation before the item's work and the client extends it to
+// each call's estimate before that call is dispatched, so:
+//
+//   * the cap is checked atomically before every dispatch (never after),
+//   * one ledger row is written per model call, tagged with the item's
+//     reservation id,
+//   * an item denied mid-flight has every row it wrote rolled back and its
+//     spend reversed, so a denied item leaves no ledger row behind,
+//   * a completed item's unused hold is refunded when it closes.
+// ---------------------------------------------------------------------------
+
+  private reservationRow(reservationId: string): ReservationRow | undefined {
+    return this.db
+      .prepare(
+        `SELECT id, user_id, plan, estimate_micro_usd, day, month, settled_at, released_at
+           FROM usage_reservations WHERE id = ?`,
+      )
+      .get(reservationId) as ReservationRow | undefined;
+  }
+
+/**
+ * Micro-USD still held by a reservation: its estimate minus what its model
+ * calls have already been charged for. This is the amount a top-up may add
+ * without crossing the plan cap again.
+ */
+heldMicroUsd(reservationId: string): number {
+  const row = this.reservationRow(reservationId);
+  if (!row) throw new Error(`heldMicroUsd: unknown reservation ${reservationId}`);
+  if (row.settled_at || row.released_at) return 0;
+  const charged = this.db
+    .prepare('SELECT COALESCE(SUM(cost_micro_usd), 0) AS total FROM model_usage WHERE reservation_id = ?')
+    .get(reservationId) as { total: number };
+  return Math.max(0, row.estimate_micro_usd - charged.total);
+}
+
+/**
+ * Extend a reservation's hold by `additionalMicroUsd`, re-checking both caps
+ * in the same transaction as the increment. Throws BudgetExceededError when
+ * the plan cannot absorb the extension, so a caller never dispatches a call
+ * the plan cannot pay for.
+ */
+topUpItem(reservationId: string, additionalMicroUsd: number): void {
+  const add = Math.max(0, Math.ceil(additionalMicroUsd));
+  if (add === 0) return;
+  const row = this.reservationRow(reservationId);
+  if (!row) throw new Error(`topUpItem: unknown reservation ${reservationId}`);
+  if (row.settled_at || row.released_at) {
+    throw new Error(`topUpItem: reservation ${reservationId} is closed`);
+  }
+  const dailyCap = this.capFor(row.plan, 'daily');
+  const monthlyCap = this.capFor(row.plan, 'monthly');
+  const step = this.db.transaction(() => {
+    this.ensureBudgetRow(row.user_id, 'daily', row.day, row.plan, dailyCap);
+    this.ensureBudgetRow(row.user_id, 'monthly', row.month, row.plan, monthlyCap);
+    this.consume(row.user_id, 'daily', row.day, add, dailyCap);
+    this.consume(row.user_id, 'monthly', row.month, add, monthlyCap);
+    this.db
+      .prepare(
+        `UPDATE usage_reservations
+            SET estimate_micro_usd = estimate_micro_usd + @add,
+                reserved_micro_usd = reserved_micro_usd + @add
+          WHERE id = @id`,
+      )
+      .run({ add, id: reservationId });
+  });
+  step();
+}
+
+/**
+ * Charge one settled model call against an item reservation: writes the
+ * ledger row and moves the held amount to spent by the real cost. If the
+ * provider reported more than the estimate the call was sized with, the hold
+ * is extended first (cap-checked); if the plan cannot absorb that, the call
+ * already happened, so the row is still written and spent carries the real
+ * cost — the ledger records what was billed rather than hiding an overage.
+ */
+chargeItem(reservationId: string, usage: SettledUsage): void {
+  const row = this.reservationRow(reservationId);
+  if (!row) throw new Error(`chargeItem: unknown reservation ${reservationId}`);
+  if (row.settled_at || row.released_at) throw new Error(`chargeItem: reservation ${reservationId} is closed`);
+
+  const promptTokens = Math.max(0, Math.floor(usage.promptTokens));
+  const completionTokens = Math.max(0, Math.floor(usage.completionTokens));
+  const cost = costMicroUsd(promptTokens, completionTokens);
+  const held = this.heldMicroUsd(reservationId);
+  if (cost > held) this.topUpItem(reservationId, cost - held);
+
+  const ts = this.now().toISOString();
+  const step = this.db.transaction(() => {
+    this.db
+      .prepare(
+        `INSERT INTO model_usage
+           (user_id, tenant_id, plan, provider, model, prompt_tokens, completion_tokens,
+            total_tokens, cost_micro_usd, latency_ms, status, estimated, day, month,
+            reservation_id, error, created_at)
+         VALUES (@user_id, @tenant_id, @plan, @provider, @model, @prompt_tokens, @completion_tokens,
+            @total_tokens, @cost_micro_usd, @latency_ms, @status, @estimated, @day, @month,
+            @reservation_id, @error, @created_at)`,
+      )
+      .run({
+        user_id: row.user_id,
+        tenant_id: usage.tenantId ?? null,
+        plan: row.plan,
+        provider: usage.provider,
+        model: usage.model,
+        prompt_tokens: promptTokens,
+        completion_tokens: completionTokens,
+        total_tokens: promptTokens + completionTokens,
+        cost_micro_usd: cost,
+        latency_ms: Math.max(0, Math.floor(usage.latencyMs)),
+        status: usage.status ?? 'recorded',
+        estimated: usage.estimated ? 1 : 0,
+        day: row.day,
+        month: row.month,
+        reservation_id: reservationId,
+        error: usage.error ?? null,
+        created_at: ts,
+      });
+
+    for (const scope of PERIODS) {
+      const period = scope === 'daily' ? row.day : row.month;
+      this.db
+        .prepare(
+          `UPDATE usage_budgets
+              SET reserved_micro_usd = MAX(reserved_micro_usd - @cost, 0),
+                  spent_micro_usd = spent_micro_usd + @cost,
+                  updated_at = @now
+            WHERE user_id = @user_id AND scope = @scope AND period = @period`,
+        )
+        .run({ cost, now: ts, user_id: row.user_id, scope, period });
+    }
+  });
+  step();
+}
+
+/** Close an item reservation: refund the unused hold and mark it settled. */
+closeItem(reservationId: string): void {
+  const row = this.reservationRow(reservationId);
+  if (!row) throw new Error(`closeItem: unknown reservation ${reservationId}`);
+  if (row.settled_at || row.released_at) return;
+  const remaining = this.heldMicroUsd(reservationId);
+  const ts = this.now().toISOString();
+  const step = this.db.transaction(() => {
+    for (const scope of PERIODS) {
+      const period = scope === 'daily' ? row.day : row.month;
+      this.db
+        .prepare(
+          `UPDATE usage_budgets
+              SET reserved_micro_usd = MAX(reserved_micro_usd - @remaining, 0),
+                  updated_at = @now
+            WHERE user_id = @user_id AND scope = @scope AND period = @period`,
+        )
+        .run({ remaining, now: ts, user_id: row.user_id, scope, period });
+    }
+    this.db
+      .prepare(`UPDATE usage_reservations SET settled_at = @now WHERE id = @id AND settled_at IS NULL`)
+      .run({ now: ts, id: reservationId });
+  });
+  step();
+}
+
+/**
+ * Roll an item back because it was denied: delete the rows its calls wrote,
+ * reverse exactly those costs from spent, then close the reservation so the
+ * hold is refunded. A denied item must leave no ledger row and no spend.
+ */
+rollbackItem(reservationId: string): void {
+  const row = this.reservationRow(reservationId);
+  if (!row) throw new Error(`rollbackItem: unknown reservation ${reservationId}`);
+  if (row.settled_at || row.released_at) return;
+
+  const ts = this.now().toISOString();
+  const step = this.db.transaction(() => {
+    const spent = this.db
+      .prepare(
+        `SELECT day, month, SUM(cost_micro_usd) AS cost
+           FROM model_usage WHERE reservation_id = ? GROUP BY day, month`,
+      )
+      .all(reservationId) as Array<{ day: string; month: string; cost: number }>;
+    for (const entry of spent) {
+      this.db
+        .prepare(
+          `UPDATE usage_budgets
+              SET spent_micro_usd = MAX(spent_micro_usd - @cost, 0),
+                  updated_at = @now
+            WHERE user_id = @user_id AND scope = 'daily' AND period = @day`,
+        )
+        .run({ cost: entry.cost, now: ts, user_id: row.user_id, day: entry.day });
+      this.db
+        .prepare(
+          `UPDATE usage_budgets
+              SET spent_micro_usd = MAX(spent_micro_usd - @cost, 0),
+                  updated_at = @now
+            WHERE user_id = @user_id AND scope = 'monthly' AND period = @month`,
+        )
+        .run({ cost: entry.cost, now: ts, user_id: row.user_id, month: entry.month });
+    }
+    this.db.prepare('DELETE FROM model_usage WHERE reservation_id = ?').run(reservationId);
+    // Refund the hold that is still reserved (the charged part was already
+    // moved to spent and reversed above).
+    const remaining = this.heldMicroUsd(reservationId);
+    for (const scope of PERIODS) {
+      const period = scope === 'daily' ? row.day : row.month;
+      this.db
+        .prepare(
+          `UPDATE usage_budgets
+              SET reserved_micro_usd = MAX(reserved_micro_usd - @remaining, 0),
+                  updated_at = @now
+            WHERE user_id = @user_id AND scope = @scope AND period = @period`,
+        )
+        .run({ remaining, now: ts, user_id: row.user_id, scope, period });
+    }
+    this.db
+      .prepare(`UPDATE usage_reservations SET settled_at = @now WHERE id = @id AND settled_at IS NULL`)
+      .run({ now: ts, id: reservationId });
+  });
+  step();
+}
   getSummary(userId: number, opts: { day?: string; month?: string } = {}): UsageTotals {
     const where: string[] = ['user_id = @user_id'];
     const params: Record<string, number | string> = { user_id: userId };

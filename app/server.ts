@@ -41,7 +41,8 @@ import {
 } from "./src/services/harvestJobs.js";
 import type { LeadjinLead } from "./src/services/geminiService.ts";
 import { getGenAI, resolveModel, LEADJIN_PROVIDER, type UserAiPreferences, runWithUserAiPreferences, clearUserAiPreferences, runWithCallerContext, clearCallerContext } from "./src/services/genaiClient.js";
-import { installModelUsage, UsageError } from "./src/services/modelUsage.js";
+import { installModelUsage, UsageError, UnattributedCallError } from "./src/services/modelUsage.js";
+import { runBulkItems, IdempotencyConflictError } from './src/services/bulkEnrichment.js';
 import { waterfallEnrichment } from './src/services/waterfallEnrichment.js';
 import { assertDatabaseIntact } from './src/services/dbGuard.js';
 import {
@@ -3374,7 +3375,7 @@ app.post("/api/leads/enrich", async (req, res) => {
   if (!founderUser) {
     const creditCheck = checkEnrichmentCredits(user.id, 1);
     if (!creditCheck.hasCredits) {
-      return res.status(402).json({ error: "Insufficient enrichment credits", balance: creditCheck.balance, needed: 1 });
+      return res.status(402).json({ error: "Insufficient enrichment credits", code: "budget_exceeded", balance: creditCheck.balance, needed: 1 });
     }
   }
 
@@ -3488,7 +3489,12 @@ app.post("/api/leads/enrich-waterfall", async (req, res) => {
   }
 });
 
-// --- Waterfall: Bulk enrichment ---
+// --- Waterfall: Bulk enrichment ---------------------------------------------
+// L4.4: the batch is admitted per item through the same ledger the single path
+// uses (src/services/bulkEnrichment.ts). Items are admitted in order and each
+// one reserves before its work; a cap denial denies that item and every item
+// after it, rolls the denied item's rows back, and the response is 402 with
+// the budget error plus the per-item outcomes.
 app.post("/api/leads/enrich-bulk", async (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
@@ -3497,7 +3503,9 @@ app.post("/api/leads/enrich-bulk", async (req, res) => {
   if (!Array.isArray(leads) || leads.length === 0) {
     return res.status(400).json({ error: "leads array required" });
   }
-  // Clamp the worker pool to a fixed ceiling regardless of client input.
+  // Accepted for response compatibility. Admission is ordered per item so the
+  // cap admits exactly the items it can pay for; the pool size no longer
+  // changes which items run.
   const requestedConcurrency = Number(concurrency);
   const poolSize = Number.isFinite(requestedConcurrency) && requestedConcurrency > 0
     ? Math.min(Math.floor(requestedConcurrency), BULK_ENRICH_MAX_CONCURRENCY)
@@ -3510,52 +3518,43 @@ app.post("/api/leads/enrich-bulk", async (req, res) => {
   if (!founderUser) {
     const creditCheck = checkEnrichmentCredits(user.id, 1);
     if (!creditCheck.hasCredits) {
-      return res.status(402).json({ error: "Insufficient enrichment credits", balance: creditCheck.balance, needed: 1 });
+      return res.status(402).json({ error: "Insufficient enrichment credits", code: "budget_exceeded", balance: creditCheck.balance, needed: 1 });
     }
   }
 
   try {
-    const batchResults = await waterfallEnrichment.enrichBatch(leads, poolSize);
-    let enriched = 0;
-    let failed = 0;
-    // Collect what was actually delivered, then charge the whole batch in one
-    // transaction: a batch that cannot be fully covered is refused with 402 and
-    // nothing is debited, instead of paying for some items and driving the
-    // balance negative for the rest.
-    const delivered: Array<{ index: number; email: boolean; phone: boolean; description: string }> = [];
-    const results = batchResults.map((result, i) => {
-      const lead = leads[i];
-      if (result && result.email) {
-        enriched++;
-        if (!founderUser) {
-          delivered.push({ index: i, email: true, phone: false, description: `Bulk email enrichment for ${lead.name} at ${lead.company}` });
-        }
-        if (result.phone?.value && !founderUser) {
-          delivered.push({ index: i, email: false, phone: true, description: `Bulk phone enrichment for ${lead.name} at ${lead.company}` });
-        }
-        return {
-          name: lead.name,
-          company: lead.company,
-          email: result.email.value,
-          phone: result.phone?.value ?? null,
-          source: result.email.source,
-          verified: result.email.verified,
-        };
-      } else {
-        failed++;
-        return {
-          name: lead.name,
-          company: lead.company,
-          email: null,
-          phone: result?.phone?.value ?? null,
-          source: result?.phone?.source ?? null,
-          verified: false,
-        };
-      }
+    const run = await runBulkItems({
+      items: leads,
+      db,
+      idempotencyKey: req.get('Idempotency-Key') || (req.body as any)?.idempotency_key,
+      runItem: (lead: any) => waterfallEnrichment.enrichContact(lead),
     });
+
+    const toResult = (lead: any, result: any) => ({
+      name: lead.name,
+      company: lead.company,
+      email: result?.email?.value ?? null,
+      phone: result?.phone?.value ?? null,
+      source: result?.email?.source ?? result?.phone?.source ?? null,
+      verified: result?.email?.verified ?? false,
+    });
+
+    // Charge what actually ran and delivered, under the batch's stable key so a
+    // retried batch cannot charge the same item twice. Denied items are not
+    // charged and were rolled back to no ledger rows.
+    const delivered: Array<{ index: number; email: boolean; phone: boolean; description: string }> = [];
+    for (const outcome of run.outcomes) {
+      if (outcome.status !== 'allowed') continue;
+      const lead = leads[outcome.index] as any;
+      const result: any = outcome.result;
+      if (!founderUser) {
+        if (result?.email) delivered.push({ index: outcome.index, email: true, phone: false, description: `Bulk email enrichment for ${lead.name} at ${lead.company}` });
+        if (result?.phone?.value) delivered.push({ index: outcome.index, email: false, phone: true, description: `Bulk phone enrichment for ${lead.name} at ${lead.company}` });
+      }
+    }
     if (!founderUser && delivered.length > 0) {
       try {
-        debitEnrichmentBatch(user.id, delivered, `enrich_bulk_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
+        debitEnrichmentBatch(user.id, delivered, run.idempotencyKey);
       } catch (err: any) {
         if (err instanceof InsufficientEnrichmentCreditsError) {
           return replyOnce(res)(402, { error: 'Insufficient enrichment credits', balance: err.balance, needed: err.needed });
@@ -3563,8 +3562,43 @@ app.post("/api/leads/enrich-bulk", async (req, res) => {
         throw err;
       }
     }
-    replyOnce(res)(200, { results, stats: { total: leads.length, enriched, failed, concurrency: poolSize, maxConcurrency: BULK_ENRICH_MAX_CONCURRENCY } });
+
+    const body = {
+      results: run.outcomes.map((outcome) => (outcome.status === 'allowed' ? toResult(leads[outcome.index], outcome.result) : null)),
+      outcomes: run.outcomes,
+      summary: run.summary,
+      stats: {
+        total: leads.length,
+        enriched: run.summary.allowed,
+        failed: run.summary.failed,
+        denied: run.summary.denied,
+        concurrency: poolSize,
+        maxConcurrency: BULK_ENRICH_MAX_CONCURRENCY,
+      },
+      replayed: run.replayed,
+    };
+
+    if (run.summary.denied > 0 && run.budgetError) {
+      return replyOnce(res)(402, {
+        error: run.budgetError.message,
+        code: 'budget_exceeded',
+        scope: run.budgetError.scope,
+        period: run.budgetError.period,
+        capMicroUsd: run.budgetError.capMicroUsd,
+        spentMicroUsd: run.budgetError.spentMicroUsd,
+        reservedMicroUsd: run.budgetError.reservedMicroUsd,
+        requestedMicroUsd: run.budgetError.requestedMicroUsd,
+        ...body,
+      });
+    }
+    replyOnce(res)(200, body);
   } catch (err: any) {
+    if (err instanceof UnattributedCallError) {
+      return replyOnce(res)(402, { error: err.message, code: 'unattributed_call' });
+    }
+    if (err instanceof IdempotencyConflictError) {
+      return replyOnce(res)(409, { error: err.message, code: 'idempotency_conflict' });
+    }
     console.error('[enrich-bulk]', err.message);
     replyOnce(res)(500, { error: "internal server error" });
   }
@@ -3590,7 +3624,7 @@ app.post("/api/leads/enrich-v2", async (req, res) => {
   if (!founderUser) {
     const creditCheck = checkEnrichmentCredits(user.id, 1);
     if (!creditCheck.hasCredits) {
-      return res.status(402).json({ error: "Insufficient enrichment credits", balance: creditCheck.balance, needed: 1 });
+      return res.status(402).json({ error: "Insufficient enrichment credits", code: "budget_exceeded", balance: creditCheck.balance, needed: 1 });
     }
   }
 
@@ -3660,6 +3694,7 @@ app.post("/api/leads/enrich-v2", async (req, res) => {
 });
 
 app.post("/api/leads/enrich-v2/bulk", async (req, res) => {
+  console.error("ROUTE-ENTER-BULK");
   const user = requireAuth(req, res) as any;
   if (!user) return;
 
@@ -3674,45 +3709,40 @@ app.post("/api/leads/enrich-v2/bulk", async (req, res) => {
   const freshUser = db.prepare("SELECT email, is_founder FROM users WHERE id = ?").get(user.id) as any;
   const founderUser = freshUser?.is_founder || isFounder(freshUser?.email || '');
 
-  // A zero (or exhausted) balance must never reach enrichment: same 402 as the
-  // sibling enrich-bulk route. The full batch is re-checked atomically below,
-  // because only the delivered items are known to cost credits.
-  if (!founderUser) {
-    const creditCheck = checkEnrichmentCredits(user.id, 1);
-    if (!creditCheck.hasCredits) {
-      return res.status(402).json({ error: "Insufficient enrichment credits", balance: creditCheck.balance, needed: 1 });
-    }
-  }
-
   try {
-    const inputs: EnrichmentInput[] = leads.map((l: any) => ({
-      name: l.name,
-      company: l.company,
-      domain: l.domain,
-      leadId: l.lead_id,
-    }));
-
-    const results = await enrichBatch(inputs, 3);
+    // L4.4: admit each item through the ledger before its work, so a cap
+    // denial denies the item and every item after it with the same 402 the
+    // single path produces, and writes no ledger row for a denied item.
+    const run = await runBulkItems({
+      items: leads,
+      db,
+      idempotencyKey: req.get('Idempotency-Key') || (req.body as any)?.idempotency_key,
+      runItem: (l: any) =>
+        enrichLead({
+          name: l.name,
+          company: l.company,
+          domain: l.domain,
+          leadId: l.lead_id,
+        }),
+    });
 
     if (!founderUser) {
-      const delivered = results
-        .map((result, index) => ({
-          index,
-          email: Boolean(result?.email),
-          phone: Boolean(result?.phone),
-        }))
-        .filter((item) => item.email || item.phone)
-        .map((item) => ({
-          ...item,
-          description: `Bulk enrichment for ${inputs[item.index].name} at ${inputs[item.index].company}`,
+      const delivered = run.outcomes
+        .filter((outcome) => outcome.status === 'allowed' && (outcome.result?.email || outcome.result?.phone))
+        .map((outcome) => ({
+          index: outcome.index,
+          email: Boolean(outcome.result?.email),
+          phone: Boolean(outcome.result?.phone),
+          description: `Bulk enrichment for ${leads[outcome.index]?.name} at ${leads[outcome.index]?.company}`,
         }));
       if (delivered.length > 0) {
-        const batchId = `enrich_v2_bulk_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+        // The batch's stable key, not a fresh random id: a retried batch is a
+        // replay and charges nothing twice.
         try {
           debitEnrichmentBatch(
             user.id,
             delivered.map(({ index, email, phone, description }) => ({ index, email, phone, description })),
-            batchId,
+            run.idempotencyKey,
           );
         } catch (err: any) {
           if (err instanceof InsufficientEnrichmentCreditsError) {
@@ -3720,6 +3750,8 @@ app.post("/api/leads/enrich-v2/bulk", async (req, res) => {
               error: "Insufficient enrichment credits",
               balance: err.balance,
               needed: err.needed,
+              outcomes: run.outcomes,
+              summary: run.summary,
             });
           }
           throw err;
@@ -3727,8 +3759,35 @@ app.post("/api/leads/enrich-v2/bulk", async (req, res) => {
       }
     }
 
-    replyOnce(res)(200, { results, total: results.length });
+    const body = {
+      results: run.outcomes.map((outcome) => (outcome.status === 'allowed' ? outcome.result : null)),
+      total: leads.length,
+      outcomes: run.outcomes,
+      summary: run.summary,
+      replayed: run.replayed,
+    };
+
+    if (run.summary.denied > 0 && run.budgetError) {
+      return replyOnce(res)(402, {
+        error: run.budgetError.message,
+        code: 'budget_exceeded',
+        scope: run.budgetError.scope,
+        period: run.budgetError.period,
+        capMicroUsd: run.budgetError.capMicroUsd,
+        spentMicroUsd: run.budgetError.spentMicroUsd,
+        reservedMicroUsd: run.budgetError.reservedMicroUsd,
+        requestedMicroUsd: run.budgetError.requestedMicroUsd,
+        ...body,
+      });
+    }
+    replyOnce(res)(200, body);
   } catch (err: any) {
+    if (err instanceof UnattributedCallError) {
+      return replyOnce(res)(402, { error: err.message, code: 'unattributed_call' });
+    }
+    if (err instanceof IdempotencyConflictError) {
+      return replyOnce(res)(409, { error: err.message, code: 'idempotency_conflict' });
+    }
     console.error('[enrich-v2/bulk]', err.message);
     replyOnce(res)(500, { error: "internal server error" });
   }
@@ -4197,7 +4256,7 @@ app.post("/api/leads/upload-csv/confirm", async (req, res) => {
     if (!csvFounder) {
       const creditCheck = checkEnrichmentCredits(user.id, 1);
       if (!creditCheck.hasCredits) {
-        return res.status(402).json({ error: "Insufficient enrichment credits", balance: creditCheck.balance, needed: 1 });
+        return res.status(402).json({ error: "Insufficient enrichment credits", code: "budget_exceeded", balance: creditCheck.balance, needed: 1 });
       }
     }
 
