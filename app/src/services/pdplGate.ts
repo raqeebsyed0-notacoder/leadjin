@@ -99,7 +99,8 @@ export type RecordBasisReason =
   | 'unsupported_jurisdiction'
   | 'basis_not_permitted'
   | 'channel_not_permitted'
-  | 'consent_withdrawn';
+  | 'consent_withdrawn'
+  | 'purpose_inconsistent';
 
 export type SendBlockReason =
   | 'no_basis'
@@ -113,7 +114,8 @@ export type SendBlockReason =
   | 'missing_sender_identity'
   | 'missing_arabic_notice'
   | 'reach_already_used'
-  | 'unsupported_jurisdiction';
+  | 'unsupported_jurisdiction'
+  | 'purpose_inconsistent';
 
 export type RecordBasisResult =
   | { ok: true; contact_id: string }
@@ -140,9 +142,30 @@ const text = (value: unknown): string => (typeof value === 'string' ? value.trim
  * Purposes this gate recognises. recordBasis() validates against this list;
  * a row whose purpose does not match the send's purpose is refused.
  */
-const VALID_PURPOSES = ['reach', 'service', 'enrichment'];
+/**
+ * The two vocabularies this module owns, and the only mapping between them:
+ *
+ *   basis:   'given' (consent recorded) | 'found' (discovered, no consent)
+ *   purpose: 'reach' | 'service' — the send activity a basis authorises.
+ *
+ * One basis maps to one purpose, and it is the same string the send gate
+ * requires for that channel: 'service' for email, 'reach' for a reach call.
+ * A basis row whose purpose contradicts its basis can never satisfy the gate
+ * it was recorded for, so it is refused here rather than stored and refused
+ * later at queue time. 'enrichment' is a data-processing purpose in
+ * purposeGate.ts, not a send purpose; it is refused here with the value that
+ * would work.
+ */
+export const SEND_PURPOSES = ['reach', 'service'] as const;
+export type SendPurpose = (typeof SEND_PURPOSES)[number];
 
-const isValidPurpose = (value: string): boolean => VALID_PURPOSES.includes(value);
+/** The purpose a basis authorises; the mapping the gate and the queue share. */
+export function requiredPurposeForBasis(basis: Basis): SendPurpose {
+  return basis === 'given' ? 'service' : 'reach';
+}
+
+const isValidSendPurpose = (value: string): value is SendPurpose =>
+  (SEND_PURPOSES as readonly string[]).includes(value);
 
 /** An evidence reference is either an http(s) URL or sha256:<64 hex>. */
 const EVIDENCE_URL_RE = /^https?:\/\//;
@@ -385,8 +408,33 @@ export function recordBasis(db: Database.Database, input: RecordBasisInput): Rec
     if (!parseDate(discoveredAt)) return { ok: false, reason: 'invalid_discovered_at' };
   }
 
-  const purpose = input?.purpose ? text(input.purpose) : (basis === 'given' ? 'service' : 'reach');
-  if (!isValidPurpose(purpose)) return { ok: false, reason: 'invalid_purpose' };
+  // The purpose is derived from the basis unless the caller names it, and a
+  // named purpose must agree with the basis: a given (consented) basis is for
+  // service outreach, a found (discovered) basis for the single reach touch.
+  const purpose = input?.purpose ? text(input.purpose) : requiredPurposeForBasis(basis);
+  const required = requiredPurposeForBasis(basis);
+  if (purpose === 'enrichment') {
+    return {
+      ok: false,
+      reason: 'purpose_inconsistent',
+      message:
+        'enrichment is a data-processing purpose, not a send purpose. Record purpose "service" for email outreach or "reach" for a first contact.',
+    };
+  }
+  if (!isValidSendPurpose(purpose)) {
+    return {
+      ok: false,
+      reason: 'invalid_purpose',
+      message: `purpose must be one of ${SEND_PURPOSES.join(', ')}; got "${purpose}"`,
+    };
+  }
+  if (purpose !== required) {
+    return {
+      ok: false,
+      reason: 'purpose_inconsistent',
+      message: `A ${basis} basis authorises the "${required}" purpose, not "${purpose}". Record purpose "${required}" for this basis to permit the send the gate names.`,
+    };
+  }
 
   const requestedChannels = input?.permitted_channels
     ? typeof input.permitted_channels === 'string'
@@ -547,7 +595,13 @@ export function checkSendAllowed(
   // Channel first, purpose second: a found contact mailed as 'email' is a
   // channel refusal, and a given contact on 'reach' is the same, which is the
   // more precise reason the send sites act on.
-  if (row.purpose !== purpose) return { allowed: false, reason: 'purpose_not_permitted' };
+  if (row.purpose !== purpose) {
+    return {
+      allowed: false,
+      reason: 'purpose_not_permitted',
+      message: `This contact's basis is recorded for purpose "${row.purpose}", but this send needs "${purpose}". Record a basis with the "${purpose}" purpose (or queue this contact for ${row.purpose === 'reach' ? 'reach' : 'email'} outreach).`,
+    };
+  }
 
   if (!pack.allowedBases.includes(row.basis as Basis)) {
     return {

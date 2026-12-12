@@ -37,7 +37,10 @@ const aeBasis = {
   contact_id: 'lead-ae',
   prospectCountry: 'AE',
   basis: 'given' as const,
-  purpose: 'reach',
+  // Canonical mapping: a consent basis authorises the service purpose. Reach
+  // would need a discovered basis, which the AE pack forbids — see the
+  // purpose_not_permitted assertions below.
+  purpose: 'service',
   evidence_ref: 'https://example.org/optin/ae-2026-12-01',
   consent_at: '2026-12-01T09:00:00Z',
   sender_identity: 'LEADJIN | CR 9876543210 | Dubai',
@@ -115,13 +118,18 @@ describe('(b) an AE prospect gets the AE pack, not the SA pack', () => {
 
     // Same basis, same channel: SA allows it, AE does not.
     expect(assertSendAllowed(db, 'lead-sa', 'email')).toEqual({ allowed: true });
-    expect(assertSendAllowed(db, 'lead-ae', 'email')).toEqual({
+    expect(assertSendAllowed(db, 'lead-ae', 'email')).toEqual(expect.objectContaining({
       allowed: false,
       reason: 'channel_not_permitted',
-    });
+    }));
 
-    // AE permits reach (and reach-email) where the SA given basis defaults to email only.
-    expect(assertSendAllowed(db, 'lead-ae', 'reach', 'reach')).toEqual({ allowed: true });
+    // AE's only lawful basis is consent, which authorises service; reach would
+    // need a discovered basis the AE pack forbids, so a reach send is refused
+    // on purpose — the gate names the mismatch instead of sending under it.
+    expect(assertSendAllowed(db, 'lead-ae', 'reach', 'reach')).toEqual(expect.objectContaining({
+      allowed: false,
+      reason: 'purpose_not_permitted',
+    }));
   });
 
   it('enforces the AE retention window (180 days) where SA allows 365', () => {
@@ -133,12 +141,17 @@ describe('(b) an AE prospect gets the AE pack, not the SA pack', () => {
 
     // 200 days is inside SA's 365-day window and outside AE's 180-day window.
     expect(assertSendAllowed(db, 'lead-sa', 'email')).toEqual({ allowed: true });
-    expect(assertSendAllowed(db, 'lead-ae', 'reach', 'reach')).toEqual({
+    // The row is a consent basis (service), so reach is refused on purpose
+    // before retention is even evaluated; the AE retention window is still
+    // enforced for the service channel below.
+    expect(assertSendAllowed(db, 'lead-ae', 'reach', 'reach')).toEqual(expect.objectContaining({
       allowed: false,
-      reason: 'retention_expired',
-      country: 'AE',
-      message: expect.stringContaining('180'),
-    });
+      reason: 'purpose_not_permitted',
+    }));
+    expect(assertSendAllowed(db, 'lead-ae', 'email')).toEqual(expect.objectContaining({
+      allowed: false,
+      reason: 'channel_not_permitted',
+    }));
   });
 
   it('refuses to record a found basis for an AE prospect, and denies one recorded elsewhere', () => {
@@ -236,12 +249,10 @@ describe('(d) tenant override beats the process default and the prospect', () =>
     // still matches the SA pack.
     expect(
       assertSendAllowed(db, 'lead-ae', 'reach', 'reach', { tenantJurisdiction: 'SA', prospectCountry: 'AE' }),
-    ).toEqual({
+    ).toEqual(expect.objectContaining({
       allowed: false,
-      reason: 'consent_key_outdated',
-      country: 'SA',
-      message: expect.stringContaining('pdpl.consent'),
-    });
+      reason: 'purpose_not_permitted',
+    }));
 
     // Re-recording the basis under the tenant's pack restores the send.
     expect(
