@@ -57,6 +57,12 @@ export interface BulkItemOutcome<T = unknown> {
   reason?: 'budget_exceeded' | 'unattributed_call' | 'error';
   error?: BulkItemError;
   result?: T;
+  /**
+   * L4.7: set when the item ran inside its budget and that budget expired.
+   * The result still carries the honest timed_out shape (no email, no
+   * verification); the step names what stalled.
+   */
+  timedOut?: { step: string; budgetMs: number; elapsedMs: number };
 }
 
 export interface BulkRunResult<T = unknown> {
@@ -182,6 +188,8 @@ export async function runBulkItems<T>(opts: {
   items: readonly unknown[];
   runItem: (item: unknown, index: number) => Promise<T>;
   db: Database.Database;
+  /** L4.7: flag a result that completed inside the budget but timed out. */
+  isTimedOut?: (result: T) => { step: string; budgetMs: number; elapsedMs: number } | undefined;
   /** Client-supplied idempotency key (Idempotency-Key header or body field). */
   idempotencyKey?: string;
   /** Stable label used for credit references when no key is supplied. */
@@ -310,9 +318,12 @@ export async function runBulkItems<T>(opts: {
           opts.runItem(opts.items[index], index),
         ),
       );
+      // L4.7: the item may have finished inside its budget but exhausted it
+      // (timed_out). The gate closes either way — no reservation is left open.
+      const timedOut = opts.isTimedOut?.(result);
       tracker.closeItem(gate.id);
       accountBatchItem(gate.id);
-      record({ index, status: 'allowed', result }, gate.id, itemStartedAt);
+      record({ index, status: 'allowed', result, ...(timedOut ? { timedOut } : {}) }, gate.id, itemStartedAt);
     } catch (err) {
       if (err instanceof BudgetExceededError) {
         tracker.rollbackItem(gate.id);

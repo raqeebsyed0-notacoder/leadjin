@@ -29,6 +29,13 @@ import { discoverPhone, verifyWhatsApp, normalizePhoneNumber, type PhoneDiscover
 import { getCachedResult, setCachedResult } from './enrichmentCache.js';
 
 import { getGenAI } from './genaiClient.js';
+import {
+  currentItemDeadline,
+  DeadlineExceeded,
+  runWithItemDeadline,
+  withStep,
+  type StepContext,
+} from './itemDeadline.js';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -58,6 +65,13 @@ export interface EnrichmentOutput {
   layersUsed: string[];
   durationMs: number;
   enrichedAt: string;
+  /**
+   * L4.7: 'timed_out' when the item budget expired before the item completed.
+   * A timed-out item claims no email and no phone; the route must not persist
+   * or charge one.
+   */
+  status?: 'ok' | 'timed_out';
+  timedOutStep?: string;
 }
 
 type EnrichmentStatus = 'pending' | 'processing' | 'done' | 'failed';
@@ -169,9 +183,44 @@ Return ONLY valid JSON (no markdown):
 // ---------------------------------------------------------------------------
 
 export async function enrichLead(input: EnrichmentInput): Promise<EnrichmentOutput> {
+  // L4.7: one budget per item. Outside a batch this opens one; inside a batch
+  // the ambient item budget governs. A stall returns an honest timed_out
+  // result (no email, no verification) instead of hanging the request.
+  if (!currentItemDeadline()) {
+    try {
+      return await runWithItemDeadline('enrich_lead', () => enrichLeadInner(input));
+    } catch (err) {
+      if (err instanceof DeadlineExceeded) return timedOutOutput(input, err);
+      throw err;
+    }
+  }
+  try {
+    return await enrichLeadInner(input);
+  } catch (err) {
+    if (err instanceof DeadlineExceeded) return timedOutOutput(input, err);
+    throw err;
+  }
+}
+
+async function enrichLeadInner(input: EnrichmentInput): Promise<EnrichmentOutput> {
   const startTime = Date.now();
   const layersUsed: string[] = [];
   const domain = input.domain || guessDomain(input.company);
+
+  // L4.7: each layer is a named step on the item clock, so a stall reports the
+  // step that stalled (not just "the item timed out"). Any error raised after
+  // the budget expired is a deadline, not a provider failure.
+  const step = <T,>(name: string, fn: () => Promise<T>): Promise<T> =>
+    withStep(name, async (ctx) => {
+      try {
+        return await fn();
+      } catch (err) {
+        if (ctx.deadline.expired) {
+          throw new DeadlineExceeded(name, ctx.deadline.budgetMs, ctx.deadline.elapsedMs);
+        }
+        throw err;
+      }
+    });
 
   let email: string | null = null;
   let emailConfidence = 0;
@@ -288,7 +337,7 @@ export async function enrichLead(input: EnrichmentInput): Promise<EnrichmentOutp
   // ── Layer 1: Social Intelligence ──
   try {
     console.log(`[Enrichment] Layer 1: Social intelligence for ${input.name} at ${input.company}`);
-    const social = await mineSocialProfiles(input.name, input.company, domain);
+    const social = await step('social_profiles', () => mineSocialProfiles(input.name, input.company, domain));
     layersUsed.push('social_intelligence');
 
     if (social.email && !email) {
@@ -311,6 +360,7 @@ export async function enrichLead(input: EnrichmentInput): Promise<EnrichmentOutp
       }
     }
   } catch (e: any) {
+    if (e instanceof DeadlineExceeded) throw e;
     console.warn(`[Enrichment] Layer 1 failed: ${e.message}`);
   }
 
@@ -318,7 +368,8 @@ export async function enrichLead(input: EnrichmentInput): Promise<EnrichmentOutp
   if (email) {
     // Verify email found in Layer 1 — not guessed, allow live SMTP
     try {
-      const verdict = await verifyEmailLadder(email, false, true);
+      const verifiedAddress = email;
+      const verdict = await step('email_verification', () => verifyEmailLadder(verifiedAddress, false, true));
       emailConfidence = verdictToConfidence(verdict.status);
       emailSource = verdict.status === 'verified' || verdict.status === 'probable'
         ? 'smtp_verified'
@@ -333,6 +384,7 @@ export async function enrichLead(input: EnrichmentInput): Promise<EnrichmentOutp
       }
       layersUsed.push('email_verification');
     } catch (e: any) {
+      if (e instanceof DeadlineExceeded) throw e;
       console.warn(`[Enrichment] Layer 2 verification failed: ${e.message}`);
     }
   } else {
@@ -351,6 +403,7 @@ export async function enrichLead(input: EnrichmentInput): Promise<EnrichmentOutp
         if (pattern) recordDomainPattern(domain, pattern, found.mxProvider);
       }
     } catch (e: any) {
+      if (e instanceof DeadlineExceeded) throw e;
       console.warn(`[Enrichment] Layer 2 permutation failed: ${e.message}`);
     }
   }
@@ -359,7 +412,7 @@ export async function enrichLead(input: EnrichmentInput): Promise<EnrichmentOutp
   if (!phone) {
     try {
       console.log(`[Enrichment] Layer 3: Phone discovery for ${input.company}`);
-      const phoneResult = await discoverPhone(input.company, domain);
+      const phoneResult = await step('phone_discovery', () => discoverPhone(input.company, domain));
       layersUsed.push('phone_discovery');
 
       if (phoneResult) {
@@ -368,6 +421,7 @@ export async function enrichLead(input: EnrichmentInput): Promise<EnrichmentOutp
         phoneSource = phoneResult.phoneSource;
       }
     } catch (e: any) {
+      if (e instanceof DeadlineExceeded) throw e;
       console.warn(`[Enrichment] Layer 3 failed: ${e.message}`);
     }
   }
@@ -390,7 +444,7 @@ export async function enrichLead(input: EnrichmentInput): Promise<EnrichmentOutp
   if (missingFields.length > 0) {
     try {
       console.log(`[Enrichment] Layer 4: AI research for missing: ${missingFields.join(', ')}`);
-      const aiResult = await aiResearchFallback(input.name, input.company, domain, missingFields);
+      const aiResult = await step('ai_research', () => aiResearchFallback(input.name, input.company, domain, missingFields));
       layersUsed.push('ai_research');
 
       if (!email && aiResult.email) {
@@ -411,6 +465,7 @@ export async function enrichLead(input: EnrichmentInput): Promise<EnrichmentOutp
         linkedinUrl = aiResult.linkedinUrl;
       }
     } catch (e: any) {
+      if (e instanceof DeadlineExceeded) throw e;
       console.warn(`[Enrichment] Layer 4 failed: ${e.message}`);
     }
   }
@@ -442,6 +497,34 @@ export async function enrichLead(input: EnrichmentInput): Promise<EnrichmentOutp
 
   console.log(`[Enrichment] Complete for ${input.name}: email=${email ? 'found' : 'miss'}, phone=${phone ? 'found' : 'miss'}, linkedin=${linkedinUrl ? 'found' : 'miss'} (${result.durationMs}ms)`);
   return result;
+}
+
+/**
+ * L4.7: honest timeout outcome. Nulls every contact field, records no
+ * verification, and names the step that stalled. The route must not persist
+ * this as an enrichment and must not debit an email it never obtained.
+ */
+function timedOutOutput(input: EnrichmentInput, err: DeadlineExceeded): EnrichmentOutput {
+  return {
+    leadId: input.leadId,
+    email: null,
+    emailConfidence: 0,
+    emailSource: 'deadline_exceeded',
+    phone: null,
+    phoneType: null,
+    phoneSource: null,
+    whatsappVerified: false,
+    linkedinUrl: null,
+    companyXHandle: null,
+    companySnapchat: null,
+    companyTiktok: null,
+    confidenceLabel: '? Timed out',
+    layersUsed: ['deadline_exceeded'],
+    durationMs: err.elapsedMs,
+    enrichedAt: new Date().toISOString(),
+    status: 'timed_out',
+    timedOutStep: err.step,
+  };
 }
 
 // ---------------------------------------------------------------------------

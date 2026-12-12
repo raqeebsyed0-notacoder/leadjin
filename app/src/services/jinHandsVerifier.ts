@@ -11,6 +11,7 @@
 
 import { randomUUID } from 'crypto';
 import { addVerificationProof, type VerificationProof } from './jinLedger.js';
+import { DeadlineExceeded, withStep } from './itemDeadline.js';
 import Database from 'better-sqlite3';
 import {
   overallStatus as computeOverallStatus,
@@ -130,8 +131,10 @@ export async function verifyEmailSMTP(
       return result;
     }
 
-    // Get MX records
-    const mxRecords = await dns.resolveMx(domain);
+    // Get MX records (L4.7: bounded by the item deadline)
+    const mxRecords = await withStep('mx_lookup', async (ctx) =>
+      dns.resolveMx(domain),
+    );
     if (!mxRecords || mxRecords.length === 0) {
       result.smtpResponse = 'No MX records found';
       result.status = 'unverified';
@@ -145,80 +148,72 @@ export async function verifyEmailSMTP(
     // Attempt SMTP connection
     const mxHost = mxRecords[0].exchange;
     
-    const smtpResult = await new Promise<{
-      deliverable: boolean;
-      catchAll: boolean;
-      response: string;
-    }>((resolve) => {
-      const socket = net.createConnection(25, mxHost);
-      let stage = 0;
-      let resolved = false;
-      const timeout = setTimeout(() => {
-        if (!resolved) {
-          resolved = true;
-          socket.destroy();
-          resolve({ deliverable: false, catchAll: false, response: 'Connection timeout' });
-        }
-      }, 10000);
-
-      const responses: string[] = [];
-
-      socket.on('data', (data) => {
-        const line = data.toString();
-        responses.push(line.trim());
-
-        if (stage === 0 && line.startsWith('220')) {
-          socket.write(`EHLO verify.leadjin.ai\r\n`);
-          stage = 1;
-        } else if (stage === 1 && line.includes('250')) {
-          socket.write(`MAIL FROM:<verify@leadjin.ai>\r\n`);
-          stage = 2;
-        } else if (stage === 2 && line.startsWith('250')) {
-          socket.write(`RCPT TO:<${email}>\r\n`);
-          stage = 3;
-        } else if (stage === 3) {
-          clearTimeout(timeout);
-          const code = parseInt(line.slice(0, 3));
-          
-          // 250 = success, 251 = will forward, 550/551/552 = user unknown
-          const deliverable = code === 250 || code === 251;
-          const userUnknown = code === 550 || code === 551 || code === 552;
-          
+    const smtpResult = await withStep('smtp_connect', async (ctx) => {
+      return await new Promise<{
+        deliverable: boolean;
+        catchAll: boolean;
+        response: string;
+      }>((resolve, reject) => {
+        const socket = net.createConnection(25, mxHost);
+        ctx.trackSocket(socket);
+        let stage = 0;
+        let resolved = false;
+        const timeout = setTimeout(() => {
           if (!resolved) {
             resolved = true;
             socket.destroy();
-            resolve({
-              deliverable,
-              catchAll: false, // Would need additional testing to detect
-              response: line.trim()
-            });
+            reject(new DeadlineExceeded(ctx.step, ctx.deadline.budgetMs, ctx.deadline.elapsedMs));
           }
-        }
-      });
+        }, ctx.remainingMs);
 
-      socket.on('error', (err) => {
-        clearTimeout(timeout);
-        if (!resolved) {
-          resolved = true;
-          resolve({
-            deliverable: false,
-            catchAll: false,
-            response: `Error: ${err.message}`
-          });
-        }
-      });
+        const responses: string[] = [];
 
-      socket.on('timeout', () => {
-        clearTimeout(timeout);
-        if (!resolved) {
-          resolved = true;
-          socket.destroy();
-          resolve({
-            deliverable: false,
-            catchAll: false,
-            response: 'Socket timeout'
-          });
-        }
+        socket.on('data', (data: Buffer) => {
+          const line = data.toString();
+          responses.push(line.trim());
+
+          if (stage === 0 && line.startsWith('220')) {
+            socket.write(`EHLO verify.leadjin.ai\r\n`);
+            stage = 1;
+          } else if (stage === 1 && line.includes('250')) {
+            socket.write(`MAIL FROM:<verify@leadjin.ai>\r\n`);
+            stage = 2;
+          } else if (stage === 2 && line.startsWith('250')) {
+            socket.write(`RCPT TO:<${email}>\r\n`);
+            stage = 3;
+          } else if (stage === 3) {
+            clearTimeout(timeout);
+            const code = parseInt(line.slice(0, 3));
+
+            // 250 = success, 251 = will forward, 550/551/552 = user unknown
+
+            if (!resolved) {
+              resolved = true;
+              socket.destroy();
+              resolve({
+                deliverable: code === 250 || code === 251,
+                catchAll: false, // Would need additional testing to detect
+                response: line.trim()
+              });
+            }
+          }
+        });
+
+        socket.on('error', (err: Error) => {
+          clearTimeout(timeout);
+          if (!resolved) {
+            resolved = true;
+            reject(err);
+          }
+        });
+
+        socket.on('timeout', () => {
+          clearTimeout(timeout);
+          if (!resolved) {
+            resolved = true;
+            reject(new DeadlineExceeded(ctx.step, ctx.deadline.budgetMs, ctx.deadline.elapsedMs));
+          }
+        });
       });
     });
 
@@ -278,6 +273,14 @@ export async function verifyEmailSMTP(
     return result;
 
   } catch (error: any) {
+    if (error instanceof DeadlineExceeded) {
+      // L4.7: an aborted step is a timeout, not a failed lookup — and it is
+      // never reported as a verification.
+      result.status = 'unverified';
+      result.reason = `deadline_exceeded: ${error.step}`;
+      result.confidence = 0;
+      return result;
+    }
     result.smtpResponse = `Error: ${error.message}`;
     result.status = 'unverified';
     result.reason = `smtp_lookup_error: ${error.message}`;
