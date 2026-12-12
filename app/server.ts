@@ -7711,8 +7711,11 @@ app.post("/api/classify-reply", async (req, res) => {
   // the caller. Resolve it through the caller's own scope before any
   // classification or write: a foreign id is indistinguishable from a missing
   // one (same 404 and body) and is never read, sent to the model, or written.
-  if (options?.lead_id) {
-    if (!ownedLead(db, String(options.lead_id), user.id)) {
+  // Normalize once: the id may arrive as a JSON number, and the pipeline and
+  // the response must carry the same canonical TEXT lead id.
+  const requestedLeadId = options?.lead_id != null ? String(options.lead_id) : undefined;
+  if (requestedLeadId) {
+    if (!ownedLead(db, requestedLeadId, user.id)) {
       return replyOnce(res)(404, { error: "Lead not found" });
     }
   }
@@ -7729,7 +7732,7 @@ app.post("/api/classify-reply", async (req, res) => {
     userCompanyName: options?.userCompanyName || userInfo?.company_name || 'Our Company',
     userName: options?.userName || userInfo?.full_name || 'The Team',
     userServices: options?.userServices || 'our services',
-    lead_id: options?.lead_id
+    lead_id: requestedLeadId
   };
 
   try {
@@ -7759,10 +7762,10 @@ app.post("/api/classify-reply", async (req, res) => {
     }
 
     // If lead_id is provided in options, auto-process through Intelligence Hub
-    if (options?.lead_id) {
+    if (requestedLeadId) {
       try {
-        await processReplyReceived(options.lead_id, result, emailBody);
-        (result as any).intelligenceHub = { processed: true, lead_id: options.lead_id };
+        await processReplyReceived(requestedLeadId, result, emailBody);
+        (result as any).intelligenceHub = { processed: true, lead_id: requestedLeadId };
       } catch (ihError: any) {
         console.warn('[ProtocolManager] Intelligence Hub processing failed:', ihError.message);
         (result as any).intelligenceHub = { processed: false, error: ihError.message };

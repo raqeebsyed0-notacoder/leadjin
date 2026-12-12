@@ -110,7 +110,7 @@ function snapshot(leadId: string) {
     .get(leadId);
 }
 
-function classify(token: string, leadId: string) {
+function classify(token: string, leadId: string | number) {
   return request(app)
     .post('/api/classify-reply')
     .set(auth(token))
@@ -147,6 +147,18 @@ describe('L9.10 (a) cross-tenant classify-reply', () => {
     const after = snapshot('alice-own-1');
     expect(after).not.toEqual(before);
     expect(after.reply_category).toBe('INTERESTED');
+
+    // Variant: a JSON numeric lead_id must resolve to the same canonical TEXT
+    // id and persist — 200 with processed:true and no write would be a defect.
+    const aliceNum = await register(`alice-num-${Date.now()}@example.test`);
+    insertLead(aliceNum.id, '5151');
+    const beforeNum = snapshot('5151');
+
+    const numeric = await classify(aliceNum.token, 5151);
+    expect(numeric.status).toBe(200);
+    expect(numeric.body.intelligenceHub).toEqual({ processed: true, lead_id: '5151' });
+    expect(snapshot('5151')).not.toEqual(beforeNum);
+    expect(snapshot('5151').reply_category).toBe('INTERESTED');
   });
 });
 
