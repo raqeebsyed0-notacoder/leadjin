@@ -195,3 +195,7 @@ Leaked harness servers from these runs were killed afterwards and the
 tracked fixture restored; tree clean apart from this addendum commit.
 
 **push owed to parent**
+
+Re-verification round recorded after this commit in the session log:
+same command set (4 credit files, L7.2 auth file, both tsc configs),
+exits quoted in the handoff. No code change in this commit.
