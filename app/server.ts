@@ -298,26 +298,14 @@ function providerErrorResponse(res: any, error: unknown, message: string) {
   return res.status(500).json({ error: 'Internal Server Error', code: 'internal_error' });
 }
 
-// --- FOUNDER MODE Configuration ---
-const FOUNDER_EMAIL = process.env.FOUNDER_EMAIL || '';
-// Honest founder check in every mode. This previously returned true for
-// everyone under NODE_ENV=test (e32781f) to make the auth limiter skip the
-// suite — but that also registered every test user as founder/admin with no
-// trial-credit grant and bypassed every credit/admin gate, breaking the
-// credit-integrity and admin-gate suites. The limiter no longer needs it:
-// it is not applied at all in test mode, and its skip predicate already
-// returns true there directly.
-const isFounder = (email?: string | null) =>
-  !!FOUNDER_EMAIL && typeof email === 'string' && email.toLowerCase() === FOUNDER_EMAIL.toLowerCase();
-
-/** Thrown by the auth limiter's skip predicate on malformed input (HTTP 400). */
-class RateLimitSkipError extends Error {
-  status = 400;
-  constructor(message: string) {
-    super(message);
-    this.name = 'RateLimitSkipError';
-  }
-}
+// --- Founder/admin elevation is explicit, never email-based (L1.3 / LJ-039) ---
+// Registering (or signing in via Google) with any email address — including the
+// address named by FOUNDER_EMAIL below — creates a plain trial user. Founder
+// and admin rights come only from the is_founder / is_admin columns, set by an
+// operator through the auditable promotion CLI:
+//   DATABASE_PATH=<db> node scripts/promote-user.mjs <email>
+// FOUNDER_EMAIL is now read only to redact that address from log lines.
+const FOUNDER_EMAIL_FOR_LOG_REDACTION = process.env.FOUNDER_EMAIL || '';
 
 // ── Observability: redacted structured JSON logs with size-based rotation ────
 // Every console call is mirrored as one JSON line. Founder email addresses,
@@ -329,8 +317,8 @@ const LOG_FILE = process.env.LEADJIN_LOG_FILE
   : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../logs/leadjin/server.jsonl');
 const LOG_MAX_BYTES = Math.max(1024 * 1024, parseInt(process.env.LEADJIN_LOG_MAX_BYTES || '', 10) || 10 * 1024 * 1024);
 const LOG_MAX_FILES = Math.max(1, parseInt(process.env.LEADJIN_LOG_MAX_FILES || '', 10) || 5);
-const FOUNDER_EMAIL_RE = FOUNDER_EMAIL
-  ? new RegExp(FOUNDER_EMAIL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi')
+const FOUNDER_EMAIL_RE = FOUNDER_EMAIL_FOR_LOG_REDACTION
+  ? new RegExp(FOUNDER_EMAIL_FOR_LOG_REDACTION.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi')
   : null;
 const SENSITIVE_KEY_RE = /^(password|passwd|secret|token|authorization|api[_-]?key|cookie|set-cookie)$/i;
 // L1.5: a string log arg may still embed a URL carrying ?token=/reset= values.
@@ -459,7 +447,7 @@ function sha256Hex(value: string): string {
 
 // --- Subscription Status Helper ---
 function getSubscriptionStatus(user: any): { status: 'trial' | 'trial_expired' | 'pro' | 'founder'; daysLeft: number; isActive: boolean } {
-  if (isFounder(user.email) || user.is_founder) {
+  if (user.is_founder) {
     return { status: 'founder', daysLeft: -1, isActive: true };
   }
   if (user.subscription_plan === 'pro') {
@@ -843,19 +831,6 @@ const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: RATE_LIMIT_MAX,
   message: { error: 'Too many requests, please try again in 15 minutes.' },
-  skip: (req) => {
-    const email = req.body?.email;
-    // A non-string email is a malformed request, not a founder. Throw a named
-    // error instead of silently deciding the skip (the old predicate let a raw
-    // TypeError escape as an unclassified 500).
-    if (email !== undefined && email !== null && typeof email !== 'string') {
-      throw new RateLimitSkipError(
-        'rate_limit_skip_invalid_email: /api/auth/* body.email must be a string or omitted; ' +
-          'refusing to decide the limiter skip silently',
-      );
-    }
-    return isFounder(email);
-  }
 });
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
@@ -2099,30 +2074,23 @@ function sanitizeHtml(html: string): string {
 // Register new user with email + password
 app.post("/api/auth/register", async (req, res) => {
   const { email: rawEmail, password } = req.body;
-  const email = rawEmail?.toLowerCase().trim();
+  const email = typeof rawEmail === 'string' ? rawEmail.toLowerCase().trim() : '';
   if (!email || !password) return res.status(400).json({ error: "email and password required" });
   if (password.length < 8) return res.status(400).json({ error: "password must be at least 8 characters" });
   const existing = db.prepare("SELECT id FROM users WHERE email = ?").get(email);
   if (existing) return res.status(409).json({ error: "email already registered" });
 
   const password_hash = await hashPassword(password);
-  const founder = isFounder(email);
 
-  // Founder gets instant elevation
-  if (founder) {
-    db.prepare("INSERT INTO users (email, password_hash, subscription_plan, monthly_searches_limit, plan, is_founder, is_admin, ramadan_override) VALUES (?, ?, 'founder', -1, 'founder', 1, 1, 1)").run(email, password_hash);
-    console.log(`[FOUNDER MODE] Account auto-created for ${maskEmail(email)} with full privileges`);
-  } else {
-    const trialEnds = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().replace('T', ' ').split('.')[0];
-    db.prepare("INSERT INTO users (email, password_hash, subscription_plan, monthly_searches_limit, plan, trial_ends_at) VALUES (?, ?, 'trial', -1, 'trial', ?)").run(email, password_hash, trialEnds);
-  }
+  // Every signup is a plain trial user, whatever the email address (L1.3).
+  // Elevation happens only through scripts/promote-user.mjs, never here.
+  const trialEnds = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().replace('T', ' ').split('.')[0];
+  db.prepare("INSERT INTO users (email, password_hash, subscription_plan, monthly_searches_limit, plan, trial_ends_at) VALUES (?, ?, 'trial', -1, 'trial', ?)").run(email, password_hash, trialEnds);
 
   const user = db.prepare("SELECT id, email, subscription_plan, monthly_searches_used, monthly_searches_limit, subscription_expires_at, trial_ends_at, plan, is_founder, is_admin, ramadan_override FROM users WHERE email = ?").get(email) as any;
 
-  // Grant 50 trial enrichment credits to new non-founder users
-  if (!founder) {
-    grantEnrichmentCredits(user.id, 50, 'trial_grant', '50 free enrichment credits on trial signup');
-  }
+  // Grant 50 trial enrichment credits to every new user (nobody is elevated at signup)
+  grantEnrichmentCredits(user.id, 50, 'trial_grant', '50 free enrichment credits on trial signup');
 
   const token = newRawToken();
   const expires = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().replace('T', ' ').split('.')[0];
@@ -2134,7 +2102,7 @@ app.post("/api/auth/register", async (req, res) => {
 // Login with email + password
 app.post("/api/auth/login", async (req, res) => {
   const { email: rawEmail, password } = req.body;
-  const email = rawEmail?.toLowerCase().trim();
+  const email = typeof rawEmail === 'string' ? rawEmail.toLowerCase().trim() : '';
   if (!email || !password) return res.status(400).json({ error: "email and password required" });
   const user = db.prepare("SELECT * FROM users WHERE email = ?").get(email) as any;
   if (!user || !user.password_hash) return res.status(401).json({ error: "invalid credentials" });
@@ -3642,7 +3610,7 @@ app.post("/api/leads/harvest", async (req, res) => {
     return res.status(403).json({ error: "trial_expired", message: "Your 14-day Pro trial has ended. Upgrade to continue harvesting leads.", upgrade: true });
   }
   // Founder bypass: unlimited searches
-  if (!isFounder(fresh.email) && fresh.monthly_searches_limit !== -1 && fresh.monthly_searches_used >= fresh.monthly_searches_limit) {
+  if (fresh.monthly_searches_limit !== -1 && fresh.monthly_searches_used >= fresh.monthly_searches_limit) {
     return res.status(429).json({ error: "monthly search quota exceeded", used: fresh.monthly_searches_used, limit: fresh.monthly_searches_limit });
   }
 
@@ -3720,7 +3688,7 @@ app.post("/api/leads/enrich", async (req, res) => {
   if (!lead || !lead.name || !lead.company) return res.status(400).json({ error: "lead object required" });
 
   // Credit check — founders bypass
-  const founderUser = fresh.is_founder || isFounder(fresh.email);
+  const founderUser = !!fresh.is_founder;
   if (!founderUser) {
     const creditCheck = checkEnrichmentCredits(user.id, 1);
     if (!creditCheck.hasCredits) {
@@ -3884,7 +3852,7 @@ app.post("/api/leads/enrich-waterfall", async (req, res) => {
   if (!name || !company) return replyOnce(res)(400, { error: "name and company required" });
 
   const freshUser = db.prepare("SELECT email, is_founder FROM users WHERE id = ?").get(user.id) as any;
-  const founderUser = freshUser?.is_founder || isFounder(freshUser?.email || '');
+  const founderUser = !!freshUser?.is_founder;
 
   // Credit check — need at least 1 credit (email) to start
   if (!founderUser) {
@@ -3960,7 +3928,7 @@ app.post("/api/leads/enrich-bulk", async (req, res) => {
     : 3;
 
   const freshUser = db.prepare("SELECT email, is_founder FROM users WHERE id = ?").get(user.id) as any;
-  const founderUser = freshUser?.is_founder || isFounder(freshUser?.email || '');
+  const founderUser = !!freshUser?.is_founder;
 
   // Pre-flight credit check — require at least 1 credit to start bulk enrichment
   if (!founderUser) {
@@ -4072,7 +4040,7 @@ app.post("/api/leads/enrich-v2", async (req, res) => {
   if (!name || !company) return res.status(400).json({ error: "name and company required" });
 
   const freshUser = db.prepare("SELECT email, is_founder FROM users WHERE id = ?").get(user.id) as any;
-  const founderUser = freshUser?.is_founder || isFounder(freshUser?.email || '');
+  const founderUser = !!freshUser?.is_founder;
 
   // A zero (or exhausted) balance must never reach enrichment: same 402 as the
   // bulk route. The delivered item is re-checked atomically below, because only
@@ -4174,7 +4142,7 @@ app.post("/api/leads/enrich-v2/bulk", async (req, res) => {
   }
 
   const freshUser = db.prepare("SELECT email, is_founder FROM users WHERE id = ?").get(user.id) as any;
-  const founderUser = freshUser?.is_founder || isFounder(freshUser?.email || '');
+  const founderUser = !!freshUser?.is_founder;
 
   // R-11 credits contract for this route (restored after the L4.4 merge): a
   // batch the caller's balance cannot cover at 1 credit per item is refused
@@ -4954,7 +4922,7 @@ app.post("/api/leads/upload-csv/confirm", async (req, res) => {
   // Optional waterfall enrichment for contacts missing email
   if (enrichEnabled) {
     const csvUser = db.prepare("SELECT email, is_founder FROM users WHERE id = ?").get(user.id) as any;
-    const csvFounder = csvUser?.is_founder || isFounder(csvUser?.email || '');
+    const csvFounder = !!csvUser?.is_founder;
 
     // Pre-flight credit check before starting enrichment
     if (!csvFounder) {
@@ -6049,7 +6017,7 @@ app.get("/api/auth/google/callback", async (req, res) => {
     const userId = user?.id || null;
 
     // Grant 50 trial enrichment credits to new users registering via Google OAuth
-    if (isNewUser && userId && !isFounder(userEmail || '')) {
+    if (isNewUser && userId) {
       grantEnrichmentCredits(userId, 50, 'trial_grant', '50 free enrichment credits on trial signup');
     }
 
@@ -6605,7 +6573,7 @@ app.post("/api/email/queue", (req, res) => {
   }
 
   // Basic rate limiting check (50/hour) - founder bypass
-  if (!isFounder(user.email)) {
+  if (!user.is_founder) {
     const sentInLastHour = db.prepare("SELECT COUNT(*) as count FROM email_queue WHERE user_id = ? AND sent_at > datetime('now', '-1 hour')").get(user.id) as any;
     if (sentInLastHour.count >= 50) {
       return res.status(429).json({ error: "Rate limit exceeded (50 emails/hour)" });
@@ -7146,8 +7114,8 @@ app.post("/api/test/seed", (req, res) => {
   // (L9.10). L9.15: the refusal is also audited before any early return, so a
   // non-founder is never answered "already_seeded"; in production a refusal
   // that cannot be recorded fails closed (500) rather than answering at all.
-  const FOUNDER_EMAIL = process.env.FOUNDER_EMAIL || '';
-  const isFounder = Boolean(FOUNDER_EMAIL) && user.email?.toLowerCase() === FOUNDER_EMAIL.toLowerCase();
+  const seedUser = db.prepare("SELECT is_founder FROM users WHERE id = ?").get(user.id) as any;
+  const isFounder = !!seedUser?.is_founder;
 
   if (!isFounder) {
     const inProduction = process.env.NODE_ENV === 'production';
@@ -10298,7 +10266,6 @@ async function startServer() {
       if (leadCount === 0) {
         if (process.env.NODE_ENV !== 'production') {
           // Development: auto-seed without auth
-          const FOUNDER_EMAIL = process.env.FOUNDER_EMAIL || 'founder@leadjin.test';
           const isFounderFound = false; // always allow in dev
 
           const devUser = db.prepare(
