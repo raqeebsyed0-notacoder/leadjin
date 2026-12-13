@@ -154,6 +154,16 @@ beforeAll(async () => {
   user1Id = (db.prepare('SELECT id FROM users WHERE email = ?').get('user1@leadjin.test') as { id: number }).id;
   user2Id = (db.prepare('SELECT id FROM users WHERE email = ?').get('user2@leadjin.test') as { id: number }).id;
 
+  // L1.3 removed email-based elevation: registering with FOUNDER_EMAIL now
+  // yields a plain trial user (server.ts register handler), so the admin
+  // routes below (requireAdmin: is_admin column; test/seed: is_founder
+  // column) would answer 403 for this fixture. Promote the fixture founder
+  // explicitly, mirroring scripts/promote-user.mjs, before any request
+  // carrying adminToken populates the session cache.
+  db.prepare(
+    "UPDATE users SET is_founder = 1, is_admin = 1, subscription_plan = 'founder', plan = 'founder', monthly_searches_limit = -1, ramadan_override = 1 WHERE id = ?",
+  ).run(adminId);
+
   // The MCP credential binds to a client workspace; the router requires it.
   const ws = db.prepare('INSERT INTO client_workspaces (slug, name, user_id) VALUES (?, ?, ?)').run('test-ws', 'Test Workspace', user1Id) as { lastInsertRowid: number };
   workspaceId = Number(ws.lastInsertRowid);
