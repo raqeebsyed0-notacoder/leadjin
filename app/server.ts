@@ -9804,10 +9804,15 @@ app.post('/api/privacy/purposes', (req, res) => {
 app.post('/api/leads/:id/outcome', (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
+  // B10: an outcome is scoped to its owner. A foreign lead is 404 before
+  // anything is written, and the row always carries the caller's user_id.
+  if (!ownedLead(db, req.params.id, user.id)) return res.status(404).json({ error: 'lead_not_found' });
   const result = recordOutcome(db, {
     ...req.body ?? {},
     lead_id: req.params.id,
-    user_id: user.id,
+    user_id: String(user.id),
+    recorded_at: typeof req.body?.recorded_at === 'string' ? req.body.recorded_at : new Date().toISOString(),
+    recorded_by: typeof req.body?.recorded_by === 'string' ? req.body.recorded_by : String(user.id),
   });
   if (isRecordOutcomeError(result)) return res.status(400).json({ error: result.reason });
   res.json({ ok: true, id: result.id });
@@ -9816,6 +9821,7 @@ app.post('/api/leads/:id/outcome', (req, res) => {
 app.get('/api/leads/:id/outcomes', (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
+  if (!ownedLead(db, req.params.id, user.id)) return res.status(404).json({ error: 'lead_not_found' });
   const rows = listOutcomes(db, req.params.id, String(user.id));
   res.json({ outcomes: rows });
 });
