@@ -19,8 +19,10 @@
  * either way); `ready`/`configured` carry the verdict.
  */
 import type { RequestHandler } from 'express';
+import { resolveCallerRoute, isSupportedProvider, type UserAiPreferences } from './userBrainClient.js';
+import { JIN_PROFILE } from '../jin/profile.js';
 
-export type ProviderHealthState = 'configured_answering' | 'configured_failing' | 'not_configured';
+export type ProviderHealthState = 'configured_answering' | 'configured_failing' | 'not_configured' | 'unknown_provider';
 
 export interface ProviderProbeResult {
   ok: boolean;
@@ -63,9 +65,12 @@ export interface ProviderHealthReport {
   setting: ProviderHealthSetting | null;
   reason?: string;
   lastErrorClass?: string;
+  payer?: 'user';
+  jinProfileVersion?: string;
+  baseUrl?: string;
 }
 
-const KNOWN_PROVIDERS = new Set(['ollama', 'gateway', 'openrouter', 'together', 'nvidia', 'nous']);
+const KNOWN_PROVIDERS = new Set(['ollama', 'openrouter', 'together', 'nvidia', 'nous', 'openai', 'custom']);
 
 /** Keep only an error class/code-shaped token; anything else collapses safely. */
 export function sanitizeErrorClass(error: unknown): string {
@@ -81,7 +86,7 @@ export function sanitizeErrorClass(error: unknown): string {
 }
 
 function localAllowed(input: ProviderHealthInput): boolean {
-  // Mirrors genaiClient.localModelEnabled(): opt-in flag, or test runs.
+  // Mirrors userBrainClient.localModelEnabled(): opt-in flag, or test runs.
   return input.localModelSetting.trim().toLowerCase() === 'on' || input.nodeEnv === 'test';
 }
 
@@ -111,11 +116,10 @@ export function evaluateProviderHealth(
   probe: ProviderProbeResult | null,
 ): ProviderHealthReport {
   if (!KNOWN_PROVIDERS.has(input.configuredProvider)) {
-    return notConfigured(
-      input,
-      `unknown_provider: LEADJIN_PROVIDER="${input.configuredProvider}" is not a known provider`,
-      { name: 'LEADJIN_PROVIDER', value: input.configuredProvider || null },
-    );
+    return { ...notConfigured(input,
+      `unknown_provider: "${input.configuredProvider}" is not a supported caller provider`,
+      { name: 'provider', value: input.configuredProvider || null }),
+      state: 'unknown_provider' as const, jinProfileVersion: JIN_PROFILE.version, payer: 'user' as const };
   }
 
   if (input.provider === 'ollama' && !localAllowed(input)) {
@@ -128,11 +132,13 @@ export function evaluateProviderHealth(
   }
 
   if (input.keyRequired && !input.keyPresent) {
-    const envName = input.keyEnvName ?? 'the provider API key';
+    // User brain only: the missing setting is the caller's own key in
+    // Settings, never a host/founder env var (keyEnvName is legacy input
+    // and must not be named as the thing to set).
     return notConfigured(
       input,
-      `provider_key_missing: ${input.provider} requires ${envName} to be set in the app environment`,
-      { name: envName, value: null },
+      `provider_key_missing: ${input.provider} requires your own API key in Settings → AI connection`,
+      { name: 'ai_connection_api_key', value: null },
     );
   }
 
@@ -186,4 +192,36 @@ export function createProviderHealthHandler(deps: {
       timestamp: new Date().toISOString(),
     });
   };
+}
+
+/**
+ * Caller-scoped health (P2-02/10/11): truth for THIS user from their saved
+ * settings only. Host env keys never make a caller configured. Four states:
+ * not_configured / unknown_provider / configured_answering / configured_failing.
+ */
+export function evaluateCallerProviderHealth(
+  prefs: UserAiPreferences | null | undefined,
+  probe: ProviderProbeResult | null,
+): ProviderHealthReport {
+  const provider = (prefs?.provider || (prefs?.mode === 'local' ? 'ollama' : '')).toLowerCase();
+  const base: ProviderHealthReport = {
+    status: 'not_ready', state: 'not_configured',
+    configuredProvider: provider || 'not_configured', provider: provider || 'not_configured',
+    model: prefs?.model || '', keyPresent: Boolean(prefs?.apiKey), keyRequired: prefs?.mode !== 'local',
+    configured: false, ready: false, fallback: false, setting: null,
+    payer: 'user', jinProfileVersion: JIN_PROFILE.version, baseUrl: prefs?.baseUrl,
+  };
+  if (!prefs) return { ...base, reason: 'model_not_configured: connect your own model in Settings → AI connection' };
+  if (provider && !isSupportedProvider(provider)) {
+    return { ...base, state: 'unknown_provider', reason: `unknown_provider: "${provider}" is not supported` };
+  }
+  let route;
+  try { route = resolveCallerRoute(prefs); }
+  catch (e: any) { return { ...base, reason: e?.message ?? 'model_not_configured' }; }
+  const configured = { ...base, configured: true, provider: route.provider, configuredProvider: route.provider,
+    model: route.model, baseUrl: route.baseUrl, keyPresent: Boolean(route.apiKey) };
+  if (!probe) return { ...configured, state: 'configured_failing', lastErrorClass: 'probe_not_run', reason: 'provider_failing: probe not run (probe_not_run)' };
+  if (probe.ok) return { ...configured, status: 'ok', state: 'configured_answering', ready: true };
+  const errorClass = sanitizeErrorClass(probe.errorClass ?? 'probe_failed');
+  return { ...configured, state: 'configured_failing', lastErrorClass: errorClass, reason: `provider_failing: probe failed (${errorClass})` };
 }

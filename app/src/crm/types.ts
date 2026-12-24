@@ -38,7 +38,7 @@ export interface Lead {
   vision_2030_score: number | null;
   vision_2030_program: string | null;
   watan_score: number | null;
-  /** Real invoice sum for this lead; 0 means no invoices, not unknown. */
+  /** Real invoice sum in minor units; 0 means no invoices, not unknown. */
   value: number | null;
   stage_entered_at: string | null;
   created_at: string | null;
@@ -62,9 +62,20 @@ export function daysInStage(lead: Pick<Lead, 'stage_entered_at' | 'created_at'>)
   return Math.max(0, Math.floor((Date.now() - t) / 86400000));
 }
 
+/**
+ * Money unit rule: API invoice/pipeline values are minor units (halalas).
+ * SAR 1,150 is stored and returned as 115000 and must render as SAR 1,150,
+ * never SAR 115,000. This is the one conversion point for CRM surfaces.
+ */
 export function money(value: number | null, currency = 'SAR'): string {
   if (isMissing(value)) return EM_DASH;
-  return `${currency} ${Number(value).toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
+  return `${currency} ${(Number(value) / 100).toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
+}
+
+/** VAT is a fraction in the API: 0.15, shown as 15% only in labels. */
+export function vatTotals(subtotal: number, vatRate = 0.15) {
+  const vat = Math.round(subtotal * vatRate);
+  return { subtotal, vatRate, vat, total: subtotal + vat };
 }
 
 export function initials(name: string | null, company: string | null): string {

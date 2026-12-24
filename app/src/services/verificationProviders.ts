@@ -138,23 +138,19 @@ export function ensureVerificationProviderTable(db: Db): void {
 
 /** Persist one verdict per address and provider. A guess is stored as risky. */
 export function recordVerification(db: Db, email: string, result: VerificationResult): boolean {
-  ensureVerificationProviderTable(db);
-  if (result.status === 'unconfigured') return false;
-  db.prepare(
-    `INSERT INTO provider_verifications (email, provider, status, score, reason)
-     VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT(email, provider) DO UPDATE SET
-       status = excluded.status, score = excluded.score, reason = excluded.reason, created_at = CURRENT_TIMESTAMP`,
-  ).run(String(email).toLowerCase(), result.provider, result.status, result.score, result.reason);
-  return true;
+  // Zero retention: a global provider-verification pool keyed by plain email
+  // is discovered personal data LeadJin-side. Disabled; verdicts live only in
+  // the tenant-bound verification_records row the caller writes in user space.
+  void db; void email;
+  return result.status !== 'unconfigured' ? false : false;
 }
 
 export function latestVerification(db: Db, email: string): { provider: string; status: string; score: number | null } | null {
-  ensureVerificationProviderTable(db);
-  const row = db
-    .prepare('SELECT provider, status, score FROM provider_verifications WHERE email = ? ORDER BY created_at DESC LIMIT 1')
-    .get(String(email).toLowerCase()) as { provider: string; status: string; score: number | null } | undefined;
-  return row ?? null;
+  void db; void email; // zero-retention pool disabled, see recordVerification
+  return null;
+}
+export function purgeProviderVerifications(db: Db): void {
+  try { db.exec('DROP TABLE IF EXISTS provider_verifications'); } catch { /* absent */ }
 }
 
 // ---------------------------------------------------------------------------
@@ -193,13 +189,40 @@ export interface VerificationEvidenceRow {
 
 export type VerificationRecordLookup =
   | { found: false; reason: string; row: null }
-  | { found: true; reason: 'verified' | 'not_verified'; row: VerificationEvidenceRow };
+  | { found: true; reason: 'verified' | 'not_verified' | 'expired'; row: VerificationEvidenceRow };
+export const VERIFICATION_TTL_DAYS = 30;
+export interface VerificationLookupOptions { tenantId?: number | null; now?: Date; maxAgeDays?: number }
+function ensureVerificationTenantColumn(db: Db): void {
+  initVerificationTable(db);
+  const cols = db.prepare('PRAGMA table_info(verification_records)').all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === 'tenant_id')) {
+    try { db.exec('ALTER TABLE verification_records ADD COLUMN tenant_id INTEGER'); } catch { /* raced */ }
+  }
+}
 
 export interface LeadProvenanceContext {
   /** True only when this run fetched the URL. A URL declared but not fetched is not evidence. */
   fetched: (url: string) => boolean;
   /** The verification_records row for this email, if any. */
   verification: (email: string) => VerificationRecordLookup;
+  /**
+   * Text of the fetched page. When supplied (the pipeline always supplies
+   * it), each field value must actually appear on its source page.
+   */
+  pageText?: (url: string) => string | null | undefined;
+}
+
+const normForPage = (v: string): string =>
+  v.toLowerCase().replace(/&amp;/g, '&').replace(/<[^>]+>/g, ' ')
+    .replace(/[^a-z0-9\u0600-\u06ff@.]+/g, ' ').replace(/\s+/g, ' ').trim();
+function valueOnPage(field: ProvenanceField, value: string, page: string): boolean {
+  const hay = normForPage(page);
+  if (field === 'website') {
+    let host = value; try { host = new URL(value).hostname.replace(/^www\./, ''); } catch { /* raw */ }
+    return hay.includes(normForPage(host));
+  }
+  const needle = normForPage(value);
+  return needle.length > 0 && hay.includes(needle);
 }
 
 export interface LeadProvenanceVerdict {
@@ -245,6 +268,15 @@ export function evaluateLeadProvenance(
     if (!ctx.fetched(trimmed)) {
       missing_fields.push(field);
       reasons.push(`${field}:source_url_not_fetched_this_run`);
+      continue;
+    }
+    if (ctx.pageText) {
+      const page = ctx.pageText(trimmed);
+      const value = String((input as any)[field] ?? '');
+      if (!page || !valueOnPage(field, value, page)) {
+        missing_fields.push(field);
+        reasons.push(`${field}:value_not_on_page`);
+      }
     }
   }
 
@@ -262,31 +294,55 @@ export function evaluateLeadProvenance(
   return { verified_real, missing_fields, reasons, email_verified, primary_url: primaryUrl ? String(primaryUrl) : null };
 }
 
-/** Read the newest verification_records row for an email (any status). */
-export function lookupVerificationRecord(db: Db, email: string): VerificationRecordLookup {
+/** Newest verification row for an email. Tenant-bound when tenantId given
+ * (legacy unbound rows are invisible to a tenant caller); expired rows never verify. */
+export function lookupVerificationRecord(db: Db, email: string, opts: VerificationLookupOptions = {}): VerificationRecordLookup {
   const key = String(email ?? '').trim().toLowerCase();
   if (!key) return { found: false, reason: 'no_email', row: null };
   try {
-    initVerificationTable(db);
+    ensureVerificationTenantColumn(db);
+    const tenant = opts.tenantId != null && Number(opts.tenantId) > 0 ? Number(opts.tenantId) : null;
     const row = db.prepare(
       `SELECT id, lead_id, email, stage, method, status, source_url, checked_at, reason
          FROM verification_records
-        WHERE lower(email) = ?
-        ORDER BY checked_at DESC, id DESC
-        LIMIT 1`,
-    ).get(key) as VerificationEvidenceRow | undefined;
+        WHERE lower(email) = ? ${tenant !== null ? 'AND tenant_id = ?' : ''}
+        ORDER BY checked_at DESC, id DESC LIMIT 1`,
+    ).get(...(tenant !== null ? [key, tenant] : [key])) as VerificationEvidenceRow | undefined;
     if (!row) return { found: false, reason: 'no_row', row: null };
-    return {
-      found: true,
-      reason: row.status === 'verified' ? 'verified' : 'not_verified',
-      row,
-    };
+    const checked = Date.parse(row.checked_at);
+    const maxAgeMs = (opts.maxAgeDays ?? VERIFICATION_TTL_DAYS) * 86_400_000;
+    if (Number.isNaN(checked) || (opts.now ?? new Date()).getTime() - checked > maxAgeMs) {
+      return { found: true, reason: 'expired', row };
+    }
+    return { found: true, reason: row.status === 'verified' ? 'verified' : 'not_verified', row };
   } catch (e: any) {
     return { found: false, reason: `lookup_failed:${e?.message ?? String(e)}`, row: null };
   }
 }
 
+/** Per-tenant verification-check quota (oracle guard). Stores tenant+time only, no address. */
+export function consumeVerificationQuota(
+  db: Db, tenantId: number, opts: { limit?: number; windowMs?: number; now?: Date } = {},
+): { allowed: boolean; remaining: number; retryAfterMs: number } {
+  const limit = opts.limit ?? 60;
+  const windowMs = opts.windowMs ?? 3_600_000;
+  const now = (opts.now ?? new Date()).getTime();
+  db.exec(`CREATE TABLE IF NOT EXISTS verification_checks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, checked_at INTEGER NOT NULL)`);
+  const row = db.prepare('SELECT COUNT(*) c, MIN(checked_at) oldest FROM verification_checks WHERE tenant_id=? AND checked_at>?')
+    .get(tenantId, now - windowMs) as { c: number; oldest: number | null };
+  if (row.c >= limit) return { allowed: false, remaining: 0, retryAfterMs: Math.max(0, (row.oldest ?? now) + windowMs - now) };
+  db.prepare('INSERT INTO verification_checks (tenant_id, checked_at) VALUES (?,?)').run(tenantId, now);
+  return { allowed: true, remaining: limit - row.c - 1, retryAfterMs: 0 };
+}
+
+/** CSV/sync imports are unverified by construction, whatever the client claims. */
+export function sanitizeImportedLead<T extends Record<string, unknown>>(lead: T): Omit<T, 'email_verified' | 'verified_real'> & { email_verified: 0; verified_real: 0 } {
+  return { ...lead, email_verified: 0 as const, verified_real: 0 as const };
+}
+
 export interface RecordVerifiedEmailInput {
+  tenant_id?: number | null;
   lead_id: string;
   email: string;
   source_url: string;
@@ -316,7 +372,12 @@ export function recordVerifiedEmail(db: Db, input: RecordVerifiedEmailInput): bo
       checked_at: new Date().toISOString(),
       reason: 'conclusive_smtp_rcpt_250',
     };
-    return recordVerificationRow(db, row) !== null;
+    const written = recordVerificationRow(db, row);
+    if (written && input.tenant_id != null) {
+      ensureVerificationTenantColumn(db);
+      db.prepare('UPDATE verification_records SET tenant_id=? WHERE id=?').run(Number(input.tenant_id), (written as any).id);
+    }
+    return written !== null;
   } catch {
     return false;
   }

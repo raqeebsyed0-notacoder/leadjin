@@ -53,6 +53,8 @@ export interface SafeFetchOptions {
   maxRedirects?: number;
   /** Injectable resolver, for tests that must not touch real DNS. */
   lookup?: (host: string) => Promise<Array<{ address: string; family: number }>>;
+  /** Injectable fetch, for tests that must not touch the network. */
+  fetchImpl?: typeof fetch;
 }
 
 const defaultLookup: NonNullable<SafeFetchOptions['lookup']> = (host) =>
@@ -261,8 +263,9 @@ async function assertPublicTarget(rawUrl: string, lookup: SafeFetchOptions['look
 
 // Read the global at call time so the module is testable and always uses
 // whatever fetch implementation the host installed.
-function dispatch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  return globalThis.fetch.call(globalThis, input, init);
+function dispatch(input: RequestInfo | URL, init?: RequestInit, fetchImpl?: typeof fetch): Promise<Response> {
+  const impl = fetchImpl ?? globalThis.fetch;
+  return impl.call(globalThis, input, init);
 }
 
 export async function safeFetch(
@@ -297,7 +300,7 @@ export async function safeFetch(
         ...init,
         signal: controller.signal,
         redirect: 'manual',
-      });
+      }, options.fetchImpl);
 
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get('location');

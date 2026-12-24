@@ -20,10 +20,14 @@
  * 3. Never add numbers, customer logos, testimonials, ratings or "trusted by" lines until
  *    they are real and the customer has agreed in writing. `testimonials.items` stays empty.
  * 4. Values in {{DOUBLE_BRACES}} are owner inputs. See OWNER_INPUTS at the bottom.
- * 5. Prices are in SAR and exclude 15% VAT. Keep them in sync with the pricing plan.
- * 6. Countries: Saudi Arabia is the only verified rule pack. Do not market sending to or
- *    from any other country as available until counsel signs off its pack (lane L14.7).
+ * 5. Prices come only from pricingConfig.ts (SAR, excl. 15% VAT). Never hard-code a price here or in the app.
+ * 6. Market is MENA. A country is marketed for sending only after its rule pack is reviewed.
+ * 7. Zero retention: no company dataset, no pool of discovered data. Jin finds live with provenance.
+ * 8. Free lead proof before any paywall. Brain is the user's own: guided Nous signup with free
+ *    Solar Mini 4.5 first, then the user's $20/month Nous subscription, or own API key, or local model.
  */
+
+import { PRICING } from "./pricingConfig";
 
 export type Status = "live" | "pilot" | "soon" | "later";
 export type Lang = "en" | "ar";
@@ -31,12 +35,12 @@ export type Lang = "en" | "ar";
 export const landingContent = {
   en: {
     meta: {
-      title: "LeadJin | Your AI sales colleague for the Saudi market",
+      title: "LeadJin | Your AI sales colleague for MENA",
       description:
-        "Jin finds real Saudi companies, checks every contact against its source, and drafts Arabic and English outreach that follows PDPL. Start free with 30 credits.",
-      ogTitle: "LeadJin: B2B prospecting built for Saudi Arabia",
+        "LeadJin is all-in-one CRM, ERP, email and lead generation with Jin, your AI sales colleague. Start with a free lead proof, no card needed.",
+      ogTitle: "LeadJin: all-in-one CRM, ERP, email and lead generation for MENA",
       ogDescription:
-        "Find, verify and reach the right companies in the Kingdom, with permission-first outreach and your data kept in your own workspace.",
+        "Find, verify and reach the right companies across MENA, with permission-first outreach and your data kept in your own workspace.",
     },
 
     common: {
@@ -67,14 +71,14 @@ export const landingContent = {
     },
 
     hero: {
-      badges: ["Made in Saudi Arabia", "Arabic and English", "Built around PDPL"],
-      title: "Your next clients are already in the Kingdom.",
+      badges: ["Built for MENA", "Arabic and English", "CRM, ERP, email, lead generation"],
+      title: "Your next clients are already in your market.",
       titleAccent: "Jin finds them for you.",
       subtitle:
-        "LeadJin is a prospecting platform with an AI sales colleague called Jin. Tell Jin who you sell to. It finds real Saudi companies, checks each contact against a public source, and prepares a first message in Arabic or English. Nothing goes out until you approve it and the rules allow it.",
-      primaryCta: "Start free with 30 credits",
+        "LeadJin is all-in-one CRM, ERP, email and lead generation, with an AI sales colleague called Jin. Tell Jin who you sell to. Jin finds companies live from public sources, checks each contact against its source, and prepares a first message in Arabic or English. Nothing goes out until you approve it. Start with a free lead proof before any paywall.",
+      primaryCta: "Start with a free lead",
       secondaryCta: "Book a demo",
-      reassurance: "No card needed. Your prospect data stays in your workspace.",
+      reassurance: "No card needed. Free lead proof first. Your data stays in your workspace, never pooled.",
     },
 
     problem: {
@@ -95,7 +99,7 @@ export const landingContent = {
         },
       ],
       answer:
-        "LeadJin starts from the Saudi market: local company data, Arabic written by Arabic speakers' standards, and outreach that asks permission first.",
+        "LeadJin starts from MENA: live local sources, Arabic written to Arabic speakers' standards, and outreach that asks permission first.",
     },
 
     jin: {
@@ -109,18 +113,18 @@ export const landingContent = {
         rule: "Owner ruling 2026-12-09: shown from launch. Do not word it as an endorsement or partnership by Nous Research unless they agree in writing.",
       },
       abilities: [
-        { title: "Finds companies", body: "Searches the Saudi company dataset and the public web for businesses that match your ideal customer.", status: "pilot" as Status, lane: "L4.5" },
+        { title: "Finds companies", body: "Searches the public web and company websites live for businesses that match your ideal customer. No stored company dataset.", status: "pilot" as Status, lane: "L4.5" },
         { title: "Checks every contact", body: "Each email or number comes with the page it was found on and a confidence level. If Jin cannot verify it, it says so.", status: "pilot" as Status, lane: "L4.5" },
         { title: "Writes like a local", body: "Drafts first messages in Arabic or English with the right greeting and tone. Majlis Mode adds a relationship-first, respectful style.", status: "pilot" as Status, lane: "L3.4" },
         { title: "Scores Vision 2030 fit", body: "Flags companies working in sectors and programmes linked to Vision 2030, so you can prioritise.", status: "pilot" as Status, lane: "L3.4" },
         { title: "Remembers your business", body: "Keeps your ideal customer, past conversations and preferences, so you do not repeat yourself.", status: "soon" as Status, lane: "L3.5" },
-        { title: "Asks before sending", body: "Every message waits in your approval inbox. Jin never sends on its own unless you set up autopilot, and even then the rules gate every send.", status: "pilot" as Status, lane: "L3.6" },
+        { title: "Asks before sending", body: "Every message waits in your approval inbox. Jin never sends on its own. You approve, then it goes out.", status: "pilot" as Status, lane: "L3.6" },
       ],
       sample: {
         label: "Example conversation",
         messages: [
           { from: "user", text: "Find logistics companies in Dammam with 50 to 200 staff that are growing." },
-          { from: "jin", text: "I found 18 matching companies from the Saudi dataset and their own websites. 11 list an operations or procurement manager, and I verified a business email for 9 of them. Shall I draft a short Arabic message to each, asking if they are open to a conversation?" },
+          { from: "jin", text: "I found 18 matching companies from live public sources and their own websites. 11 list an operations or procurement manager, and I verified a business email for 9 of them. Shall I draft a short Arabic message to each, asking if they are open to a conversation?" },
           { from: "user", text: "Yes. Keep it formal and short." },
           { from: "jin", text: "Done. 9 drafts are in your approval inbox. Each one shows where I found the contact." },
         ],
@@ -133,9 +137,9 @@ export const landingContent = {
       title: "From an idea of your customer to a real conversation",
       steps: [
         { title: "Describe your customer", body: "Sector, city, company size and the roles you sell to. Say it to Jin in your own words, in Arabic or English." },
-        { title: "Jin finds real companies", body: "From a dataset of more than 6,700 Saudi companies and public web sources. Each result shows where it came from." },
+        { title: "Jin finds real companies", body: "Jin searches live public sources and company websites. Each result shows where it came from. LeadJin keeps no company dataset." },
         { title: "Contacts are verified", body: "Emails are checked against their source and the mail server. You see the evidence and a confidence level for each one." },
-        { title: "Ask first, then talk", body: "Jin sends one short message asking permission to talk. Details, offers and follow-ups go out only after the person says yes." },
+        { title: "Ask first, then talk", body: "Jin prepares one short message asking permission to talk. You approve it before anything is sent. Details and follow-ups go out only after the person says yes." },
       ],
     },
 
@@ -159,12 +163,13 @@ export const landingContent = {
       eyebrow: "Everything in one place",
       title: "Find, verify, reach, close",
       items: [
-        { title: "Company discovery", body: "Saudi company dataset and public web search, with no paid data subscription needed.", status: "pilot" as Status, lane: "L4.5" },
+        { title: "Company discovery", body: "Live public web search and company websites, with provenance on every field. No dataset, no pool.", status: "pilot" as Status, lane: "L4.5" },
         { title: "Contact verification", body: "Evidence and a confidence level for every email and number.", status: "pilot" as Status, lane: "L4.5" },
         { title: "Built-in CRM", body: "Pipeline board, table view, notes and follow-up reminders.", status: "pilot" as Status, lane: "L15.0" },
         { title: "Outreach from your own inbox", body: "Messages go from your connected email, so replies come straight to you.", status: "pilot" as Status, lane: "L7.5" },
         { title: "Proposals and quotations", body: "Create branded proposals and quotations from a won conversation.", status: "pilot" as Status, lane: "L15.0" },
-        { title: "Reply sorting", body: "Jin reads replies and sorts them: interested, not now, unsubscribe.", status: "soon" as Status, lane: "L4.1" },
+        { title: "ERP basics", body: "Pipeline value, branded quotations with VAT, billing and plan state, analytics and calendar, inside LeadJin.", status: "pilot" as Status, lane: "L15.0" },
+        { title: "Reply sorting", body: "Jin reads replies and sorts them: interested, not now, unsubscribe.", status: "pilot" as Status, lane: "L4.1" },
         { title: "WhatsApp and Telegram", body: "Talk to Jin and to consenting contacts on the channels your market uses.", status: "soon" as Status, lane: "L3.6" },
         { title: "Analytics", body: "See which sectors, cities and messages turn into conversations.", status: "pilot" as Status, lane: "L15.0" },
         { title: "API and MCP access", body: "Agency plans can connect LeadJin to their own systems and AI tools.", status: "soon" as Status, lane: "L3.2" },
@@ -175,11 +180,11 @@ export const landingContent = {
       eyebrow: "Your AI, your choice",
       title: "Use the AI model you trust. Switch any time.",
       subtitle:
-        "Your free trial runs on a model we provide. After that, connect the model you prefer. You pay your provider directly, and we never mark it up.",
+        "Jin runs on your own AI, never on ours. Start with guided Nous Portal signup on the free Solar Mini 4.5 model, prove it with a free lead, then take your own $20/month Nous subscription when you are satisfied. Or connect your own API key or a local model on your machine.",
       options: [
-        { title: "Your own API key", body: "OpenAI, Anthropic, Google, OpenRouter, Nous Research or any OpenAI-compatible service.", status: "soon" as Status, lane: "L4.1" },
-        { title: "Your Nous Portal plan", body: "Sign in to your own Hermes Agent with your Nous account, on the free or paid plan. LeadJin never sees your Nous login.", status: "soon" as Status, lane: "L5.2" },
-        { title: "Local models", body: "Run models on your own machine with Ollama, LM Studio or llama.cpp, including models from Hugging Face. LeadJin checks your hardware and suggests what fits.", status: "soon" as Status, lane: "L6.3" },
+        { title: "Your own API key", body: "Nous Research, OpenRouter, Together, NVIDIA, OpenAI or any OpenAI-compatible service. Your key, your bill, no markup.", status: "pilot" as Status, lane: "L4.1" },
+        { title: "Guided Nous Portal signup", body: "We guide you to sign up for your own Nous Portal account and connect it. Start free on Solar Mini 4.5, prove Jin with a free lead, then move to your own $20/month Nous subscription for a stronger model. Jin runs on your subscription, never the founder's.", status: "pilot" as Status, lane: "L5.2" },
+        { title: "Local model on your machine", body: "Run a model on your own machine with Ollama, LM Studio or llama.cpp and connect its endpoint. The model runs on your machine, not on our server.", status: "pilot" as Status, lane: "L6.3" },
       ],
       note: "Agent work needs a capable model. For Jin we recommend a recent cloud model or a local model of 14 billion parameters or more.",
     },
@@ -188,7 +193,7 @@ export const landingContent = {
       eyebrow: "Your data and the law",
       title: "Your prospects' data belongs in your workspace. Nowhere else.",
       points: [
-        { title: "Kept in your workspace", body: "Names, emails and numbers you find live only in your own workspace. LeadJin does not pool people's data across customers.", status: "soon" as Status, lane: "L1.10" },
+        { title: "Kept in your workspace", body: "Zero retention: LeadJin saves no discovered business or personal data and keeps no pool across customers. Your CRM, ERP and email data stays in your workspace. Only subscription data is saved by LeadJin.", status: "pilot" as Status, lane: "L1.10" },
         { title: "Hosted in the Kingdom", body: "Saudi customers' data is stored in a Saudi cloud region by default.", status: "soon" as Status, lane: "L14.3" },
         { title: "Deleted on schedule", body: "Prospect data that never turned into a conversation is deleted automatically after a period you set.", status: "soon" as Status, lane: "L1.10" },
         { title: "Rules follow the country", body: "LeadJin applies the rules of your country and your prospect's country, and the stricter rule wins. It refuses to send where a country's rules are not yet verified.", status: "soon" as Status, lane: "L1.11" },
@@ -214,7 +219,7 @@ export const landingContent = {
     },
 
     sectors: {
-      eyebrow: "Built for Saudi sectors",
+      eyebrow: "Built for MENA sectors",
       title: "Jin knows what to look for in your market",
       items: [
         { name: "Real estate and giga-projects", body: "Developers, contractors and suppliers around major projects." },
@@ -231,7 +236,7 @@ export const landingContent = {
       eyebrow: "Founding customers",
       title: "Build LeadJin with us",
       body:
-        "We are taking a small group of founding customers in Saudi Arabia. You get early access, a direct line to the team and {{FOUNDING_OFFER}}. We ask for honest feedback every two weeks.",
+        "We are taking a small group of founding customers across MENA. You get early access and a direct line to the team. We ask for honest feedback every two weeks.",
       cta: "Apply as a founding customer",
       status: "pilot" as Status,
     },
@@ -239,21 +244,21 @@ export const landingContent = {
     pricing: {
       eyebrow: "Pricing",
       title: "Simple plans in Saudi riyals",
-      subtitle: "Start free. Upgrade when it works for you. Pay yearly and get two months free.",
-      creditDefinition: "One credit = one new contact found, verified and given a first permission-asking message.",
-      aiNote: "Paid plans use your own AI model, so you pay your provider directly and we add nothing on top.",
+      subtitle: "Free lead proof first. Upgrade for volume, workflow and team when it works for you.",
+      creditDefinition: "Free lead always: proof before paywall. A failed hunt never consumes your free lead.",
+      aiNote: "Jin runs on your own AI: guided Nous signup, free Solar Mini 4.5 first, then your $20/month Nous subscription, or your API key or local model.",
       plans: [
         {
           id: "free",
           name: "Free",
-          price: "0",
-          yearlyPrice: "0",
-          tagline: "Try one real campaign",
+          price: String(PRICING.plans.free),
+          yearlyPrice: String(PRICING.yearlyMonthly.free),
+          tagline: "Prove Jin with a real lead",
           features: [
-            "30 credits, once",
-            "1 sending inbox, 1 seat",
-            "AI model included for the trial",
-            "Emails carry a short \"Sent with LeadJin\" line",
+            "Free lead proof, never walled",
+            "All-in-one CRM, ERP, email and lead generation basics",
+            "Connect Nous, your API key, or a local model",
+            "Every message waits for your approval",
           ],
           cta: "Start free",
           featured: false,
@@ -261,11 +266,11 @@ export const landingContent = {
         {
           id: "personal",
           name: "Personal",
-          price: "99",
-          yearlyPrice: "82",
+          price: String(PRICING.plans.personal),
+          yearlyPrice: String(PRICING.yearlyMonthly.personal),
           tagline: "For one salesperson or founder",
           features: [
-            "300 credits a month",
+            "Monthly hunt volume for one salesperson",
             "Up to 1,000 emails a month from your inbox",
             "1 sending inbox, 1 seat",
             "Your own AI model: key, Nous plan or local",
@@ -276,11 +281,11 @@ export const landingContent = {
         {
           id: "business",
           name: "Business",
-          price: "249",
-          yearlyPrice: "207",
+          price: String(PRICING.plans.business),
+          yearlyPrice: String(PRICING.yearlyMonthly.business),
           tagline: "For a small sales team",
           features: [
-            "900 credits a month",
+            "Higher monthly hunt volume for a team",
             "Up to 3,000 emails a month",
             "3 sending inboxes, 3 seats",
             "Your own AI model: key, Nous plan or local",
@@ -291,11 +296,11 @@ export const landingContent = {
         {
           id: "agency",
           name: "Agency",
-          price: "599",
-          yearlyPrice: "499",
+          price: String(PRICING.plans.agency),
+          yearlyPrice: String(PRICING.yearlyMonthly.agency),
           tagline: "For agencies and growing teams",
           features: [
-            "2,500 credits a month",
+            "Highest monthly hunt volume",
             "Up to 10,000 emails a month",
             "10 sending inboxes or brands, 10 seats",
             "API and MCP access for your own AI tools",
@@ -306,27 +311,26 @@ export const landingContent = {
       ],
       enterprise: {
         name: "Enterprise",
-        price: "From 2,500 a month",
-        body: "A dedicated server and Jin inside the Kingdom, single sign-on and an agreed service level.",
+        price: `From SAR ${PRICING.enterpriseFromMonthly.toLocaleString()} a month`,
+        body: "Dedicated setup, single sign-on and an agreed service level.",
         cta: "Talk to us",
       },
       selfHost: {
         name: "Self-host licence",
-        price: "799 per seat per year",
-        body: "Run LeadJin on your own server with your own model. Includes updates, dataset refreshes and support.",
+        price: `SAR ${PRICING.selfHostPerSeatYear} per seat per year`,
+        body: "Run LeadJin on your own server with your own model. Includes updates and support.",
         status: "soon" as Status,
         lane: "L12.4",
       },
       addOns: {
         title: "Add-ons",
         items: [
-          "Extra credits: 100 for SAR 39, or 500 for SAR 169",
-          "Extra sending inbox: SAR 29 a month",
-          "WhatsApp channel: SAR 49 a month. Choose the official WhatsApp Business Platform (Meta's message charges passed on at cost) or link your own number by QR code (no Meta charges, but unofficial: WhatsApp may ban the number, and you accept that risk)",
+          `Extra sending inbox: SAR ${PRICING.addOns.extraInboxMonthly} a month`,
+          `WhatsApp channel: SAR ${PRICING.addOns.whatsappMonthly} a month. Choose the official WhatsApp Business Platform (Meta's message charges passed on at cost) or link your own number by QR code (no Meta charges, but unofficial: WhatsApp may ban the number, and you accept that risk)`,
           "Saudi commercial registry checks (Wathq): at cost plus a handling fee",
         ],
       },
-      desktopNote: "LeadJin Desktop for Windows and Linux is free to install and uses your plan.",
+      desktopNote: "LeadJin Desktop for Windows and Linux is coming soon and will use your plan.",
     },
 
     testimonials: {
@@ -341,31 +345,31 @@ export const landingContent = {
       items: [
         {
           q: "Where does LeadJin find companies and contacts?",
-          a: "From a dataset of more than 6,700 Saudi companies, public web search and companies' own websites. Every contact shows the page it came from. LeadJin does not log in to LinkedIn or any other site as you, and does not buy or resell personal data.",
+          a: "Jin finds companies live from public web sources and companies' own websites. There is no LeadJin company dataset and no pool of discovered data. Every contact shows the page it came from. LeadJin does not log in to LinkedIn or any other site as you, and does not buy or resell personal data.",
         },
         {
           q: "Can I send cold emails with LeadJin?",
-          a: "Not in the usual sense. Saudi law requires care before marketing to a person, so LeadJin sends one short message asking permission first. Offers and follow-ups go out only after the person agrees.",
+          a: "Not in the usual sense. Data law requires care before marketing to a person, so Jin prepares one short message asking permission first and you approve it. Offers and follow-ups go out only after the person agrees.",
         },
         {
           q: "What does the free plan include?",
-          a: "30 credits, once, enough for one real campaign. The trial includes an AI model at our cost. No card is needed.",
+          a: "A free lead proof before any paywall, with all-in-one CRM, ERP, email and lead generation basics. Connect your own AI first: guided Nous signup starts free on Solar Mini 4.5. No card is needed.",
         },
         {
           q: "Do I need to pay for an AI model?",
-          a: "Not during the trial. After that, connect your own: an API key, your Nous Portal plan, or a free local model on your own computer. You pay your provider directly.",
+          a: "Jin always runs on your own AI. Guided Nous Portal signup starts free on Solar Mini 4.5. When you are satisfied, your own $20/month Nous subscription runs Jin on a stronger model. Your API key or a local model on your computer also work. You pay your provider directly.",
         },
         {
           q: "Where is my data stored?",
-          a: "Saudi customers' data is stored in a Saudi cloud region by default. If you self-host, everything stays on your own server.",
+          a: "Zero retention: LeadJin saves no discovered business or personal data. Your workspace data stays yours, you are the controller and LeadJin is the processor. If you self-host, everything stays on your own server.",
         },
         {
-          q: "Can I use LeadJin outside Saudi Arabia, for example in Qatar?",
-          a: "Saudi Arabia is supported first. Each country has its own rules, so we add a country only after its rules are reviewed by a lawyer. Until then LeadJin will not send messages to or from that country. Ask us about Qatar and the rest of the GCC.",
+          q: "Which countries does LeadJin cover?",
+          a: "LeadJin is built for MENA. Each country has its own rules, so sending to a country opens only after its rules are reviewed. Ask us about your country.",
         },
         {
           q: "Who sends the emails?",
-          a: "You do, from your own connected inbox. Replies come straight to you.",
+          a: "You do, from your own connected inbox, after you approve the exact message. Jin never sends on its own. Replies come straight to you.",
         },
         {
           q: "Can I cancel?",
@@ -380,34 +384,34 @@ export const landingContent = {
 
     finalCta: {
       title: "Your next client could be one conversation away.",
-      subtitle: "Start free with 30 credits. No card needed.",
+      subtitle: "Start with a free lead proof. No card needed.",
       primary: "Start free",
       secondary: "Book a demo",
     },
 
     footer: {
-      tagline: "B2B prospecting built for Saudi Arabia.",
+      tagline: "All-in-one CRM, ERP, email and lead generation for MENA.",
       columns: [
         { title: "Product", links: ["How it works", "Meet Jin", "Pricing", "Download"] },
         { title: "Company", links: ["About", "Contact", "Become a partner"] },
         { title: "Legal", links: ["Privacy policy", "Terms of service", "Data processing agreement", "Cookie policy"] },
       ],
-      legalLine: "{{LEGAL_ENTITY_NAME}} · Commercial Registration {{CR_NUMBER}} · {{CITY}}, Saudi Arabia",
-      contact: "{{CONTACT_EMAIL}}",
+      legalLine: "",
+      contact: "",
       acknowledgement: "Jin is built on Hermes Agent by Nous Research, released under the MIT licence. Thank you, Nous Research.",
       openSourceLink: "Open-source licences",
-      copyright: "© {{YEAR}} {{LEGAL_ENTITY_NAME}}. All rights reserved.",
+      copyright: "© LeadJin. All rights reserved.",
     },
   },
 
   ar: {
     meta: {
-      title: "ليدجين | زميلك الذكي في المبيعات للسوق السعودي",
+      title: "ليدجين | زميلك الذكي في المبيعات لمنطقة الشرق الأوسط وشمال أفريقيا",
       description:
-        "يبحث Jin عن شركات سعودية حقيقية، ويتحقق من كل جهة اتصال من مصدرها، ويكتب رسائل تواصل بالعربية والإنجليزية تراعي نظام حماية البيانات الشخصية. ابدأ مجاناً بـ 30 رصيداً.",
-      ogTitle: "ليدجين: منصة الوصول إلى العملاء من الشركات، مصممة للسعودية",
+        "ليدجين نظام متكامل: CRM وERP وبريد إلكتروني وتوليد عملاء، مع Jin زميلك الذكي في المبيعات. ابدأ بعميل محتمل مجاني للتجربة، بلا بطاقة.",
+      ogTitle: "ليدجين: CRM وERP وبريد وتوليد عملاء في منصة واحدة للمنطقة",
       ogDescription:
-        "اعثر على الشركات المناسبة في المملكة وتحقق منها وتواصل معها باستئذان أولاً، وبياناتك محفوظة في مساحة عملك وحدك.",
+        "اعثر على الشركات المناسبة في المنطقة وتحقق منها وتواصل معها باستئذان أولاً، وبياناتك في مساحة عملك وحدك.",
     },
 
     common: {
@@ -438,14 +442,14 @@ export const landingContent = {
     },
 
     hero: {
-      badges: ["صُنع في السعودية", "بالعربية والإنجليزية", "مبني على نظام حماية البيانات الشخصية"],
-      title: "عملاؤك القادمون موجودون في المملكة.",
+      badges: ["مصمم للمنطقة", "بالعربية والإنجليزية", "CRM وERP وبريد وتوليد عملاء"],
+      title: "عملاؤك القادمون موجودون في سوقك.",
       titleAccent: "و Jin يوصلك إليهم.",
       subtitle:
-        "ليدجين منصة للوصول إلى العملاء من الشركات، ومعها زميل مبيعات ذكي اسمه Jin. أخبره من هو عميلك المثالي، فيبحث لك عن شركات سعودية حقيقية، ويتحقق من كل جهة اتصال من مصدر علني، ثم يجهّز لك رسالة أولى بالعربية أو الإنجليزية. ولا تُرسل أي رسالة قبل موافقتك، وبما يسمح به النظام.",
-      primaryCta: "ابدأ مجاناً بـ 30 رصيداً",
+        "ليدجين نظام متكامل: CRM وERP وبريد إلكتروني وتوليد عملاء، ومعه زميل مبيعات ذكي اسمه Jin. أخبره من هو عميلك المثالي، فيبحث مباشرة في المصادر العلنية، ويتحقق من كل جهة اتصال من مصدرها، ثم يجهّز رسالة أولى بالعربية أو الإنجليزية. ولا تُرسل أي رسالة قبل موافقتك. ابدأ بعميل محتمل مجاني قبل أي دفع.",
+      primaryCta: "ابدأ بعميل محتمل مجاني",
       secondaryCta: "احجز عرضاً توضيحياً",
-      reassurance: "بلا بطاقة ائتمانية. وبيانات عملائك المحتملين تبقى في مساحة عملك.",
+      reassurance: "بلا بطاقة. عميل مجاني للتجربة أولاً. وبياناتك تبقى في مساحة عملك، بلا تجميع مشترك.",
     },
 
     problem: {
@@ -466,7 +470,7 @@ export const landingContent = {
         },
       ],
       answer:
-        "ليدجين ينطلق من السوق السعودي: بيانات شركات محلية، وعربية سليمة يكتبها من يتقنها، وتواصل يبدأ بالاستئذان.",
+        "ليدجين ينطلق من المنطقة: مصادر محلية مباشرة، وعربية سليمة، وتواصل يبدأ بالاستئذان.",
     },
 
     jin: {
@@ -480,18 +484,18 @@ export const landingContent = {
         rule: "Owner ruling 2026-12-09: shown from launch. Do not word it as an endorsement or partnership by Nous Research unless they agree in writing.",
       },
       abilities: [
-        { title: "يجد الشركات", body: "يبحث في قاعدة بيانات الشركات السعودية وفي الويب المفتوح عن الشركات التي تطابق عميلك المثالي.", status: "pilot" as Status, lane: "L4.5" },
+        { title: "يجد الشركات", body: "يبحث مباشرة في الويب المفتوح ومواقع الشركات عن الشركات التي تطابق عميلك المثالي. بلا قاعدة بيانات محفوظة.", status: "pilot" as Status, lane: "L4.5" },
         { title: "يتحقق من كل جهة اتصال", body: "كل بريد أو رقم يأتيك مع الصفحة التي وُجد فيها ودرجة الثقة به. وإن لم يتمكن من التحقق، يخبرك بذلك صراحة.", status: "pilot" as Status, lane: "L4.5" },
         { title: "يكتب بلسان أهل البلد", body: "يصوغ الرسالة الأولى بالعربية أو الإنجليزية بالتحية والنبرة المناسبتين. ومع «أسلوب المجلس» تأتي الرسالة بروح الاحترام وبناء العلاقة قبل البيع.", status: "pilot" as Status, lane: "L3.4" },
         { title: "يقيس التوافق مع رؤية 2030", body: "يبرز لك الشركات العاملة في القطاعات والبرامج المرتبطة برؤية 2030 لتبدأ بالأولى.", status: "pilot" as Status, lane: "L3.4" },
         { title: "يتذكر نشاطك", body: "يحفظ عميلك المثالي ومحادثاتك السابقة وتفضيلاتك، فلا تضطر إلى التكرار.", status: "soon" as Status, lane: "L3.5" },
-        { title: "يستأذن قبل الإرسال", body: "كل رسالة تنتظر موافقتك في صندوق الاعتماد. ولا يرسل Jin شيئاً من تلقاء نفسه إلا إذا فعّلت الوضع التلقائي، وحتى حينها تمر كل رسالة على القواعد أولاً.", status: "pilot" as Status, lane: "L3.6" },
+        { title: "يستأذن قبل الإرسال", body: "كل رسالة تنتظر موافقتك في صندوق الاعتماد. ولا يرسل Jin شيئاً من تلقاء نفسه أبداً. توافق أنت، ثم تُرسل.", status: "pilot" as Status, lane: "L3.6" },
       ],
       sample: {
         label: "مثال على محادثة",
         messages: [
           { from: "user", text: "ابحث لي عن شركات لوجستية في الدمام، عدد موظفيها بين 50 و200، وفي طور التوسع." },
-          { from: "jin", text: "وجدت 18 شركة مطابقة من قاعدة البيانات السعودية ومن مواقعها الرسمية. 11 منها تذكر اسم مدير العمليات أو المشتريات، وتحققت من البريد المهني لـ 9 منهم. هل أجهّز لكل واحد رسالة عربية قصيرة أستأذنه فيها بالتواصل؟" },
+          { from: "jin", text: "وجدت 18 شركة مطابقة من مصادر علنية مباشرة ومن مواقعها الرسمية. 11 منها تذكر اسم مدير العمليات أو المشتريات، وتحققت من البريد المهني لـ 9 منهم. هل أجهّز لكل واحد رسالة عربية قصيرة أستأذنه فيها بالتواصل؟" },
           { from: "user", text: "نعم، وخلّها رسمية ومختصرة." },
           { from: "jin", text: "تم. 9 مسودات بانتظار موافقتك، وفي كل واحدة المصدر الذي وجدت فيه جهة الاتصال." },
         ],
@@ -504,9 +508,9 @@ export const landingContent = {
       title: "من وصف عميلك إلى محادثة حقيقية معه",
       steps: [
         { title: "صِف عميلك", body: "القطاع والمدينة وحجم الشركة والمناصب التي تستهدفها. قلها لـ Jin بأسلوبك، بالعربية أو الإنجليزية." },
-        { title: "يجد Jin شركات حقيقية", body: "من قاعدة بيانات تضم أكثر من 6,700 شركة سعودية ومن مصادر الويب العلنية، ومع كل نتيجة مصدرها." },
+        { title: "يجد Jin شركات حقيقية", body: "يبحث Jin مباشرة في المصادر العلنية ومواقع الشركات، ومع كل نتيجة مصدرها. لا يحتفظ ليدجين بقاعدة بيانات شركات." },
         { title: "التحقق من جهات الاتصال", body: "يُتحقق من كل بريد من مصدره ومن خادم البريد نفسه، وترى الدليل ودرجة الثقة لكل جهة." },
-        { title: "الاستئذان ثم الحديث", body: "يرسل Jin رسالة قصيرة واحدة يستأذن فيها بالتواصل. أما التفاصيل والعروض والمتابعة فلا تُرسل إلا بعد الموافقة." },
+        { title: "الاستئذان ثم الحديث", body: "يجهّز Jin رسالة قصيرة واحدة يستأذن فيها بالتواصل، وتوافق عليها قبل الإرسال. أما التفاصيل والعروض والمتابعة فلا تُرسل إلا بعد الموافقة." },
       ],
     },
 
@@ -530,12 +534,13 @@ export const landingContent = {
       eyebrow: "كل ما تحتاجه في مكان واحد",
       title: "ابحث، تحقّق، تواصل، أغلق الصفقة",
       items: [
-        { title: "اكتشاف الشركات", body: "قاعدة بيانات الشركات السعودية والبحث في الويب المفتوح، دون الحاجة إلى اشتراك مدفوع في مزوّد بيانات.", status: "pilot" as Status, lane: "L4.5" },
+        { title: "اكتشاف الشركات", body: "بحث مباشر في الويب المفتوح ومواقع الشركات، مع مصدر كل معلومة. بلا قاعدة بيانات وبلا تجميع.", status: "pilot" as Status, lane: "L4.5" },
         { title: "التحقق من جهات الاتصال", body: "دليل ودرجة ثقة لكل بريد ورقم.", status: "pilot" as Status, lane: "L4.5" },
         { title: "نظام إدارة علاقات مدمج", body: "لوحة مراحل الصفقات، وعرض جدولي، وملاحظات، وتذكير بالمتابعة.", status: "pilot" as Status, lane: "L15.0" },
         { title: "الإرسال من بريدك أنت", body: "تخرج الرسائل من بريدك المرتبط، فتصلك الردود مباشرة.", status: "pilot" as Status, lane: "L7.5" },
         { title: "العروض والتسعيرات", body: "أنشئ عروضاً فنية ومالية وعروض أسعار بهوية شركتك بعد كل محادثة ناجحة.", status: "pilot" as Status, lane: "L15.0" },
-        { title: "فرز الردود", body: "يقرأ Jin الردود ويصنّفها: مهتم، ليس الآن، إلغاء الاشتراك.", status: "soon" as Status, lane: "L4.1" },
+        { title: "أساسيات ERP", body: "قيمة الصفقات، وعروض أسعار بهوية شركتك مع الضريبة، والفوترة وحالة الباقة، والتحليلات والتقويم، داخل ليدجين.", status: "pilot" as Status, lane: "L15.0" },
+        { title: "فرز الردود", body: "يقرأ Jin الردود ويصنّفها: مهتم، ليس الآن، إلغاء الاشتراك.", status: "pilot" as Status, lane: "L4.1" },
         { title: "واتساب وتيليجرام", body: "تحدّث مع Jin، وتواصل مع من وافقوا، عبر القنوات التي يستخدمها سوقك.", status: "soon" as Status, lane: "L3.6" },
         { title: "التحليلات", body: "اعرف أي القطاعات والمدن والرسائل تتحول إلى محادثات فعلية.", status: "pilot" as Status, lane: "L15.0" },
         { title: "الربط عبر API وMCP", body: "باقة الوكالات تتيح ربط ليدجين بأنظمتك وأدوات الذكاء الاصطناعي لديك.", status: "soon" as Status, lane: "L3.2" },
@@ -546,11 +551,11 @@ export const landingContent = {
       eyebrow: "ذكاؤك الاصطناعي باختيارك",
       title: "استخدم النموذج الذي تثق به، وغيّره متى شئت.",
       subtitle:
-        "تجربتك المجانية تعمل على نموذج نوفره نحن. بعدها اربط النموذج الذي تفضّله، وتدفع لمزوّده مباشرة دون أي هامش منا.",
+        "يعمل Jin على ذكائك الاصطناعي الخاص، لا على نموذج منا. ابدأ بالتسجيل الموجّه في Nous Portal على نموذج Solar Mini 4.5 المجاني، وجرّبه بعميل محتمل مجاني، ثم اشترك بنفسك في Nous مقابل $20 شهرياً عندما تقتنع. أو اربط مفتاح API خاصاً بك أو نموذجاً محلياً على جهازك.",
       options: [
-        { title: "مفتاح API خاص بك", body: "من OpenAI أو Anthropic أو Google أو OpenRouter أو Nous Research، أو أي خدمة متوافقة مع OpenAI.", status: "soon" as Status, lane: "L4.1" },
-        { title: "اشتراكك في Nous Portal", body: "سجّل الدخول إلى Hermes Agent الخاص بك بحسابك في Nous، على الباقة المجانية أو المدفوعة. ولا يطّلع ليدجين على بيانات دخولك.", status: "soon" as Status, lane: "L5.2" },
-        { title: "نماذج على جهازك", body: "شغّل النماذج على جهازك عبر Ollama أو LM Studio أو llama.cpp، بما فيها نماذج Hugging Face. ويفحص ليدجين إمكانات جهازك ويقترح ما يناسبه.", status: "soon" as Status, lane: "L6.3" },
+        { title: "مفتاح API خاص بك", body: "من Nous Research أو OpenRouter أو Together أو NVIDIA أو OpenAI، أو أي خدمة متوافقة مع OpenAI.", status: "pilot" as Status, lane: "L4.1" },
+        { title: "التسجيل الموجّه في Nous Portal", body: "نرشدك للتسجيل في حسابك الخاص في Nous Portal وربطه. ابدأ مجاناً على Solar Mini 4.5، وجرّب Jin بعميل محتمل مجاني، ثم انتقل إلى اشتراكك الخاص في Nous مقابل $20 شهرياً لنموذج أقوى. يعمل Jin على اشتراكك أنت، لا على اشتراك المؤسس.", status: "pilot" as Status, lane: "L5.2" },
+        { title: "نماذج على جهازك", body: "شغّل النماذج على جهازك عبر Ollama أو LM Studio أو llama.cpp، بما فيها نماذج Hugging Face. ويفحص ليدجين إمكانات جهازك ويقترح ما يناسبه.", status: "pilot" as Status, lane: "L6.3" },
       ],
       note: "عمل الوكيل يحتاج نموذجاً قوياً. نوصي لـ Jin بنموذج سحابي حديث، أو بنموذج محلي لا يقل عن 14 مليار مُعامِل.",
     },
@@ -559,7 +564,7 @@ export const landingContent = {
       eyebrow: "بياناتك والنظام",
       title: "بيانات عملائك المحتملين مكانها مساحة عملك، لا غير.",
       points: [
-        { title: "في مساحة عملك وحدك", body: "الأسماء والعناوين والأرقام التي تجدها تبقى في مساحة عملك فقط، ولا يجمع ليدجين بيانات الأشخاص في قاعدة مشتركة بين العملاء.", status: "soon" as Status, lane: "L1.10" },
+        { title: "في مساحة عملك وحدك", body: "احتفاظ صفري: لا يحفظ ليدجين بيانات الشركات أو الأشخاص المكتشفة، ولا يجمعها بين العملاء. بيانات CRM وERP والبريد تبقى في مساحة عملك، ولا يحفظ ليدجين إلا بيانات الاشتراك.", status: "pilot" as Status, lane: "L1.10" },
         { title: "مستضافة داخل المملكة", body: "بيانات العملاء في السعودية تُحفظ افتراضياً في منطقة سحابية داخل المملكة.", status: "soon" as Status, lane: "L14.3" },
         { title: "تُحذف في موعدها", body: "بيانات من لم يتحول إلى محادثة تُحذف تلقائياً بعد المدة التي تحددها.", status: "soon" as Status, lane: "L1.10" },
         { title: "القواعد تتبع الدولة", body: "يطبّق ليدجين أنظمة دولتك ودولة العميل المحتمل معاً، ويأخذ بالأشد منهما. ويمتنع عن الإرسال إلى أي دولة لم تُراجَع أنظمتها بعد.", status: "soon" as Status, lane: "L1.11" },
@@ -585,7 +590,7 @@ export const landingContent = {
     },
 
     sectors: {
-      eyebrow: "مصمم للقطاعات السعودية",
+      eyebrow: "مصمم لقطاعات المنطقة",
       title: "Jin يعرف عمّا يبحث في سوقك",
       items: [
         { name: "العقار والمشاريع الكبرى", body: "المطورون والمقاولون والموردون حول المشاريع الكبرى." },
@@ -602,7 +607,7 @@ export const landingContent = {
       eyebrow: "العملاء المؤسسون",
       title: "شاركنا بناء ليدجين",
       body:
-        "نستقبل مجموعة محدودة من العملاء المؤسسين في السعودية. تحصل على وصول مبكر وتواصل مباشر مع الفريق و{{FOUNDING_OFFER_AR}}، ونطلب منك رأيك الصريح كل أسبوعين.",
+        "نستقبل مجموعة محدودة من العملاء المؤسسين في المنطقة. تحصل على وصول مبكر وتواصل مباشر مع الفريق، ونطلب منك رأيك الصريح كل أسبوعين.",
       cta: "قدّم طلبك كعميل مؤسس",
       status: "pilot" as Status,
     },
@@ -610,21 +615,21 @@ export const landingContent = {
     pricing: {
       eyebrow: "الباقات",
       title: "باقات واضحة بالريال السعودي",
-      subtitle: "ابدأ مجاناً، ورقِّ باقتك حين ترى النتيجة. وفي الاشتراك السنوي شهران مجاناً.",
-      creditDefinition: "الرصيد الواحد = جهة اتصال جديدة يُعثر عليها ويُتحقق منها وتُرسل لها رسالة الاستئذان الأولى.",
-      aiNote: "الباقات المدفوعة تعمل على نموذج الذكاء الاصطناعي الخاص بك، فتدفع لمزوّدك مباشرة ولا نضيف شيئاً.",
+      subtitle: "عميل محتمل مجاني للتجربة أولاً. ورقِّ باقتك للحجم والفريق حين ترى النتيجة.",
+      creditDefinition: "عميل مجاني دائماً: التجربة قبل أي دفع. والبحث الفاشل لا يستهلك عميلك المجاني.",
+      aiNote: "يعمل Jin على ذكائك الخاص: تسجيل موجّه في Nous، وSolar Mini 4.5 مجاناً أولاً، ثم اشتراكك في Nous مقابل $20 شهرياً، أو مفتاحك أو نموذجك المحلي.",
       plans: [
         {
           id: "free",
           name: "مجانية",
-          price: "0",
-          yearlyPrice: "0",
-          tagline: "جرّب حملة حقيقية واحدة",
+          price: String(PRICING.plans.free),
+          yearlyPrice: String(PRICING.yearlyMonthly.free),
+          tagline: "جرّب Jin بعميل محتمل حقيقي",
           features: [
-            "30 رصيداً لمرة واحدة",
-            "بريد إرسال واحد ومستخدم واحد",
-            "نموذج ذكاء اصطناعي مشمول خلال التجربة",
-            "تحمل الرسائل سطراً قصيراً: «أُرسلت عبر ليدجين»",
+            "عميل محتمل مجاني للتجربة، بلا حاجز دفع",
+            "أساسيات CRM وERP والبريد وتوليد العملاء",
+            "اربط Nous أو مفتاحك أو نموذجاً محلياً",
+            "كل رسالة تنتظر موافقتك",
           ],
           cta: "ابدأ مجاناً",
           featured: false,
@@ -632,11 +637,11 @@ export const landingContent = {
         {
           id: "personal",
           name: "شخصية",
-          price: "99",
-          yearlyPrice: "82",
+          price: String(PRICING.plans.personal),
+          yearlyPrice: String(PRICING.yearlyMonthly.personal),
           tagline: "لمندوب مبيعات واحد أو لصاحب المنشأة",
           features: [
-            "300 رصيد شهرياً",
+            "حجم بحث شهري لشخص واحد",
             "حتى 1,000 رسالة شهرياً من بريدك",
             "بريد إرسال واحد ومستخدم واحد",
             "نموذجك الخاص: مفتاح API أو اشتراك Nous أو نموذج محلي",
@@ -647,11 +652,11 @@ export const landingContent = {
         {
           id: "business",
           name: "أعمال",
-          price: "249",
-          yearlyPrice: "207",
+          price: String(PRICING.plans.business),
+          yearlyPrice: String(PRICING.yearlyMonthly.business),
           tagline: "لفريق مبيعات صغير",
           features: [
-            "900 رصيد شهرياً",
+            "حجم بحث شهري أعلى لفريق",
             "حتى 3,000 رسالة شهرياً",
             "3 عناوين بريد للإرسال و3 مستخدمين",
             "نموذجك الخاص: مفتاح API أو اشتراك Nous أو نموذج محلي",
@@ -662,11 +667,11 @@ export const landingContent = {
         {
           id: "agency",
           name: "وكالات",
-          price: "599",
-          yearlyPrice: "499",
+          price: String(PRICING.plans.agency),
+          yearlyPrice: String(PRICING.yearlyMonthly.agency),
           tagline: "للوكالات والفرق المتنامية",
           features: [
-            "2,500 رصيد شهرياً",
+            "أعلى حجم بحث شهري",
             "حتى 10,000 رسالة شهرياً",
             "10 عناوين بريد أو علامات تجارية و10 مستخدمين",
             "ربط عبر API وMCP بأدوات الذكاء الاصطناعي لديك",
@@ -677,27 +682,26 @@ export const landingContent = {
       ],
       enterprise: {
         name: "المنشآت الكبرى",
-        price: "تبدأ من 2,500 شهرياً",
-        body: "خادم مخصص وJin داخل المملكة، مع تسجيل دخول موحد ومستوى خدمة متفق عليه.",
+        price: `تبدأ من ${PRICING.enterpriseFromMonthly.toLocaleString()} ريال شهرياً`,
+        body: "إعداد مخصص، مع تسجيل دخول موحد ومستوى خدمة متفق عليه.",
         cta: "تواصل معنا",
       },
       selfHost: {
         name: "ترخيص الاستضافة الذاتية",
-        price: "799 لكل مستخدم سنوياً",
-        body: "شغّل ليدجين على خادمك وبنموذجك الخاص. يشمل التحديثات وتحديث قاعدة بيانات الشركات والدعم الفني.",
+        price: `${PRICING.selfHostPerSeatYear} ريال لكل مستخدم سنوياً`,
+        body: "شغّل ليدجين على خادمك وبنموذجك الخاص. يشمل التحديثات والدعم الفني.",
         status: "soon" as Status,
         lane: "L12.4",
       },
       addOns: {
         title: "إضافات",
         items: [
-          "رصيد إضافي: 100 رصيد بـ 39 ريالاً، أو 500 رصيد بـ 169 ريالاً",
           "بريد إرسال إضافي: 29 ريالاً شهرياً",
           "قناة واتساب: 49 ريالاً شهرياً. اختر منصة واتساب للأعمال الرسمية (تُحمَّل رسوم Meta على الرسائل بسعر التكلفة)، أو اربط رقمك برمز QR (بلا رسوم من Meta، لكنه ربط غير رسمي قد يعرّض الرقم للحظر من واتساب، وتتحمل أنت هذا الاحتمال)",
           "التحقق من السجل التجاري عبر «واثق»: بسعر التكلفة مع رسوم معالجة",
         ],
       },
-      desktopNote: "تطبيق ليدجين لسطح المكتب على ويندوز ولينكس مجاني التثبيت، ويعمل ضمن باقتك.",
+      desktopNote: "تطبيق ليدجين لسطح المكتب على ويندوز ولينكس قادم قريباً، وسيعمل ضمن باقتك.",
     },
 
     testimonials: {
@@ -712,31 +716,31 @@ export const landingContent = {
       items: [
         {
           q: "من أين يجد ليدجين الشركات وجهات الاتصال؟",
-          a: "من قاعدة بيانات تضم أكثر من 6,700 شركة سعودية، ومن البحث في الويب المفتوح، ومن مواقع الشركات نفسها. ومع كل جهة اتصال الصفحة التي وُجدت فيها. ولا يدخل ليدجين إلى لينكدإن أو أي موقع آخر باسمك، ولا يشتري بيانات الأشخاص ولا يبيعها.",
+          a: "يجد Jin الشركات مباشرة من الويب المفتوح ومواقع الشركات نفسها. لا توجد قاعدة بيانات شركات في ليدجين ولا تجميع للبيانات المكتشفة. ومع كل جهة اتصال الصفحة التي وُجدت فيها. ولا يدخل ليدجين إلى لينكدإن أو أي موقع آخر باسمك، ولا يشتري بيانات الأشخاص ولا يبيعها.",
         },
         {
           q: "هل أستطيع إرسال رسائل تسويقية باردة عبر ليدجين؟",
-          a: "ليس بالمعنى المعتاد. النظام في السعودية يشترط الحذر قبل التسويق لأي شخص، لذلك يرسل ليدجين أولاً رسالة قصيرة واحدة يستأذن فيها. أما العروض والمتابعات فلا تُرسل إلا بعد الموافقة.",
+          a: "ليس بالمعنى المعتاد. أنظمة البيانات تشترط الحذر قبل التسويق لأي شخص، لذلك يجهّز Jin أولاً رسالة قصيرة واحدة يستأذن فيها وتوافق عليها. أما العروض والمتابعات فلا تُرسل إلا بعد الموافقة.",
         },
         {
           q: "ماذا تشمل الباقة المجانية؟",
-          a: "30 رصيداً لمرة واحدة، تكفي لحملة حقيقية واحدة، ومعها نموذج ذكاء اصطناعي على حسابنا. ولا تحتاج إلى بطاقة ائتمانية.",
+          a: "عميل محتمل مجاني للتجربة قبل أي دفع، مع أساسيات CRM وERP والبريد وتوليد العملاء. اربط ذكاءك الخاص أولاً: التسجيل الموجّه في Nous يبدأ مجاناً على Solar Mini 4.5. ولا تحتاج إلى بطاقة.",
         },
         {
           q: "هل عليّ أن أدفع مقابل نموذج ذكاء اصطناعي؟",
-          a: "ليس خلال التجربة. بعدها تربط نموذجك الخاص: مفتاح API، أو اشتراكك في Nous Portal، أو نموذجاً مجانياً يعمل على جهازك. وتدفع لمزوّدك مباشرة.",
+          a: "يعمل Jin دائماً على ذكائك الخاص. التسجيل الموجّه في Nous Portal يبدأ مجاناً على Solar Mini 4.5. وعندما تقتنع، يشغّل اشتراكك الخاص في Nous مقابل $20 شهرياً نموذجاً أقوى. ومفتاح API أو نموذج محلي على جهازك يعملان أيضاً. وتدفع لمزوّدك مباشرة.",
         },
         {
           q: "أين تُحفظ بياناتي؟",
-          a: "بيانات العملاء في السعودية تُحفظ افتراضياً في منطقة سحابية داخل المملكة. وإن استضفت ليدجين بنفسك، تبقى البيانات كلها على خادمك.",
+          a: "احتفاظ صفري: لا يحفظ ليدجين بيانات الشركات أو الأشخاص المكتشفة. بيانات مساحة عملك تبقى لك، أنت جهة التحكم وليدجين جهة المعالجة. وإن استضفت ليدجين بنفسك، تبقى البيانات كلها على خادمك.",
         },
         {
-          q: "هل يمكنني استخدام ليدجين خارج السعودية، في قطر مثلاً؟",
-          a: "السعودية أولاً. لكل دولة أنظمتها، ولذلك لا نضيف أي دولة إلا بعد مراجعة محامٍ لأنظمتها، وإلى ذلك الحين لا يرسل ليدجين رسائل إليها أو منها. اسألنا عن قطر وبقية دول الخليج.",
+          q: "ما الدول التي يغطيها ليدجين؟",
+          a: "ليدجين مصمم لمنطقة الشرق الأوسط وشمال أفريقيا. لكل دولة أنظمتها، ولذلك لا يفتح الإرسال إلى دولة إلا بعد مراجعة أنظمتها. اسألنا عن دولتك.",
         },
         {
           q: "من يرسل الرسائل؟",
-          a: "أنت، من بريدك المرتبط بالمنصة، فتصلك الردود مباشرة.",
+          a: "أنت، من بريدك المرتبط بالمنصة، بعد موافقتك على الرسالة نفسها. ولا يرسل Jin من تلقاء نفسه أبداً. وتصلك الردود مباشرة.",
         },
         {
           q: "هل يمكنني الإلغاء؟",
@@ -751,23 +755,23 @@ export const landingContent = {
 
     finalCta: {
       title: "قد يكون عميلك القادم على بُعد محادثة واحدة.",
-      subtitle: "ابدأ مجاناً بـ 30 رصيداً، بلا بطاقة ائتمانية.",
+      subtitle: "ابدأ بعميل محتمل مجاني للتجربة، بلا بطاقة.",
       primary: "ابدأ مجاناً",
       secondary: "احجز عرضاً توضيحياً",
     },
 
     footer: {
-      tagline: "منصة الوصول إلى العملاء من الشركات، مصممة للسعودية.",
+      tagline: "CRM وERP وبريد وتوليد عملاء في منصة واحدة للمنطقة.",
       columns: [
         { title: "المنتج", links: ["كيف يعمل", "تعرّف على Jin", "الباقات", "التحميل"] },
         { title: "الشركة", links: ["من نحن", "تواصل معنا", "كن شريكاً"] },
         { title: "الأنظمة والسياسات", links: ["سياسة الخصوصية", "شروط الاستخدام", "اتفاقية معالجة البيانات", "سياسة ملفات تعريف الارتباط"] },
       ],
-      legalLine: "{{LEGAL_ENTITY_NAME_AR}} · سجل تجاري رقم {{CR_NUMBER}} · {{CITY_AR}}، المملكة العربية السعودية",
-      contact: "{{CONTACT_EMAIL}}",
+      legalLine: "",
+      contact: "",
       acknowledgement: "بُني Jin على Hermes Agent من Nous Research، المنشور بترخيص MIT. شكراً لـ Nous Research.",
       openSourceLink: "تراخيص البرمجيات مفتوحة المصدر",
-      copyright: "© {{YEAR}} {{LEGAL_ENTITY_NAME_AR}}. جميع الحقوق محفوظة.",
+      copyright: "© LeadJin. جميع الحقوق محفوظة.",
     },
   },
 } as const;

@@ -4,6 +4,7 @@
 // silently moved.
 import React, { useCallback, useEffect, useState } from 'react';
 import { CalendarDays, Plus, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { api, LeadJinApiError } from '@/src/api/client';
 
 interface LeadOption { lead_id: string; name?: string | null; company?: string | null; email?: string | null }
 
@@ -22,7 +23,6 @@ interface Props {
   leads: LeadOption[];
 }
 
-const api = (token: string) => ({ Authorization: `Bearer ${token}` });
 
 const toLocalInput = (iso: string) => {
   const d = new Date(iso);
@@ -33,7 +33,7 @@ const toLocalInput = (iso: string) => {
 
 const fmt = (iso: string) => {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return Number.isNaN(d.getTime()) ? '—' : `${d.toLocaleString('en-GB', { timeZone: 'Asia/Riyadh', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })} Asia/Riyadh`;
 };
 
 export const CalendarView: React.FC<Props> = ({ authToken, leads }) => {
@@ -50,14 +50,12 @@ export const CalendarView: React.FC<Props> = ({ authToken, leads }) => {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch('/api/calendar/events', { headers: api(authToken) });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      setEvents(Array.isArray(data) ? data : []);
+      const data = await api.get('/api/calendar/events');
+      setEvents(Array.isArray(data) ? data : data?.events ?? []);
       setLoadError(null);
     } catch (err: any) {
       setLoadError(err?.message || 'Could not load bookings.');
-      setEvents([]);
+      setEvents(null);
     }
   }, [authToken]);
 
@@ -75,50 +73,59 @@ export const CalendarView: React.FC<Props> = ({ authToken, leads }) => {
       setState('denied');
       return;
     }
+    const startMs = new Date(start).getTime();
+    const endMs = new Date(end).getTime();
+    if (!(endMs > startMs)) {
+      setConflict('End time must be after start time.');
+      setState('denied');
+      return;
+    }
+    const overlap = (events ?? []).some((b) => startMs < new Date(b.end_time).getTime() && endMs > new Date(b.start_time).getTime());
+    if (overlap) {
+      setConflict('That time overlaps an existing booking (Asia/Riyadh). Pick another time.');
+      setState('denied');
+      return;
+    }
     setState('saving');
     setConflict(null);
     setSuggestion(null);
     setMessage(null);
     try {
-      const res = await fetch('/api/calendar/book', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...api(authToken) },
-        body: JSON.stringify({
-          lead_id: leadId,
-          start_time: new Date(start).toISOString(),
-          end_time: new Date(end).toISOString(),
-          summary: summary.trim() || 'Discovery call',
-        }),
+      const data = await api.post('/api/calendar/book', {
+        lead_id: leadId,
+        start_time: new Date(start).toISOString(),
+        end_time: new Date(end).toISOString(),
+        summary: summary.trim() || 'Discovery call',
       });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok) {
+      if (data) {
         setState('done');
         setMessage(data.message || 'Booking confirmed.');
         await load();
         return;
       }
+    } catch (err) {
       setState('denied');
+      const data: any = err instanceof LeadJinApiError ? (err.body ?? {}) : {};
+      const durationMs = Math.max(0, new Date(end).getTime() - new Date(start).getTime());
       if (data.error === 'prayer_time_conflict') {
         setConflict(data.message || 'The time overlaps a prayer.');
         setSuggestion(data.suggested_time ? toLocalInput(data.suggested_time) : null);
-        if (data.suggested_time) setEnd(toLocalInput(new Date(new Date(data.suggested_time).getTime() + 30 * 60000).toISOString()));
+        if (data.suggested_time) setEnd(toLocalInput(new Date(new Date(data.suggested_time).getTime() + durationMs).toISOString()));
       } else if (data.error === 'lead_not_found') {
         setConflict('That lead no longer exists or is not in your workspace.');
-      } else if (data.error === 'Invalid date format' || data.error === 'End time must be after start time') {
-        setConflict(data.error);
+      } else if (err instanceof LeadJinApiError) {
+        setConflict(data.error || err.message || `Booking refused (HTTP ${err.status}).`);
       } else {
-        setConflict(data.error || `Booking refused (HTTP ${res.status}).`);
+        setConflict('Could not reach the server. No booking was created.');
       }
-    } catch {
-      setState('denied');
-      setConflict('Could not reach the server. No booking was created.');
     }
   };
 
   const useSuggestion = () => {
     if (!suggestion) return;
+    const durationMs = Math.max(0, new Date(end).getTime() - new Date(start).getTime());
     setStart(suggestion);
-    setEnd(toLocalInput(new Date(new Date(suggestion).getTime() + 30 * 60000).toISOString()));
+    setEnd(toLocalInput(new Date(new Date(suggestion).getTime() + durationMs).toISOString()));
     setConflict(null);
     setSuggestion(null);
   };
@@ -129,7 +136,7 @@ export const CalendarView: React.FC<Props> = ({ authToken, leads }) => {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h2 className="text-2xl md:text-3xl font-light tracking-tight">Calendar</h2>
-            <p className="type-caption font-mono uppercase tracking-widest opacity-40 mt-1">Bookings and meeting requests</p>
+            <p className="type-caption font-mono uppercase tracking-widest opacity-40 mt-1">Bookings and meeting requests, times in Asia/Riyadh</p>
           </div>
           <button type="button" onClick={() => void load()} className="px-4 py-2 rounded-full glass text-xs font-bold uppercase tracking-widest opacity-70 hover:opacity-100">
             Refresh

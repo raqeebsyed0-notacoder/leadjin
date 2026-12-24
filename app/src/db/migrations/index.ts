@@ -6,6 +6,7 @@ import { migration as tenantJurisdiction } from './0004_tenant_jurisdiction';
 import { migration as retentionAudit } from './0005_retention_audit';
 import { migration as bootRequiredColumns } from './0006_boot_required_columns';
 import { migration as leadsTenantNotNull } from './0007_leads_tenant_not_null';
+import { migration as p1TenancyAuth } from './0008_p1_tenancy_auth';
 
 /**
  * L0.5 / L1.10 / L1.11 / L2.5 — Migration registry, ordered by version.
@@ -19,4 +20,5 @@ export const MIGRATIONS: ReadonlyArray<Migration> = [
   retentionAudit,
   bootRequiredColumns,
   leadsTenantNotNull,
+  p1TenancyAuth,
 ];

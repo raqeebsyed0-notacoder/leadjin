@@ -8,7 +8,7 @@ LEADJIN is a world-class, autonomous intelligence engine designed to transform r
 ### 🏛 The 6 Pillars of Sovereignty
 
 1. **Intelligence Harvesting (The Brain)**
-   - Powered by **Gemini 3.1 Pro** and **2.5 Flash**.
+   - Powered by **Jin 3.1 Pro** and **2.5 Flash**.
    - Real-time enrichment of leads using deep-web intelligence.
    - Automated "Pain Signal" detection to identify high-intent prospects.
 
@@ -46,7 +46,7 @@ LEADJIN is a world-class, autonomous intelligence engine designed to transform r
 - **Animations**: Framer Motion (Motion.js) for "Vantablack" fluid transitions.
 - **Backend**: Node.js + Express (TSX Runtime).
 - **Database**: Better-SQLite3 (Persistent, local, high-speed).
-- **AI SDK**: `@google/genai` (Direct integration with Gemini 3 series).
+- **AI SDK**: `@google/jinmodel` (Direct integration with Jin 3 series).
 - **PDF Engine**: `html2canvas` + `jsPDF` with custom theme-aware rendering logic.
 
 ---
@@ -63,7 +63,7 @@ LEADJIN is designed to feel like a high-end scientific instrument combined with 
 
 #### Environment Variables (.env)
 Required for full system functionality:
-- `GEMINI_API_KEY`: The core intelligence driver.
+- `USER_MODEL_API_KEY`: The core intelligence driver.
 - `SMTP_HOST/USER/PASS`: For automated outreach.
 - `GOOGLE_CALENDAR_ID`: For meeting synchronization.
 

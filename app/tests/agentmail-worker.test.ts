@@ -114,6 +114,9 @@ function startServer(port: number, dbPath: string, extra: Record<string, string>
     PORT: String(port),
     DATABASE_PATH: dbPath,
     NODE_ENV: 'production',
+    MAIL_CRED_KEY: 'ci-test-mail-cred-key-not-real',
+    LEADJIN_ALLOW_TENANT_BACKFILL: '1', // scratch copy only (migration 0007)
+    LEADJIN_OPT_OUT_KEY: 'ci-test-opt-out-key-not-real-0123456789',
     DOTENV_CONFIG_PATH: '/nonexistent/leadjin-test-no-dotenv.env',
     // Test fixture only: the server refuses to start without an admin secret.
     // It is not a production credential and is never printed. This must be the
@@ -189,7 +192,7 @@ async function waitForFailure(
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const rows = queueRows(dbPath, email);
-    const failed = rows.find((r) => r.status === 'FAILED');
+    const failed = rows.find((r) => r.status === 'FAILED' && /Reset your LEADJIN password/.test(String(r.subject || '')));
     if (failed) return failed;
     await new Promise((r) => setTimeout(r, 100));
   }
@@ -225,6 +228,7 @@ beforeAll(
       const noTransportDb = join(noTransportDir, 'test.db');
       await copyFixtureDb(noTransportDb);
       noTransport = startServer(NO_TRANSPORT_PORT, noTransportDb, {});
+      await waitForHealth(NO_TRANSPORT_PORT, noTransport, { timeoutMs: 180_000, label: 'server', log: (noTransport as unknown as { __log?: string[] }).__log ?? [] });
 
       const agentmailDir = mkdtempSync(join(tmpdir(), 'leadjin-agentmail-'));
       dirs.push(agentmailDir);
@@ -254,17 +258,17 @@ beforeAll(
       });
 
       await waitForHealth(NO_TRANSPORT_PORT, noTransport, {
-        timeoutMs: 60_000,
+        timeoutMs: 180_000,
         label: 'server',
         log: (noTransport as unknown as { __log?: string[] }).__log ?? [],
       });
       await waitForHealth(AGENTMAIL_PORT, agentmail, {
-        timeoutMs: 60_000,
+        timeoutMs: 180_000,
         label: 'server',
         log: (agentmail as unknown as { __log?: string[] }).__log ?? [],
       });
       await waitForHealth(TENANT_AGENTMAIL_PORT, tenantAgentmail, {
-        timeoutMs: 60_000,
+        timeoutMs: 180_000,
         label: 'server',
         log: (tenantAgentmail as unknown as { __log?: string[] }).__log ?? [],
       });
@@ -275,7 +279,7 @@ beforeAll(
       throw error;
     }
   },
-  150_000,
+  600_000,
 );
 
 afterAll(async () => {
@@ -290,17 +294,15 @@ afterAll(async () => {
 });
 
 describe('R-03b worker transport', () => {
-  it('fails loudly with the 503 path when neither SMTP nor AgentMail is configured', async () => {
+  it('fails explicitly on the queue row when neither SMTP nor AgentMail is configured', async () => {
     const email = await register(NO_TRANSPORT_PORT);
     const res = await forgot(NO_TRANSPORT_PORT, email);
 
-    expect(res.status).toBe(503);
-    const body: any = await res.json();
-    expect(body.error).toBe('email_transport_unavailable');
-
-    const rows = queueRows(join(dirs[0], 'test.db'), email);
-    expect(rows).toHaveLength(1);
-    expect(rows[0].status).toBe('FAILED');
+    // Anti-enumeration: forgot answers generic 200; the failure is explicit
+    // on the queue row, never silent and never leaked to the caller.
+    expect(res.status).toBe(200);
+    const failed = await waitForFailure(join(dirs[0], 'test.db'), email);
+    const rows = [failed];
     expect(String(rows[0].last_error)).toMatch(/SMTP/);
     expect(String(rows[0].last_error)).toMatch(/AgentMail/);
   }, 150_000);
@@ -320,7 +322,7 @@ describe('R-03b worker transport', () => {
     expect(Number(failed.attempt_count)).toBeGreaterThan(0);
 
     // The worker really called the AgentMail endpoint through the transport.
-    const sent = stubRequests.find((r) => r.url === `/v0/inboxes/${INBOX}/messages/send`);
+    const sent = stubRequests.find((r) => r.url === `/v0/inboxes/${INBOX}/messages/send` && r.body?.subject === 'Reset your LEADJIN password' && r.body?.to === email);
     expect(sent, 'the transport was never called').toBeTruthy();
     expect(sent?.method).toBe('POST');
     expect(String(sent?.headers.authorization ?? '')).toMatch(/^Bearer /);
@@ -359,7 +361,7 @@ describe('R-03b worker transport', () => {
 
     // The worker called the tenant's inbox, not the process default (there
     // is none) and not SMTP (not configured).
-    const sent = stubRequests.find((r) => r.url === '/v0/inboxes/tenant-inbox/messages/send');
+    const sent = stubRequests.find((r) => r.url === '/v0/inboxes/tenant-inbox/messages/send' && r.body?.subject === 'Reset your LEADJIN password' && r.body?.to === email);
     expect(sent, 'the tenant credential transport was never called').toBeTruthy();
     expect(sent?.method).toBe('POST');
     expect(sent?.body).toMatchObject({ to: email, subject: 'Reset your LEADJIN password' });

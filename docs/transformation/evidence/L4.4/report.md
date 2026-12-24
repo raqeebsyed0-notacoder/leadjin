@@ -41,7 +41,7 @@ Implementation (committed `4ac47ca`, repaired in `1abe362`):
   `topUpItem` no longer writes the missing `reserved_micro_usd` column (it bumps
   `estimate_micro_usd` and lets `consume` hold the budget row); new
   `reservationSpendMicroUsd` reads the ledger sum for a batch's actual spend.
-- `src/services/genaiClient.ts` — `runWithItemBudget` scopes each model call to the
+- `src/services/userBrainClient.ts` — `runWithItemBudget` scopes each model call to the
   item (unchanged from the implementation commit).
 - `server.ts` — both bulk routes route through `runBulkItems`; the 402 body maps the
   budget fields and credit fields; the v2 bulk body now echoes `idempotencyKey` on

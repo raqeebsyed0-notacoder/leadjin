@@ -135,7 +135,7 @@ would be the SSRF hole the lane closes. BYOK to a public endpoint is unaffected.
   this lane's named scope): `contactEnrichment.fetchPageText`/`confirmEmailOnPage`,
   `sovereignVerifier.crossReferenceLinkedIn`, `huntOrchestrator.jinaCorroborate`,
   `agentReachLeg.tryDirect`/`tryJina`, and the model chat endpoints
-  `brainSlot.ts:114` / `genaiClient.ts:175` (the connection test is guarded; the
+  `brainSlot.ts:114` / `userBrainClient.ts:175` (the connection test is guarded; the
   generation path that reuses the user-configured `baseUrl` is not).
 - Fixed-host provider/internal endpoints left untouched by design (public hosts
   keep working): `placesDiscovery`, `wathqService`, `waterfallEnrichment`,

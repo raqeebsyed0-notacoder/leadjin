@@ -1,6 +1,6 @@
 import { motion } from 'motion/react';
 import { CheckCircle2 } from 'lucide-react';
-import type { LeadjinLead } from '../services/geminiService';
+import type { LeadjinLead } from '../services/leadGeneration';
 
 interface MobileLeadCardProps {
   lead: LeadjinLead;

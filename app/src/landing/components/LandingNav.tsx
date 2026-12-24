@@ -32,9 +32,9 @@ export const LandingNav: React.FC<LandingNavProps> = ({
   };
 
   return (
-    <nav className="fixed top-0 left-0 right-0 z-50 h-[60px] flex items-center px-4 md:px-10 glass border-b border-app-border/50">
-      <a href="#top" className="text-sm font-medium tracking-[0.35em] uppercase text-app-text no-underline shrink-0">
-        L E A D J I N
+    <nav className="fixed top-0 inset-x-0 z-50 min-h-[60px] flex items-center gap-2 px-3 sm:px-4 md:px-10 glass border-b border-app-border/50 overflow-x-clip">
+      <a href="#top" className="shrink-0 min-w-0" aria-label="LeadJin home">
+        <img src={darkMode ? '/leadjin-logo-white.png' : '/leadjin-logo-black.png'} alt="LeadJin" className="h-7 sm:h-8 w-auto max-w-[120px] sm:max-w-[170px] object-contain" />
       </a>
 
       <div className="hidden md:flex items-center gap-7 mx-auto">
@@ -49,10 +49,10 @@ export const LandingNav: React.FC<LandingNavProps> = ({
         ))}
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5 sm:gap-2 ms-auto shrink-0">
         <button
           onClick={() => setLanguage(language === 'en' ? 'ar' : 'en')}
-          className="w-9 h-9 rounded-lg border border-app-border bg-app-surface text-app-text text-sm hover:border-app-text/30 transition-all"
+          className="min-w-11 h-11 px-2 rounded-lg border border-app-border bg-app-surface text-app-text text-sm hover:border-app-text/30 transition-all"
           aria-label={language === 'en' ? 'Switch to Arabic' : 'Switch to English'}
         >
           {t.nav.languageSwitch}

@@ -142,9 +142,9 @@ Replace the "coming soon" stubs with the real OAuth flow:
 - "Connect Gmail Account" button → fetches `GET /api/auth/google` to get OAuth URL, opens popup: `window.open(data.url, 'google_auth', 'width=600,height=700')`
 - Listen for popup close and check connection status
 
-**Gemini API Key entry** (for non-founder accounts):
+**Jin API Key entry** (for non-founder accounts):
 - Input field for API key
-- Save to `PUT /api/user/profile` with `gemini_api_key` field
+- Save to `PUT /api/user/profile` with `user_model_api_key` field
 
 Props needed: `authToken`, `gmailConnected`, `setGmailConnected`, `gmailEmail`, `gmailName`, `currentUser`, `onNotify`
 

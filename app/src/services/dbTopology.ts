@@ -15,6 +15,7 @@ import {
   PRODUCTION_DB_PATH,
   RUNTIME_DB_PATH,
   resolveDataDir,
+  resolveSingleDbPath,
 } from './appPaths.js';
 
 // All runtime paths come from appPaths.ts (LEADJIN_DATA_DIR,
@@ -375,5 +376,40 @@ export function importProductionHistory(options: ImportOptions = {}): ImportResu
     return result;
   } finally {
     db.close();
+  }
+}
+
+/**
+ * P6-03: single runtime connection helper. One open handle per resolved
+ * path, reused by server/hunt/workers instead of `new Database(dbPath)`
+ * per hunt (never closed). Wiring: server.ts and leadDiscoveryPipeline.ts
+ * replace their own construction with openRuntimeDb(resolveSingleDbPath()).
+ */
+const runtimeConnections = new Map<string, Database.Database>();
+
+export function openRuntimeDb(
+  dbPath: string = resolveSingleDbPath(),
+  options: Record<string, unknown> = {},
+): Database.Database {
+  const resolved = path.resolve(dbPath);
+  const existing = runtimeConnections.get(resolved);
+  if (existing && (existing as unknown as {open:boolean}).open) return existing;
+  const db = new Database(resolved, options as never);
+  runtimeConnections.set(resolved, db);
+  return db;
+}
+
+export function runtimeDbConnectionCount(): number {
+  return [...runtimeConnections.values()].filter((db) => (db as unknown as {open:boolean}).open).length;
+}
+
+/** Close one runtime handle (or all when no path given). Idempotent. */
+export function closeRuntimeDb(dbPath?: string): void {
+  const targets = dbPath
+    ? [[path.resolve(dbPath), runtimeConnections.get(path.resolve(dbPath))] as const]
+    : [...runtimeConnections.entries()];
+  for (const [resolved, db] of targets) {
+    if (db && (db as unknown as {open:boolean}).open) db.close();
+    runtimeConnections.delete(resolved);
   }
 }

@@ -3,7 +3,26 @@
  * Auth-aware: stores Bearer token in chrome.storage, passes it on all API calls.
  */
 
-const API_BASE = 'http://localhost:3001';
+
+const DEFAULT_API_BASE = 'http://localhost:3001';
+
+/** P6-11: API base is user-configured (chrome.storage leadjinApiBase),
+ * never a hardcoded production origin. https anywhere, http only for
+ * localhost dev. Credentials, query and fragment are rejected. */
+function validateApiBase(raw) {
+  try {
+    const url = new URL(String(raw || '').trim());
+    const isLocal = ['localhost', '127.0.0.1'].includes(url.hostname);
+    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLocal)) return null;
+    if (url.username || url.password || url.search || url.hash) return null;
+    return url.origin + url.pathname.replace(/\/+$/, '');
+  } catch { return null; }
+}
+
+async function resolveApiBase() {
+  const { leadjinApiBase } = await chrome.storage.local.get('leadjinApiBase');
+  return validateApiBase(leadjinApiBase) || DEFAULT_API_BASE;
+}
 
 async function getToken() {
   const { leadjinToken } = await chrome.storage.local.get('leadjinToken');
@@ -19,7 +38,8 @@ async function apiFetch(path, options = {}) {
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   
   try {
-    const res = await fetch(`${API_BASE}${path}`, {
+    const apiBase = await resolveApiBase();
+    const res = await fetch(`${apiBase}${path}`, {
       ...options,
       signal: controller.signal,
       headers: {
@@ -65,6 +85,7 @@ function showLoginView() {
       <input id="email" type="email" placeholder="Email" style="width:100%;padding:10px 12px;background:rgba(49,130,206,0.08);border:1px solid rgba(49,130,206,0.2);border-radius:8px;color:#fff;font-size:12px;margin-bottom:8px;outline:none;box-sizing:border-box;" />
       <input id="password" type="password" placeholder="Password" style="width:100%;padding:10px 12px;background:rgba(49,130,206,0.08);border:1px solid rgba(49,130,206,0.2);border-radius:8px;color:#fff;font-size:12px;margin-bottom:12px;outline:none;box-sizing:border-box;" />
       <button id="login-btn" style="width:100%;padding:11px;background:#3182ce;color:#fff;border:none;border-radius:8px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.15em;cursor:pointer;">Sign In</button>
+      <input id="api-base" type="url" placeholder="API base (https://your-leadjin.example)" style="width:100%;padding:10px 12px;background:rgba(49,130,206,0.08);border:1px solid rgba(49,130,206,0.2);border-radius:8px;color:#fff;font-size:12px;margin-bottom:8px;outline:none;box-sizing:border-box;" />
       <p id="login-error" style="font-size:10px;color:#ef4444;margin-top:8px;text-align:center;display:none;"></p>
     </div>
   `;
@@ -77,11 +98,21 @@ function showLoginView() {
 
     if (!email || !password) { errEl.textContent = 'Enter email and password.'; errEl.style.display = 'block'; return; }
 
+    const apiBaseInput = document.getElementById('api-base').value.trim();
+    if (apiBaseInput) {
+      const validated = validateApiBase(apiBaseInput);
+      if (!validated) { errEl.textContent = 'API base must be https (http only for localhost).'; errEl.style.display = 'block'; return; }
+      const origin = new URL(validated).origin + '/*';
+      const granted = await chrome.permissions.request({ origins: [origin] }).catch(() => false);
+      if (!granted) { errEl.textContent = 'Host permission for that API base was not granted.'; errEl.style.display = 'block'; return; }
+      await chrome.storage.local.set({ leadjinApiBase: validated });
+    }
     btn.textContent = 'Signing in...';
     btn.disabled = true;
 
     try {
-      const res = await fetch(`${API_BASE}/api/auth/login`, {
+      const apiBase = await resolveApiBase();
+      const res = await fetch(`${apiBase}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
@@ -125,7 +156,7 @@ async function showDashboardView() {
         <button id="logout-btn" style="background:none;border:none;color:rgba(255,255,255,0.3);font-size:9px;cursor:pointer;text-transform:uppercase;letter-spacing:0.1em;">Sign out</button>
       </div>
     `;
-    document.getElementById('open-app').addEventListener('click', () => chrome.tabs.create({ url: API_BASE }));
+    document.getElementById('open-app').addEventListener('click', () => resolveApiBase().then((apiBase) => chrome.tabs.create({ url: apiBase })));
     document.getElementById('logout-btn').addEventListener('click', async () => {
       await chrome.storage.local.remove('leadjinToken');
       showLoginView();

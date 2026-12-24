@@ -27,13 +27,31 @@ export function ensureTenantSchema(db: Db): { tables: string[]; added: string[] 
   db.exec(`
     CREATE TABLE IF NOT EXISTS client_workspaces (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      slug TEXT NOT NULL UNIQUE,
+      slug TEXT NOT NULL,
       name TEXT NOT NULL,
       user_id INTEGER NOT NULL,
-      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (user_id, slug)
     );
     CREATE INDEX IF NOT EXISTS idx_workspaces_user ON client_workspaces (user_id);
   `);
+  // P1-01: legacy tables made slug globally UNIQUE, so one tenant claiming
+  // another's slug renamed/returned the victim workspace. Rebuild preserving
+  // every column/row; uniqueness becomes per-owner. No rows merge: the old
+  // global constraint already guaranteed (user_id, slug) uniqueness.
+  const wsSql = (db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='client_workspaces'").get() as {sql:string}|undefined)?.sql || '';
+  if (/slug\s+TEXT\s+NOT\s+NULL\s+UNIQUE/i.test(wsSql)) {
+    const cols = db.prepare('PRAGMA table_info(client_workspaces)').all() as Array<{name:string;type:string;notnull:number;dflt_value:string|null;pk:number}>;
+    const defs = cols.map((c)=>`"${c.name}" ${c.type||'TEXT'}${c.pk?' PRIMARY KEY':''}${c.notnull&&!c.pk?' NOT NULL':''}${c.dflt_value!=null?` DEFAULT ${c.dflt_value}`:''}`).join(', ');
+    const list = cols.map((c)=>`"${c.name}"`).join(', ');
+    db.transaction(()=>{
+      db.exec(`CREATE TABLE client_workspaces__p1 (${defs}, UNIQUE (user_id, slug))`);
+      db.prepare(`INSERT INTO client_workspaces__p1 (${list}) SELECT ${list} FROM client_workspaces`).run();
+      db.exec('DROP TABLE client_workspaces');
+      db.exec('ALTER TABLE client_workspaces__p1 RENAME TO client_workspaces');
+      db.exec('CREATE INDEX IF NOT EXISTS idx_workspaces_user ON client_workspaces (user_id)');
+    })();
+  }
 
   const added: string[] = [];
   for (const table of TENANT_TABLES) {
@@ -47,7 +65,7 @@ export function ensureTenantSchema(db: Db): { tables: string[]; added: string[] 
       added.push(table);
     }
   }
-  db.exec('CREATE INDEX IF NOT EXISTS idx_leads_tenant ON leads (tenant_id)');
+  if (db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='leads'").get()) db.exec('CREATE INDEX IF NOT EXISTS idx_leads_tenant ON leads (tenant_id)');
   return { tables: [...TENANT_TABLES], added };
 }
 
@@ -57,9 +75,9 @@ export function createWorkspace(db: Db, input: { slug: string; name: string; use
   if (!/^[a-z0-9][a-z0-9-]{1,31}$/.test(slug)) throw new Error('slug must be lowercase letters, digits or hyphens');
   db.prepare(
     `INSERT INTO client_workspaces (slug, name, user_id) VALUES (?, ?, ?)
-     ON CONFLICT(slug) DO UPDATE SET name = excluded.name`,
+     ON CONFLICT(user_id, slug) DO UPDATE SET name = excluded.name`,
   ).run(slug, input.name, input.userId);
-  const row = db.prepare('SELECT * FROM client_workspaces WHERE slug = ?').get(slug) as Workspace;
+  const row = db.prepare('SELECT * FROM client_workspaces WHERE slug = ? AND user_id = ?').get(slug, input.userId) as Workspace;
   return row;
 }
 
@@ -119,7 +137,12 @@ export function assertSameWorkspace(workspaceId: number, row: { tenant_id?: numb
 
 export function assignLeadToWorkspace(db: Db, leadId: string, workspaceId: number): boolean {
   ensureTenantSchema(db);
-  const info = db.prepare('UPDATE leads SET tenant_id = ? WHERE lead_id = ?').run(workspaceId, leadId);
+  // Never steal: only an unassigned lead may be claimed, and only once.
+  const already = db.prepare('SELECT 1 FROM leads WHERE lead_id = ? AND tenant_id = ?').get(leadId, workspaceId);
+  if (already) return true;
+  const unassigned = db.prepare('SELECT COUNT(*) AS c FROM leads WHERE lead_id = ? AND tenant_id IS NULL').get(leadId) as { c: number };
+  if (unassigned.c !== 1) return false;
+  const info = db.prepare('UPDATE leads SET tenant_id = ? WHERE lead_id = ? AND tenant_id IS NULL').run(workspaceId, leadId);
   return info.changes === 1;
 }
 

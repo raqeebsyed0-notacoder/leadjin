@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 import { analyzeVisionAlignment } from './outreach-writer.js';
-import { getGenAI } from './genaiClient.js';
+import { getJinModel } from './userBrainClient.js';
 
 export interface LeadForEnrichment {
   lead_id: string;
@@ -58,10 +58,10 @@ export async function enrichLeadSuggestions(
 
     if (opts.majlisMode) {
       try {
-        const genAI = getGenAI();
+        const jinModel = getJinModel();
         const prompt =
           `Give exactly 3 short, practical cultural tips (one per line, max 12 words each) for a first business meeting with ${company} in Saudi Arabia. No numbering, no preamble.`;
-        const result = await genAI.models.generateContent({
+        const result = await jinModel.models.generateContent({
           model: 'flash',
           contents: prompt,
         });

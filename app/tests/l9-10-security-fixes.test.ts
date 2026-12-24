@@ -4,7 +4,7 @@
  * Boots the real app in-process (LJ-010 harness: no listener, no port, no
  * live DB — a throwaway file DB in the OS temp dir) and drives the public
  * HTTP surface with supertest. The only seam is the generative client: the
- * classification must not call a provider in these tests, so genaiClient is
+ * classification must not call a provider in these tests, so userBrainClient is
  * mocked with a canned reply. Everything else — routing, auth, ownership,
  * the seed route, the webhook token check — is production code.
  *
@@ -19,7 +19,7 @@ import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const genai = vi.hoisted(() => ({
+const jinmodel = vi.hoisted(() => ({
   calls: 0 as number,
   payload: {
     category: 'INTERESTED',
@@ -28,22 +28,22 @@ const genai = vi.hoisted(() => ({
   } as Record<string, unknown>,
 }));
 
-vi.mock('../src/services/genaiClient.js', async (importOriginal) => {
+vi.mock('../src/services/userBrainClient.js', async (importOriginal) => {
   const actual: any = await importOriginal();
   // Keep every real export; only the model call is answered locally so the
   // harness never touches a provider. The client stand-in exposes the one
   // member the classification path uses; other app code keeps the real
-  // module exports (this factory must not call the real getGenAI, which in
+  // module exports (this factory must not call the real getJinModel, which in
   // production throws when no model is configured).
   const fakeClient = {
     models: {
       generateContent: async () => {
-        genai.calls += 1;
-        return { text: JSON.stringify(genai.payload) };
+        jinmodel.calls += 1;
+        return { text: JSON.stringify(jinmodel.payload) };
       },
     },
   };
-  return { ...actual, getGenAI: () => fakeClient };
+  return { ...actual, getJinModel: () => fakeClient };
 });
 
 // Spy on the MCP module's timing-safe hex comparator so the webhook test can
@@ -128,7 +128,7 @@ describe('L9.10 (a) cross-tenant classify-reply', () => {
     expect(foreign.status, 'foreign lead must be refused').toBe(404);
     expect(foreign.body).toEqual({ error: 'Lead not found' });
     expect(snapshot('alice-lead-1'), 'foreign lead row must be unchanged').toEqual(before);
-    expect(genai.calls, 'no provider call for a foreign lead').toBe(0);
+    expect(jinmodel.calls, 'no provider call for a foreign lead').toBe(0);
 
     const unknown = await classify(bob.token, 'lead-that-does-not-exist');
     expect(unknown.status, 'unknown id must match the foreign id status').toBe(foreign.status);

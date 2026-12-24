@@ -61,15 +61,30 @@
       .replace(/\/$/, '')       // Remove trailing slash
       .replace(/\//g, '_');     // Replace any remaining slashes with underscores
 
+    const sourceUrl = `${window.location.origin}${window.location.pathname}`;
     return {
       lead_id: `li_${pathId}`,
       name,
       title,
       company,
-      linkedin: window.location.href,
+      linkedin: sourceUrl,
       source: 'linkedin_extension',
-      lead_score: 50,
       status: 'NEW',
+      // P6-11 capture provenance: what was read, where, when, by which
+      // build. No invented lead_score; scoring is a server decision.
+      capture_provenance: {
+        source: 'linkedin_extension',
+        source_url: sourceUrl,
+        captured_at: new Date().toISOString(),
+        capture_method: 'manual_profile_button',
+        extension_version: chrome.runtime.getManifest().version,
+        field_sources: {
+          name: 'linkedin_profile_dom',
+          title: 'linkedin_profile_dom',
+          company: 'linkedin_profile_dom',
+          linkedin: 'profile_url',
+        },
+      },
     };
   }
 

@@ -12,7 +12,7 @@
 1. **DO NOT modify `enrichmentEngine.ts`** — that's the orchestrator, Claude owns it.
 2. **DO NOT change any API endpoint signatures** in `server.ts` — the frontend depends on them.
 3. **DO NOT add new npm dependencies** — use only what's already in package.json + Node.js built-ins.
-4. **DO NOT change the Gemini prompt** in `socialIntelligence.ts` or `enrichmentEngine.ts` — those are tuned and tested.
+4. **DO NOT change the Jin prompt** in `socialIntelligence.ts` or `enrichmentEngine.ts` — those are tuned and tested.
 5. **Test every change** by running: `curl -s -X POST http://localhost:3001/api/leads/enrich-v2 -H "Content-Type: application/json" -H "Authorization: Bearer TOKEN" -d '{"name":"TEST NAME","company":"TEST COMPANY","domain":"test.com"}'`
 6. **Keep all console.log prefixes** as `[ServiceName]` format — e.g. `[EmailVerifier]`, `[PhoneDiscovery]`.
 7. **Every function must handle errors gracefully** — return null/empty, never throw.
@@ -25,14 +25,14 @@
 ```
 src/services/emailVerifier.ts         — SMTP verification + pattern learning
 src/services/phoneDiscovery.ts        — Website scraping + WhatsApp verification  
-src/services/socialIntelligence.ts    — Response parsing only (NOT the Gemini prompt)
+src/services/socialIntelligence.ts    — Response parsing only (NOT the Jin prompt)
 src/services/transliterationEngine.ts — Arabic name handling
 ```
 
 **DO NOT TOUCH:**
 ```
 src/services/enrichmentEngine.ts      — Claude owns this
-src/services/geminiService.ts         — Harvest service, separate system
+src/services/leadGeneration.ts         — Harvest service, separate system
 server.ts                             — Only Claude modifies API routes
 ```
 
@@ -42,15 +42,15 @@ server.ts                             — Only Claude modifies API routes
 
 **File:** `src/services/socialIntelligence.ts`
 
-**Problem:** LinkedIn URLs are found only 10% of the time. The Gemini response often contains LinkedIn URLs but the parser misses them.
+**Problem:** LinkedIn URLs are found only 10% of the time. The Jin response often contains LinkedIn URLs but the parser misses them.
 
 **What to do:**
-1. In `parseGeminiResponse()`, improve LinkedIn extraction:
+1. In `parseJinResponse()`, improve LinkedIn extraction:
    - Search the ENTIRE response text for `linkedin.com/in/` URLs, not just the SUMMARY block
    - Handle URLs that are split across lines or have trailing punctuation
    - Handle both `www.linkedin.com` and `linkedin.com` and `sa.linkedin.com`
 2. Add a dedicated LinkedIn search fallback at the end of `mineSocialProfiles()`:
-   - If no LinkedIn URL was found from Gemini, do a DuckDuckGo search:
+   - If no LinkedIn URL was found from Jin, do a DuckDuckGo search:
    ```typescript
    const ddgUrl = `https://html.duckduckgo.com/html/?q=site:linkedin.com/in+"${name}"+"${company}"`;
    const res = await fetch(ddgUrl, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(5000) });
@@ -63,19 +63,19 @@ server.ts                             — Only Claude modifies API routes
 
 ---
 
-## TASK 2: Add Retry Logic for Gemini Timeouts
+## TASK 2: Add Retry Logic for Jin Timeouts
 
 **File:** `src/services/socialIntelligence.ts`
 
 **Problem:** 4 out of 48 leads (8%) timed out with empty responses. No retry.
 
 **What to do:**
-1. In `mineSocialProfiles()`, wrap the Gemini call in a retry loop:
+1. In `mineSocialProfiles()`, wrap the Jin call in a retry loop:
    - Max 2 retries (3 attempts total)
    - Wait 2 seconds between retries
    - On timeout/empty response, retry
    - On actual error (auth, quota), don't retry
-2. Add a timeout to the Gemini call itself:
+2. Add a timeout to the Jin call itself:
    ```typescript
    const controller = new AbortController();
    const timeout = setTimeout(() => controller.abort(), 60000); // 60s max
@@ -101,7 +101,7 @@ server.ts                             — Only Claude modifies API routes
    }
    ```
 2. In `findEmailByPermutation()`, skip any permutation where the email after `@` has a truncated TLD (less than 2 chars after the last dot).
-3. Also add this check in `socialIntelligence.ts` `parseGeminiResponse()` — if the extracted email has a truncated domain, try to fix it:
+3. Also add this check in `socialIntelligence.ts` `parseJinResponse()` — if the extracted email has a truncated domain, try to fix it:
    - `.com.s` → `.com.sa`
    - `.co.` → `.com` or discard
    - Ends with `.` → strip trailing dot

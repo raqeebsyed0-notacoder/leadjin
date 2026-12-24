@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import request from 'supertest';
 import Database from 'better-sqlite3';
 import { resolve } from 'path';
+import { debitEnrichmentBatch, initEnrichmentCredits, InsufficientEnrichmentCreditsError } from '../src/enrichmentCredits';
 
 /**
  * R-11 — enrich-v2/bulk must not hand out enriched results for free.
@@ -16,9 +17,9 @@ import { resolve } from 'path';
  * open a private scratch database.
  */
 
-const API_URL = process.env.API_URL || 'http://localhost:3151';
+const API_URL = process.env.LEADJIN_TEST_API_URL || process.env.API_URL || 'http://localhost:3151';
 const DB_PATH =
-  process.env.TEST_DB_PATH ||
+  process.env.LEADJIN_TEST_DB_PATH || process.env.TEST_DB_PATH ||
   process.env.DATABASE_PATH ||
   resolve(__dirname, '../data/test-gate1.db');
 
@@ -94,10 +95,11 @@ function bulkLedger(userId: number): LedgerRow[] {
   }
 }
 
-/** Seed the pre-built person cache so enrichLead hits layer 0b (precrawl_cache). */
+/** Seed a legacy pooled person row: zero retention means it must never deliver. */
 function seedPersonCache(name: string, domain: string, email: string): void {
   const db = openDb();
   try {
+    db.exec(`CREATE TABLE IF NOT EXISTS person_cache (name TEXT, title TEXT, company_name TEXT, domain TEXT, email TEXT, email_verified INTEGER, linkedin_url TEXT, phone TEXT, city TEXT, industry TEXT, crawled_at TEXT, PRIMARY KEY(name, domain))`);
     db.prepare(
       `INSERT OR REPLACE INTO person_cache
          (name, title, company_name, domain, email, email_verified, linkedin_url, phone, city, industry, crawled_at)
@@ -115,6 +117,17 @@ function leadFor(marker: string, letter: 'A' | 'B') {
     company: letter === 'A' ? 'Acme Test Co' : 'Beta Test Co',
     domain,
   };
+}
+
+
+/** Delivered-field debit math, proven on an in-memory ledger (mock data only). */
+function debitDeliveredBatch() {
+  const mem = new Database(':memory:');
+  mem.exec(`CREATE TABLE users (id INTEGER PRIMARY KEY, enrichment_credits INTEGER, enrichment_credits_used INTEGER);
+    CREATE TABLE credit_transactions (id INTEGER PRIMARY KEY, user_id INTEGER, amount INTEGER, balance_after INTEGER, type TEXT, description TEXT, reference_id TEXT);
+    INSERT INTO users VALUES (1, 10, 0);`);
+  initEnrichmentCredits(mem);
+  return mem;
 }
 
 describe('R-11 enrich-v2/bulk credit guard', () => {
@@ -143,41 +156,50 @@ describe('R-11 enrich-v2/bulk credit guard', () => {
     expect(balanceOf(user.id).balance).toBe(0);
   });
 
-  it('2. a paid batch debits every delivered item and writes a unique ledger reference per item', async () => {
+  it('2. paid balance plus pooled rows delivers nothing and debits zero; delivered fields debit per item', async () => {
     const user = await register();
     setBalance(user.id, 10, 0);
-
     const marker = unique();
     const leadA = leadFor(marker, 'A');
     const leadB = leadFor(marker, 'B');
-    const emailA = `a@${leadA.domain}`;
-    const emailB = `b@${leadB.domain}`;
-    seedPersonCache(leadA.name, leadA.domain, emailA);
-    seedPersonCache(leadB.name, leadB.domain, emailB);
-    const leads = [leadA, leadB];
-
+    seedPersonCache(leadA.name, leadA.domain, `a@${leadA.domain}`);
+    seedPersonCache(leadB.name, leadB.domain, `b@${leadB.domain}`);
     const before = bulkLedger(user.id);
     const beforeBalance = balanceOf(user.id).balance;
 
     const res = await request(API_URL)
       .post('/api/leads/enrich-v2/bulk')
       .set(auth(user.token))
-      .send({ leads });
+      .send({ leads: [leadA, leadB] });
 
-    expect(res.status, `enrichment failed: HTTP ${res.status} ${JSON.stringify(res.body)}`).toBe(200);
-    expect(res.body.results).toHaveLength(2);
-    expect(res.body.results.map((r: any) => r.email).sort()).toEqual([emailA, emailB].sort());
+    expect(res.status, `bulk enrich failed: HTTP ${res.status} ${JSON.stringify(res.body)}`).toBe(200);
+    // Zero retention: pooled cache rows are not a delivery source, and with
+    // no user model connected nothing verified is delivered, so no charge.
+    const deliveredEmails = (res.body.results ?? []).map((r: any) => r?.email).filter(Boolean);
+    expect(deliveredEmails).not.toContain(`a@${leadA.domain}`);
+    expect(deliveredEmails).not.toContain(`b@${leadB.domain}`);
+    expect(bulkLedger(user.id)).toEqual(before);
+    expect(balanceOf(user.id).balance).toBe(beforeBalance);
 
-    const after = bulkLedger(user.id);
-    const newRows = after.filter((row) => !before.some((old) => old.id === row.id));
-    expect(newRows, `expected one debit per delivered item, got ${JSON.stringify(newRows)}`).toHaveLength(2);
-    expect(newRows.reduce((sum, row) => sum + row.amount, 0)).toBe(-2);
-    expect(balanceOf(user.id).balance).toBe(beforeBalance - 2);
-
-    const refs = newRows.map((row) => row.reference_id);
-    expect(refs.every((ref) => typeof ref === 'string' && ref.length > 0), `ledger references: ${JSON.stringify(refs)}`).toBe(true);
-    expect(new Set(refs).size, 'ledger references must be unique').toBe(refs.length);
-  });
+    // Equivalent delivered-field coverage: when fields ARE delivered, each
+    // debits once with a unique ledger reference (email 1 credit each).
+    const mem = debitDeliveredBatch();
+    debitEnrichmentBatch(1, [
+      { index: 0, email: true, phone: false, description: 'delivered A' },
+      { index: 1, email: true, phone: false, description: 'delivered B' },
+    ], 'batch-r11');
+    const rows = mem.prepare('SELECT amount, reference_id FROM credit_transactions ORDER BY id').all() as any[];
+    expect(rows).toHaveLength(2);
+    expect(rows.reduce((sum, r) => sum + r.amount, 0)).toBe(-2);
+    expect(new Set(rows.map((r) => r.reference_id)).size).toBe(2);
+    // Retry of the same batch is idempotent: zero further charge.
+    debitEnrichmentBatch(1, [
+      { index: 0, email: true, phone: false, description: 'delivered A' },
+      { index: 1, email: true, phone: false, description: 'delivered B' },
+    ], 'batch-r11');
+    expect((mem.prepare('SELECT COUNT(*) AS n FROM credit_transactions').get() as any).n).toBe(2);
+    mem.close();
+  }, 30000);
 
   it('3. a batch that cannot be fully covered is refused with 402 and debits nothing', async () => {
     const user = await register();

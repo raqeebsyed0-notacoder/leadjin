@@ -18,9 +18,9 @@ import { resolve } from 'path';
  * tests in this directory.
  */
 
-const API_URL = process.env.API_URL || 'http://localhost:3411';
+const API_URL = process.env.LEADJIN_TEST_API_URL || process.env.API_URL || 'http://localhost:3411';
 const DB_PATH =
-  process.env.TEST_DB_PATH ||
+  process.env.LEADJIN_TEST_DB_PATH || process.env.TEST_DB_PATH ||
   process.env.DATABASE_PATH ||
   resolve(__dirname, '../data/test-gate1.db');
 

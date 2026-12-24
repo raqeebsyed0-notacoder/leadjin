@@ -83,6 +83,7 @@ async function waitForHealth(url: string, timeoutMs = 30_000): Promise<void> {
   throw new Error(`server did not become healthy at ${url}: ${String(lastErr)}`);
 }
 
+const TEST_ADMIN_SECRET = process.env.LEADJIN_ADMIN_SECRET || 'leadjin-unsubscribe-fallback';
 let base = '';
 let serverProc: ChildProcess | undefined;
 let logPath = '';
@@ -102,7 +103,7 @@ beforeAll(async () => {
     base = EXTERNAL_API_URL;
     // Explicit external mode only: read the shared gate database the external
     // server is serving. Own-server runs never touch it (see header).
-    DB_PATH = process.env.TEST_DB_PATH || process.env.DATABASE_PATH || DB_PATH;
+    DB_PATH = process.env.LEADJIN_TEST_DB_PATH || process.env.TEST_DB_PATH || process.env.DATABASE_PATH || DB_PATH;
     logPath = process.env.LEADJIN_LOG_FILE || resolve(__dirname, '../../../logs/leadjin/server.jsonl');
   } else {
     // Own isolated server: fresh database + fresh log, never the live runtime.
@@ -120,7 +121,7 @@ beforeAll(async () => {
       PORT: String(port),
       NODE_ENV: 'test',
       LEADJIN_LOG_FILE: logPath,
-      LEADJIN_ADMIN_SECRET: process.env.LEADJIN_ADMIN_SECRET || 'leadjin-unsubscribe-fallback',
+      LEADJIN_ADMIN_SECRET: TEST_ADMIN_SECRET,
       LEADJIN_TRUSTED_PROXIES: '127.0.0.2',
     };
     serverProc = spawn(TSX_BIN, ['server.ts'], { cwd: APP_DIR, env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -214,8 +215,16 @@ describe('L1.5 hashed tokens', () => {
       const mail = db2
         .prepare('SELECT body FROM email_queue WHERE to_email = ? ORDER BY id DESC')
         .get(user.email) as any;
-      const m = String(mail?.body || '').match(/reset=([0-9a-f]+)/);
-      expect(m, 'queued reset mail must carry the raw token link').not.toBeNull();
+      const storedBody = String(mail?.body || '');
+      expect(storedBody.startsWith('enc:v1:'), 'queued reset body must be ciphertext at rest').toBe(true);
+      expect(storedBody, 'raw reset link must not be readable in the queue row').not.toContain('reset=');
+      const { createDecipheriv, scryptSync } = await import('crypto');
+      const [ivHex, tagHex, cipherHex] = storedBody.slice('enc:v1:'.length).split(':');
+      const decipher = createDecipheriv('aes-256-gcm', scryptSync(TEST_ADMIN_SECRET, 'salt', 32), Buffer.from(ivHex, 'hex'));
+      decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
+      const plainBody = decipher.update(cipherHex, 'hex', 'utf8') + decipher.final('utf8');
+      const m = plainBody.match(/reset=([0-9a-f]+)/);
+      expect(m, 'decrypted reset mail must carry the raw token link').not.toBeNull();
       rawToken = m![1];
       expect(sha256(rawToken), 'link token hashes to the stored token_hash').toBe(row.token_hash);
     } finally {

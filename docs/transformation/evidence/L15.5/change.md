@@ -26,7 +26,7 @@ A public open-source licences page for LEADJIN, reachable at `#/licences` from t
 
 **35** — the full `dependencies` block of `app/package.json` (no dependency skipped, none added). Licence mix: MIT ×23, Apache-2.0 ×4, ISC ×3, OFL-1.1 ×2, BSD-3-Clause ×1, BSD-2-Clause ×1, MIT-0 ×1.
 
-Every package ships a licence file except `puppeteer` (its npm tarball has none); the generator falls back to the canonical Apache-2.0 text taken from an installed Apache-2.0 package and marks the entry `textSource: "canonical"` with a note on the page. Google's Apache-2.0 packages carry no copyright header in their licence file, so attribution uses the package author (`Google Inc.` / `The Chromium Authors`); `@google/genai` publishes no author, and its row shows "—" rather than an invented holder.
+Every package ships a licence file except `puppeteer` (its npm tarball has none); the generator falls back to the canonical Apache-2.0 text taken from an installed Apache-2.0 package and marks the entry `textSource: "canonical"` with a note on the page. Google's Apache-2.0 packages carry no copyright header in their licence file, so attribution uses the package author (`Google Inc.` / `The Chromium Authors`); `@google/jinmodel` publishes no author, and its row shows "—" rather than an invented holder.
 
 Transitive dependencies are not enumerated — the lane scope was "every bundled runtime dependency licence from app/package.json". The WhatsApp bridge's own dependency manifest (`app/workers/whatsapp-bridge/package.json`) is called out in the notes: the bridge code is covered by the Hermes Agent MIT notice, its dependencies by that manifest.
 

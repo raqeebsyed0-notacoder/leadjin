@@ -207,7 +207,7 @@ describe('autopilot_runs — startRun, finishRun, listRuns', () => {
     const finished = finishRun(db, started.id, {
       status: 'finished',
       produced: 3,
-      engines_used: 'gemini,nodemailer',
+      engines_used: 'jin,nodemailer',
       errors: '',
       cost_usd: 0.42,
       latency_ms: 1250,
@@ -215,7 +215,7 @@ describe('autopilot_runs — startRun, finishRun, listRuns', () => {
     expect(finished).not.toBeNull();
     expect(finished!.status).toBe('finished');
     expect(finished!.produced).toBe(3);
-    expect(finished!.engines_used).toBe('gemini,nodemailer');
+    expect(finished!.engines_used).toBe('jin,nodemailer');
     expect(finished!.errors).toBe('');
     expect(finished!.cost_usd).toBe(0.42);
     expect(finished!.latency_ms).toBe(1250);

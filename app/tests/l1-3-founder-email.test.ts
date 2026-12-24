@@ -4,7 +4,7 @@
  * FOUNDER_EMAIL is set in the environment before the app is imported. The
  * old code auto-elevated a signup with that email to founder+admin and
  * skipped the auth rate limiter for it. This test proves both are gone:
- * registering with the configured founder email yields a plain trial user,
+ * registering with the configured founder email yields a plain free user (no trial, no founder-funded value),
  * and repeated auth requests carrying that email are rate limited (429).
  *
  * NODE_ENV is deliberately not 'test' here: the auth limiter's production
@@ -37,11 +37,12 @@ let db: any;
 
 beforeAll(async () => {
   process.env.NODE_ENV = 'production';
+  process.env.MAIL_CRED_KEY = 'ci-test-mail-cred-key-not-real';
   process.env.DATABASE_PATH = DB_PATH;
   process.env.PORT = '0';
   process.env.FOUNDER_EMAIL = FOUNDER_EMAIL;
   process.env.LEADJIN_ADMIN_SECRET = ADMIN_SECRET;
-  process.env.GEMINI_API_KEY = '';
+  process.env.USER_MODEL_API_KEY = '';
   const mod = await import('../server.js');
   app = mod.app;
   db = new Database(DB_PATH);
@@ -53,7 +54,7 @@ afterAll(() => {
 });
 
 describe('L1.3 — configured founder email is a plain user', () => {
-  it('registering with FOUNDER_EMAIL yields a plain trial user with no admin/founder flags', async () => {
+  it('registering with FOUNDER_EMAIL yields a plain free user with no admin/founder flags', async () => {
     const res = await request(app)
       .post('/api/auth/register')
       .send({ email: FOUNDER_EMAIL, password: PASSWORD });
@@ -61,9 +62,9 @@ describe('L1.3 — configured founder email is a plain user', () => {
     expect(res.body.user.is_founder).toBeFalsy();
     expect(res.body.user.is_admin).toBeFalsy();
     expect(res.body.user.founder).toBe(false);
-    expect(res.body.user.subscription_status).toBe('trial');
-    expect(res.body.user.subscription_plan).toBe('trial');
-    expect(res.body.user.plan).toBe('trial');
+    expect(res.body.user.subscription_status).not.toBe('founder');
+    expect(res.body.user.subscription_plan).toBe('free');
+    expect(res.body.user.plan).toBe('free');
 
     const row = db
       .prepare('SELECT is_founder, is_admin, plan, subscription_plan, trial_ends_at FROM users WHERE email = ?')
@@ -71,12 +72,12 @@ describe('L1.3 — configured founder email is a plain user', () => {
     expect(row, 'user row persisted').toBeTruthy();
     expect(row.is_founder).toBe(0);
     expect(row.is_admin).toBe(0);
-    expect(row.plan).toBe('trial');
-    expect(row.subscription_plan).toBe('trial');
-    expect(row.trial_ends_at).toBeTruthy();
+    expect(row.plan).toBe('free');
+    expect(row.subscription_plan).toBe('free');
+    expect(row.trial_ends_at ?? null).toBeNull();
   }, 30000);
 
-  it('logging in as FOUNDER_EMAIL stays a plain trial user', async () => {
+  it('logging in as FOUNDER_EMAIL stays a plain free user', async () => {
     const res = await request(app)
       .post('/api/auth/login')
       .send({ email: FOUNDER_EMAIL, password: PASSWORD });
@@ -84,7 +85,8 @@ describe('L1.3 — configured founder email is a plain user', () => {
     expect(res.body.user.is_founder).toBeFalsy();
     expect(res.body.user.is_admin).toBeFalsy();
     expect(res.body.user.founder).toBe(false);
-    expect(res.body.user.subscription_status).toBe('trial');
+    expect(res.body.user.subscription_status).not.toBe('founder');
+    expect(res.body.user.plan).toBe('free');
   }, 30000);
 
   it('the auth rate limiter applies to FOUNDER_EMAIL requests (no skip)', async () => {

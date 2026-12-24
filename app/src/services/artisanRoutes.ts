@@ -108,8 +108,8 @@ export function createArtisanRouter(
   };
 
   const getApiKey = (userId: number): string | null => {
-    const row = db.prepare('SELECT gemini_api_key FROM users WHERE id = ?').get(userId) as any;
-    return row?.gemini_api_key || process.env.GEMINI_API_KEY || null;
+    const row = db.prepare('SELECT user_model_api_key FROM users WHERE id = ?').get(userId) as any;
+    return row?.user_model_api_key || null;
   };
 
   // ---------------------------------------------------------------------------

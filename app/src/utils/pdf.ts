@@ -1,7 +1,7 @@
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
 import { gregorianToHijri } from './date';
-import type { LeadjinLead } from '../services/geminiService';
+import type { LeadjinLead } from '../services/leadGeneration';
 
 export interface CompanyProfile {
   name: string;

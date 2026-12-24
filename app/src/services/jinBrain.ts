@@ -1,11 +1,11 @@
 /**
  * Module 1: The Employee's Brain (Autonomous Reasoning)
  * 
- * Jin's decision-making engine, powered by the configured local model.
+ * Jin's decision-making engine, powered by the caller's own model route.
  * Handles autonomous reasoning about leads, timing, and strategic decisions.
  */
 
-import { getGenAI, LEADJIN_PROVIDER, type GenAIClient } from './genaiClient.js';
+import { getJinModel, resolveCallerProvider, type JinModelClient } from './userBrainClient.js';
 // ---------------------------------------------------------------------------
 // Prose hygiene (F-21..F-25): no raw model text, code fence or JSON document
 // reaches a user. cleanModelText returns display-safe prose; cleanJsonResponse
@@ -68,7 +68,7 @@ function cleanJsonResponse(text: string): string {
  * HTTP 502 { error: 'model_unavailable' }.
  */
 export class JinModelUnavailableError extends Error {
-  readonly provider = LEADJIN_PROVIDER;
+  readonly provider = resolveCallerProvider();
   constructor(detail: string) {
     super(detail);
     this.name = 'JinModelUnavailableError';
@@ -106,13 +106,11 @@ export interface OutreachContext {
 }
 
 export class JinBrain {
-  private ai: GenAIClient;
-  private apiKey: string;
-
-  constructor(apiKey: string) {
-    this.apiKey = apiKey;
-    this.ai = getGenAI(apiKey);
-  }
+  // Legacy apiKey argument is ignored as a credential: Jin runs only on the
+  // caller's saved settings (userBrainClient ALS route), resolved per call so a
+  // settings change or tenant switch can never reuse a stale/founder key.
+  constructor(_legacyApiKey?: string) {}
+  private get ai(): JinModelClient { return getJinModel(); }
   
   /**
    * Analyze a lead and decide: "Is this lead high-intent?"

@@ -4,9 +4,9 @@
 
 **Goal:** Optimize LeadJin's crawl, enrichment, intent signals, and lead scoring for KSA B2B leads in Oil & Gas, Real Estate, Fintech, and Fashion — without Apollo/Hunter/Snov.
 
-**Architecture:** Three focused changes: (1) replace generic Gemini crawl prompt with niche-specific KSA templates in `preCrawler.ts`, (2) add Vision 2030 + intent signal weighting to `recalculateLeadScore` and wire `detectKSASignals` into the monitor loop in `server.ts`, (3) prioritize target niches in `runDailyVerification` in `preCrawler.ts`.
+**Architecture:** Three focused changes: (1) replace generic Jin crawl prompt with niche-specific KSA templates in `preCrawler.ts`, (2) add Vision 2030 + intent signal weighting to `recalculateLeadScore` and wire `detectKSASignals` into the monitor loop in `server.ts`, (3) prioritize target niches in `runDailyVerification` in `preCrawler.ts`.
 
-**Tech Stack:** TypeScript, better-sqlite3, Gemini 2.5 Flash with googleSearch tool, Node.js SMTP verification
+**Tech Stack:** TypeScript, better-sqlite3, Jin 2.5 Flash with googleSearch tool, Node.js SMTP verification
 
 ---
 
@@ -281,15 +281,15 @@ setInterval(async () => {
 }, 6 * 60 * 60 * 1000);
 ```
 
-- [ ] **Step 3: Upgrade intent signals model from `gemini-flash-lite-latest` to `gemini-2.5-flash`**
+- [ ] **Step 3: Upgrade intent signals model from `jin-flash-lite-latest` to `jin-2.5-flash`**
 
 In `src/services/intentSignals.ts`, replace all 3 occurrences of:
 ```typescript
-model: "gemini-flash-lite-latest",
+model: "jin-flash-lite-latest",
 ```
 With:
 ```typescript
-model: "gemini-2.5-flash",
+model: "jin-2.5-flash",
 ```
 (There are 3 methods: `detectSignals`, `detectKSASignals`, `detectJobChange`)
 

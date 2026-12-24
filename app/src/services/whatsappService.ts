@@ -12,8 +12,63 @@
  * returned.
  */
 
+import { createHash, createHmac } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { resolveCredential, MissingIntegrationCredentialError } from './integrationCredentials.js';
+import { resolveOptOutKey } from './optOuts.js';
+
+// --- Send gate: approval + suppression (hash+date) + do_not_contact + rate ---
+export interface WhatsAppGateInput {
+  tenantId: number; phone: string; leadId?: string;
+  approvalStatus?: string; approved?: boolean; optOutKey?: string;
+}
+export type WhatsAppGateResult = { ok: true } | { ok: false; reason: string };
+function phoneHash(phone: string, key?: string): string {
+  const digits = formatPhone(phone);
+  const k = key ?? resolveOptOutKey();
+  return k ? createHmac('sha256', k).update(`whatsapp:${digits}`).digest('hex')
+           : createHash('sha256').update(`leadjin-whatsapp:${digits}`).digest('hex');
+}
+export function ensureWhatsAppSuppressionSchema(db: Db): void {
+  db.exec(`CREATE TABLE IF NOT EXISTS whatsapp_suppression_hashes (
+    tenant_id INTEGER NOT NULL, phone_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (tenant_id, phone_hash))`);
+}
+export function suppressPhone(db: Db, tenantId: number, phone: string, key?: string): void {
+  ensureWhatsAppSuppressionSchema(db);
+  const ins = db.prepare('INSERT OR IGNORE INTO whatsapp_suppression_hashes (tenant_id, phone_hash) VALUES (?,?)');
+  ins.run(tenantId, phoneHash(phone, key));
+  ins.run(tenantId, createHash('sha256').update(`leadjin-whatsapp:${formatPhone(phone)}`).digest('hex'));
+}
+const rateWindows = new Map<string, number[]>();
+export function checkWhatsAppRate(tenantId: number, limit = 30, windowMs = 86_400_000, now = Date.now()): boolean {
+  const key = String(tenantId);
+  const hits = (rateWindows.get(key) ?? []).filter(t => now - t < windowMs);
+  if (hits.length >= limit) { rateWindows.set(key, hits); return false; }
+  hits.push(now); rateWindows.set(key, hits); return true;
+}
+export function assertWhatsAppSendable(db: Db, input: WhatsAppGateInput): WhatsAppGateResult {
+  if (!(input.approved === true || input.approvalStatus === 'APPROVED')) {
+    return { ok: false, reason: 'whatsapp_not_approved' };
+  }
+  if (!formatPhone(input.phone || '')) return { ok: false, reason: 'whatsapp_invalid_phone' };
+  ensureWhatsAppSuppressionSchema(db);
+  const hit = db.prepare('SELECT 1 FROM whatsapp_suppression_hashes WHERE tenant_id=? AND phone_hash IN (?,?)')
+    .get(input.tenantId, phoneHash(input.phone, input.optOutKey),
+      createHash('sha256').update(`leadjin-whatsapp:${formatPhone(input.phone)}`).digest('hex'));
+  if (hit) return { ok: false, reason: 'whatsapp_suppressed' };
+  try {
+    const lead = input.leadId
+      ? db.prepare('SELECT do_not_contact FROM leads WHERE lead_id=? AND tenant_id=?').get(input.leadId, input.tenantId) as any
+      : db.prepare('SELECT do_not_contact FROM leads WHERE tenant_id=? AND replace(replace(phone,\'+\',\'\'),\' \',\'\') LIKE ? LIMIT 1')
+          .get(input.tenantId, `%${formatPhone(input.phone).slice(-9)}`) as any;
+    if (lead && Number(lead.do_not_contact) === 1) return { ok: false, reason: 'whatsapp_do_not_contact' };
+  } catch { /* leads shape varies; suppression above already ran */ }
+  return { ok: true };
+}
+export interface WhatsAppSendOptions { approvalStatus?: string; approved?: boolean; leadId?: string }
+
 
 type Db = Database.Database;
 
@@ -81,10 +136,27 @@ const messageStatusCache: Record<number, Map<string, string>> = {};
 export class WhatsAppService {
   private db: Db;
   private tenantId: number;
+  private fetchImpl: typeof fetch;
+  private optOutKey?: string;
+  private rateLimit: { limit: number; windowMs: number };
 
-  constructor(db: Db, tenantId: number) {
+  constructor(db: Db, tenantId: number, opts: { fetchImpl?: typeof fetch; optOutKey?: string; rateLimit?: { limit: number; windowMs: number } } = {}) {
     this.db = db;
     this.tenantId = tenantId;
+    this.fetchImpl = opts.fetchImpl ?? fetch;
+    this.optOutKey = opts.optOutKey;
+    this.rateLimit = opts.rateLimit ?? { limit: 30, windowMs: 86_400_000 };
+  }
+  private gate(to: string, opts?: WhatsAppSendOptions): WhatsAppGateResult {
+    const g = assertWhatsAppSendable(this.db, {
+      tenantId: this.tenantId, phone: to, leadId: opts?.leadId,
+      approvalStatus: opts?.approvalStatus, approved: opts?.approved, optOutKey: this.optOutKey,
+    });
+    if (!g.ok) return g;
+    if (!checkWhatsAppRate(this.tenantId, this.rateLimit.limit, this.rateLimit.windowMs)) {
+      return { ok: false, reason: 'whatsapp_rate_limited' };
+    }
+    return { ok: true };
   }
 
   /** Factory: create a WhatsAppService scoped to a tenant. */
@@ -127,7 +199,7 @@ export class WhatsAppService {
     const config = this.getConfig();
     const formatted = formatPhone(phone);
     try {
-      const response = await fetch(
+      const response = await this.fetchImpl(
         `${WA_BASE_URL}/${config.phoneNumberId}/contacts`,
         {
           method: 'POST',
@@ -151,8 +223,9 @@ export class WhatsAppService {
   }
 
   /** Send a plain text message to a phone number. */
-  async sendMessage(to: string, text: string): Promise<WhatsAppMessageResult> {
-    const config = this.getConfig();
+  async sendMessage(to: string, text: string, opts?: WhatsAppSendOptions): Promise<WhatsAppMessageResult> {
+    const g = this.gate(to, opts);
+    if (g.ok === false) return { success: false, error: g.reason };
     const formatted = formatPhone(to);
     const body = {
       messaging_product: 'whatsapp',
@@ -170,9 +243,11 @@ export class WhatsAppService {
     to: string,
     templateName: string,
     params: string[],
-    languageCode = 'ar'
+    languageCode = 'ar',
+    opts?: WhatsAppSendOptions
   ): Promise<WhatsAppMessageResult> {
-    const config = this.getConfig();
+    const g = this.gate(to, opts);
+    if (g.ok === false) return { success: false, error: g.reason };
     const formatted = formatPhone(to);
     const components: any[] = [];
 
@@ -202,9 +277,11 @@ export class WhatsAppService {
     to: string,
     type: 'image' | 'document',
     url: string,
-    caption?: string
+    caption?: string,
+    opts?: WhatsAppSendOptions
   ): Promise<WhatsAppMessageResult> {
-    const config = this.getConfig();
+    const g = this.gate(to, opts);
+    if (g.ok === false) return { success: false, error: g.reason };
     const formatted = formatPhone(to);
     const mediaPayload: any = { link: url };
     if (caption) mediaPayload.caption = caption;
@@ -223,7 +300,7 @@ export class WhatsAppService {
   async markAsRead(messageId: string): Promise<void> {
     const config = this.getConfig();
     try {
-      await fetch(`${WA_BASE_URL}/${config.phoneNumberId}/messages`, {
+      await this.fetchImpl(`${WA_BASE_URL}/${config.phoneNumberId}/messages`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${config.accessToken}`,
@@ -258,7 +335,7 @@ export class WhatsAppService {
   private async _post(body: object): Promise<WhatsAppMessageResult> {
     try {
       const config = this.getConfig();
-      const response = await fetch(
+      const response = await this.fetchImpl(
         `${WA_BASE_URL}/${config.phoneNumberId}/messages`,
         {
           method: 'POST',

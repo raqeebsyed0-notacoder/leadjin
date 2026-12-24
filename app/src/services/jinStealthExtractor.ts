@@ -71,7 +71,7 @@ function cleanJsonResponse(text: string): string {
 import puppeteer, { Browser, Page } from 'puppeteer';
 import type { LaunchOptions } from 'puppeteer';
 
-import { getGenAI } from './genaiClient.js';
+import { getJinModel } from './userBrainClient.js';
 import { randomUUID } from 'crypto';
 
 // Types for Jin's extraction results
@@ -83,7 +83,7 @@ export interface JinStakeholder {
   domain: string;
   email?: string;
   emailVerified: boolean;
-  emailSource: 'linkedin' | 'corporate_registry' | 'website' | 'pattern_guess' | 'gemini_inference';
+  emailSource: 'linkedin' | 'corporate_registry' | 'website' | 'pattern_guess' | 'jin_inference';
   phone?: string;
   phoneVerified: boolean;
   linkedinUrl?: string;
@@ -117,7 +117,7 @@ export interface JinWorkLogEntry {
 }
 
 export interface JinExtractionConfig {
-  geminiApiKey: string;
+  userModelApiKey: string;
   headless?: boolean;
   maxStakeholders?: number;
   verifyEmails?: boolean;
@@ -193,12 +193,12 @@ function logAction(job: JinExtractionJob, action: string, details: string, statu
 /**
  * Use the configured local model to analyze a company and identify stakeholders
  */
-async function analyzeCompanyWithGemini(
+async function analyzeCompanyWithJin(
   domain: string,
   companyName: string | undefined,
   apiKey: string
 ): Promise<Array<{ name: string; title: string; relevance: number }>> {
-  const ai = getGenAI(apiKey);
+  const ai = getJinModel(apiKey);
   
   const prompt = `You are Jin, a Regional Intelligence Specialist for the Saudi Arabian market. 
 
@@ -482,17 +482,17 @@ export async function runStealthExtraction(
     job.progress = 10;
     logAction(job, 'Intelligence Gathering', `Analyzing ${job.domain} with the configured local model...`, 'info');
     
-    const geminiResults = await analyzeCompanyWithGemini(
+    const jinResults = await analyzeCompanyWithJin(
       job.domain,
       job.companyName,
-      config.geminiApiKey
+      config.userModelApiKey
     );
     
     logAction(
       job, 
       'Stakeholders Identified', 
-      `Found ${geminiResults.length} key decision-makers`,
-      geminiResults.length > 0 ? 'success' : 'warning'
+      `Found ${jinResults.length} key decision-makers`,
+      jinResults.length > 0 ? 'success' : 'warning'
     );
     
     // Step 2: Extract from company website
@@ -516,20 +516,20 @@ export async function runStealthExtraction(
     
     const stakeholders: JinStakeholder[] = [];
     
-    for (const geminiStakeholder of geminiResults.slice(0, config.maxStakeholders || 3)) {
+    for (const jinStakeholder of jinResults.slice(0, config.maxStakeholders || 3)) {
       // Generate email from pattern
       let email: string | undefined;
       let emailSource: JinStakeholder['emailSource'] = 'pattern_guess';
       
       if (websiteData.pattern) {
-        email = generateEmailFromPattern(geminiStakeholder.name, job.domain, websiteData.pattern);
+        email = generateEmailFromPattern(jinStakeholder.name, job.domain, websiteData.pattern);
         emailSource = 'website';
       }
       
       // Check if we found this email on the website
       const websiteMatch = websiteData.emails.find(e => 
-        e.toLowerCase().includes(geminiStakeholder.name.toLowerCase().split(' ')[0]) ||
-        e.toLowerCase().includes(geminiStakeholder.name.toLowerCase().split(' ').pop() || '')
+        e.toLowerCase().includes(jinStakeholder.name.toLowerCase().split(' ')[0]) ||
+        e.toLowerCase().includes(jinStakeholder.name.toLowerCase().split(' ').pop() || '')
       );
       
       if (websiteMatch) {
@@ -539,17 +539,17 @@ export async function runStealthExtraction(
       
       const stakeholder: JinStakeholder = {
         id: `stakeholder-${randomUUID()}`,
-        name: geminiStakeholder.name,
-        title: geminiStakeholder.title,
+        name: jinStakeholder.name,
+        title: jinStakeholder.title,
         company: job.companyName || job.domain,
         domain: job.domain,
         email,
         emailVerified: false,
         emailSource,
-        vision2030Relevance: geminiStakeholder.relevance,
+        vision2030Relevance: jinStakeholder.relevance,
         decisionMakingAuthority: 'Director', // Default, can be refined
         extractedAt: new Date().toISOString(),
-        extractionMethod: 'gemini_analysis_website_extraction',
+        extractionMethod: 'jin_analysis_website_extraction',
         confidenceScore: 70,
         phoneVerified: false
       };

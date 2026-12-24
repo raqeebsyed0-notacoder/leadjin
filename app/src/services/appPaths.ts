@@ -114,3 +114,18 @@ export function resolveHarnessConfigPath(): string {
 /** Values captured at import time, for callers that want a stable snapshot. */
 export const PRODUCTION_DB_PATH = resolveProductionDbPath();
 export const RUNTIME_DB_PATH = resolveRuntimeDbPath();
+/**
+ * P6-03: the ONE runtime DB path every caller (server, hunt, workers) must
+ * resolve through. Pure in `env` so tests can prove precedence without
+ * mutating process.env. DATABASE_PATH beats DB_PATH; default ./leadjin.db.
+ * Callers must not invent their own dbPath default beside this.
+ */
+export function resolveSingleDbPath(
+  env: Record<string, string | undefined> = process.env,
+): string {
+  const pick = (name: string) => {
+    const v = env[name]?.trim();
+    return v ? v : undefined;
+  };
+  return path.resolve(pick('DATABASE_PATH') ?? pick('DB_PATH') ?? './leadjin.db');
+}

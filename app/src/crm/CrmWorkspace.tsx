@@ -28,18 +28,29 @@ const HuntDock: React.FC<{ authToken: string; onClose: () => void }> = ({ authTo
     let cancelled = false;
     let es: EventSource | undefined;
     // L1.5: short-lived stream ticket (?ticket=), never the session token in a URL.
-    void (async () => {
+    let attempt = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const connect = async () => {
       const ticket = await mintStreamTicket(authToken);
-      if (cancelled || !ticket) {
-        if (!cancelled) setState('error');
-        return;
-      }
+      if (cancelled) return;
+      if (!ticket) { setState('error'); return; }
       es = new EventSource(`/api/jin/hunt/stream?ticket=${encodeURIComponent(ticket)}`);
-      es.onopen = () => setState('open');
-      es.onmessage = (e) => setLines((prev) => [...prev.slice(-199), String(e.data).slice(0, 300)]);
-      es.onerror = () => setState((prev) => (prev === 'open' ? 'error' : 'error'));
-    })();
-    return () => { cancelled = true; es?.close(); };
+      es.onopen = () => { attempt = 0; setState('open'); };
+      es.onmessage = (e) => {
+        let line = String(e.data).slice(0, 300);
+        try { const j = JSON.parse(line); line = String(j.label || j.message || j.kind || line); } catch {}
+        setLines((prev) => [...prev.slice(-199), line]);
+      };
+      es.onerror = () => {
+        es?.close();
+        if (cancelled || attempt >= 5) { setState('error'); return; }
+        attempt += 1;
+        setState('connecting');
+        timer = setTimeout(() => void connect(), Math.min(1000 * 2 ** attempt, 15000));
+      };
+    };
+    void connect();
+    return () => { cancelled = true; if (timer) clearTimeout(timer); es?.close(); };
   }, [authToken]);
 
   return (

@@ -1,5 +1,5 @@
 /// <reference path="./src/types/better-sqlite3.d.ts" />
-// Prevent server crash from unhandled Gemini SDK rejections
+// Prevent server crash from unhandled Jin SDK rejections
 process.on('unhandledRejection', (reason: any) => {
   console.error('[UnhandledRejection]', reason?.message || reason);
 });
@@ -41,9 +41,10 @@ import {
   normalizeHarvestParams,
   reapStaleHarvestJobs,
   runHarvestJob,
+  reserveHarvestQuota,
 } from "./src/services/harvestJobs.js";
-import type { LeadjinLead } from "./src/services/geminiService.ts";
-import { getGenAI, resolveModel, LEADJIN_PROVIDER, type UserAiPreferences, runWithUserAiPreferences, clearUserAiPreferences, runWithCallerContext, clearCallerContext } from "./src/services/genaiClient.js";
+import type { LeadjinLead } from "./src/services/leadGeneration.ts";
+import { getJinModel, resolveModel, LEADJIN_PROVIDER, type UserAiPreferences, runWithUserAiPreferences, clearUserAiPreferences, runWithCallerContext, clearCallerContext, isCallerModelConfigured } from "./src/services/userBrainClient.js";
 import {
   installModelUsage,
   UsageError,
@@ -63,6 +64,7 @@ import {
 } from './src/services/readiness.js';
 import {
   createProviderHealthHandler,
+  evaluateCallerProviderHealth,
   sanitizeErrorClass,
   type ProviderHealthInput,
   type ProviderProbeResult,
@@ -95,7 +97,10 @@ import { hashToken, newRawToken, findByRawToken, ensureHashedTokenSchema, issueS
 // L10.1: additive boot guard for the columns current code reads but an existing
 // database may not have. Runs before the routes serve; no-op when present.
 import { ensureBootColumns } from './src/db/bootColumns.js';
-import { ensureRotatingAuthSchema, mountRotatingAuth, issueSessionBundle, signOutEverywhere } from './src/services/rotatingAuth.js';
+import { ensureRotatingAuthSchema, mountRotatingAuth, issueSessionBundle, signOutEverywhere, revokeAllRefreshTokens } from './src/services/rotatingAuth.js';
+import { runMigrations } from './src/db/migrate.js';
+import { MIGRATIONS } from './src/db/migrations/index.js';
+import { cleanupExpiredAuthData } from './src/db/retention.js';
 import { createArtisanRouter } from './src/services/artisanRoutes.js';
 import { ensureSuppressionSchema, suppress } from './src/services/suppressionGate.js';
 import { buildOutreachMail, buildTransactionalMail } from "./src/services/outreachMail.js";
@@ -177,7 +182,7 @@ import { huntOrchestrate, type OrchestrateInput } from './src/services/huntOrche
 import { computeMeetingReady, MEETING_READY_THRESHOLD } from './src/services/meetingReady.js';
 import { seedCaseStudyLeads } from './src/services/firstBootSeed.js';
 import { tripleVerify } from './src/services/sovereignVerifier.js';
-import { createModelSettingsRouter, decryptApiKey as decryptStoredApiKey } from './src/services/modelSettingsRoutes.js';
+import { createModelSettingsRouter, decryptApiKey as decryptStoredApiKey, readCallerModelSettings } from './src/services/modelSettingsRoutes.js';
 import { createModelCatalogRouter } from './src/services/modelCatalogRoutes.js';
 import { createDatasetRouter } from './src/services/datasetRoutes.js';
 import { createMcpRouter } from './src/mcp/router.js'; // L3.2: MCP tool surface (LJ-044)
@@ -450,6 +455,9 @@ function getSubscriptionStatus(user: any): { status: 'trial' | 'trial_expired' |
   if (user.is_founder) {
     return { status: 'founder', daysLeft: -1, isActive: true };
   }
+  if (user.subscription_plan === 'free') {
+    return { status: 'trial', daysLeft: -1, isActive: true };
+  }
   if (user.subscription_plan === 'pro') {
     if (user.subscription_expires_at) {
       const expires = new Date(user.subscription_expires_at);
@@ -560,9 +568,11 @@ function getRamadanDatesForYear(year: number): { ramadanStart: Date; ramadanEnd:
 }
 
 // --- Startup validation ---
-const REQUIRED_ENV: Record<string, string> = {
-  MAIL_CRED_KEY: 'Email credential encryption will be disabled without MAIL_CRED_KEY',
-};
+const REQUIRED_ENV: Record<string, string> = {};
+// P1-06: mail credentials must never be stored plaintext in production.
+if (process.env.NODE_ENV === 'production' && !process.env.MAIL_CRED_KEY) {
+  throw new Error('MAIL_CRED_KEY is required in production: mail credential encryption must not fall back to plaintext');
+}
 let startupWarnings = 0;
 for (const [key, impact] of Object.entries(REQUIRED_ENV)) {
   if (!process.env[key]) {
@@ -934,134 +944,13 @@ app.get("/api/health/ready", (req, res, next) => {
   readinessHandler(req, res, next);
 });
 
-// ===========================================================================
-// wave2/w2-server — live provider health + scoped driver service token
-//
-// These are INFORMATIONAL / AUTHORIZATION utilities. Neither re-introduces a
-// "dead key-gate": no route is refused because a provider key is missing. The
-// key-gates were removed on purpose; AI calls always go through
-// genaiClient.getGenAI(), which falls back to local Ollama when a keyed
-// provider has no key. This probe reports what is ACTUALLY live so the UI can
-// never show "not configured" falsely.
-// ===========================================================================
-
-// --- Live provider health --------------------------------------------------
-// Mirrors genaiClient's provider/key/model resolution (including the key-free
-// Ollama fallback and the lazy gateway-key read) without importing its private
-// constants. Read-only: it never blocks or downgrades a request.
-const HEALTH_PROVIDER_KEY_ENV: Record<string, string> = {
-  gateway: '__gateway__',        // API_SERVER_KEY / LEADJIN_GATEWAY_API_KEY (env only)
-  openrouter: 'OPENROUTER_API_KEY',
-  together: 'TOGETHER_API_KEY',
-  nvidia: 'NVIDIA_API_KEY',
-  nous: 'NOUS_API_KEY',
-  // 'ollama' needs no credential.
-};
-const HEALTH_PROVIDER_MODEL: Record<string, string> = {
-  ollama: (process.env.LEADJIN_MODEL || 'gemma4:e4b').trim(),
-  gateway: 'google/flash-2.5-flash-lite',
-  openrouter: (process.env.LEADJIN_OPENROUTER_MODEL || 'openrouter/auto').trim(),
-  together: (process.env.LEADJIN_TOGETHER_MODEL || 'Qwen/Qwen3-8B').trim(),
-  nvidia: (process.env.LEADJIN_NVIDIA_MODEL || 'meta/llama-3.1-8b-instruct').trim(),
-  nous: (process.env.LEADJIN_NOUS_MODEL || 'stepfun/step-3.7-flash:free').trim(),
-};
-
-let _healthGatewayKey: string | undefined;
-function healthGatewayKey(): string {
-  if (_healthGatewayKey !== undefined) return _healthGatewayKey;
-  // The app's own key only. The fleet .env is never read.
-  const k = (process.env.API_SERVER_KEY || process.env.LEADJIN_GATEWAY_API_KEY || '').trim();
-  _healthGatewayKey = k;
-  return _healthGatewayKey;
-}
-
-function resolveProviderHealthInput(): ProviderHealthInput {
-  const configuredProvider = (process.env.LEADJIN_PROVIDER || 'ollama').toLowerCase();
-  const localModelSetting = process.env.LEADJIN_LOCAL_MODEL || '';
-  const localAllowed =
-    localModelSetting.trim().toLowerCase() === 'on' || process.env.NODE_ENV === 'test';
-  const keyEnvName =
-    configuredProvider === 'gateway'
-      ? 'API_SERVER_KEY'
-      : (HEALTH_PROVIDER_KEY_ENV[configuredProvider] ?? null);
-  const keyFound =
-    configuredProvider === 'ollama'
-      ? true
-      : configuredProvider === 'gateway'
-        ? !!healthGatewayKey()
-        : !!(keyEnvName && (process.env[keyEnvName] || '').trim());
-  // Mirror genaiClient.createGenAIClient: a keyed free provider with no key
-  // falls back to local Ollama only when local models are allowed; the
-  // gateway never silently downgrades. Otherwise the configured provider
-  // stands and the health report names the missing key env var.
-  let provider = configuredProvider;
-  if (
-    configuredProvider !== 'ollama' &&
-    configuredProvider !== 'gateway' &&
-    !keyFound &&
-    localAllowed &&
-    keyEnvName
-  ) {
-    provider = 'ollama';
-  }
-  return {
-    configuredProvider,
-    provider,
-    model: HEALTH_PROVIDER_MODEL[provider] || HEALTH_PROVIDER_MODEL.ollama,
-    keyPresent: provider === 'ollama' ? true : keyFound,
-    keyRequired: provider !== 'ollama',
-    keyEnvName: provider === 'ollama' ? null : keyEnvName,
-    localModelSetting,
-    nodeEnv: process.env.NODE_ENV,
-  };
-}
-
-// Bounded provider probe: one cheap GET (model list / ollama tags), 750 ms
-// timeout, result cached 5 s so polling the endpoint stays cheap. Only the
-// error class can reach the response body — never a message or a key.
-const PROVIDER_PROBE_URL: Record<string, string> = {
-  ollama: 'http://localhost:11434/api/tags',
-  gateway: 'http://127.0.0.1:8645/v1/models',
-  openrouter: 'https://openrouter.ai/api/v1/models',
-  together: 'https://api.together.xyz/v1/models',
-  nvidia: 'https://integrate.api.nvidia.com/v1/models',
-  nous: 'https://inference-api.nousresearch.com/v1/models',
-};
-const providerProbeCache = new Map<string, { at: number; result: ProviderProbeResult }>();
-
-async function probeLiveProvider(input: ProviderHealthInput): Promise<ProviderProbeResult> {
-  const cacheKey = `${input.configuredProvider}->${input.provider}`;
-  const cached = providerProbeCache.get(cacheKey);
-  if (cached && Date.now() - cached.at < 5000) return cached.result;
-  const url = PROVIDER_PROBE_URL[input.provider];
-  let result: ProviderProbeResult;
-  if (!url) {
-    result = { ok: false, errorClass: 'unknown_provider' };
-  } else {
-    const headers: Record<string, string> = {};
-    const key =
-      input.provider === 'gateway'
-        ? healthGatewayKey()
-        : input.keyEnvName
-          ? (process.env[input.keyEnvName] || '').trim()
-          : '';
-    if (key) headers.Authorization = `Bearer ${key}`;
-    try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(750), headers });
-      await res.body?.cancel().catch(() => undefined);
-      result = res.ok ? { ok: true } : { ok: false, errorClass: `HTTP_${res.status}` };
-    } catch (error) {
-      result = { ok: false, errorClass: sanitizeErrorClass(error) };
-    }
-  }
-  providerProbeCache.set(cacheKey, { at: Date.now(), result });
-  return result;
-}
-
-app.get("/api/health/provider", createProviderHealthHandler({
-  resolveInput: resolveProviderHealthInput,
-  probe: probeLiveProvider,
-}));
+// Provider health: caller user brain only, no founder env probe.
+app.get("/api/health/provider", (req, res) => {
+  const user = getUserFromTokenCached(req);
+  let prefs: UserAiPreferences | undefined;
+  try { if (user?.id) prefs = (readCallerModelSettings(db, user.id) ?? undefined) as UserAiPreferences | undefined; } catch { prefs = undefined; }
+  res.json({ ...evaluateCallerProviderHealth(prefs, null), timestamp: new Date().toISOString() });
+});
 
 // --- Scoped driver service token ------------------------------------------
 // The app ISSUES a short-lived, HMAC-signed token to a trusted agent (Jin) and
@@ -1325,7 +1214,7 @@ try {
 }
 
 // L4.2 — install the per-user usage tracker on the app database. Every
-// genaiClient model call in this process now reserves budget and writes exactly
+// userBrainClient model call in this process now reserves budget and writes exactly
 // one model_usage row attributed to the request's caller (see withUsageAccounting).
 installModelUsage(db);
 
@@ -1338,7 +1227,7 @@ mountRotatingAuth(app, db);
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS leads (
-    lead_id TEXT PRIMARY KEY,
+    lead_id TEXT NOT NULL,
     user_id INTEGER,
     tenant_id INTEGER NOT NULL,
     name TEXT,
@@ -1361,7 +1250,8 @@ db.exec(`
     stage_entered_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     verified_real INTEGER DEFAULT 0, meeting_ready INTEGER DEFAULT 0,
-    provenance_url TEXT
+    provenance_url TEXT,
+    PRIMARY KEY (tenant_id, lead_id)
   );
 
   CREATE TABLE IF NOT EXISTS email_queue (
@@ -1721,8 +1611,8 @@ const safeMigrations = [
   "ALTER TABLE users ADD COLUMN ramadan_override INTEGER DEFAULT 0",
   "ALTER TABLE users ADD COLUMN api_key TEXT",
   // Artisan routes read this per user; without it a fresh DB throws
-  // "no such column: gemini_api_key" and follow-up requests never respond.
-  "ALTER TABLE users ADD COLUMN gemini_api_key TEXT",
+  // "no such column: user_model_api_key" and follow-up requests never respond.
+  "ALTER TABLE users ADD COLUMN user_model_api_key TEXT",
   "ALTER TABLE users ADD COLUMN trial_ends_at DATETIME",
   // email_queue columns that might be missing
   "ALTER TABLE email_queue ADD COLUMN attempt_count INTEGER DEFAULT 0",
@@ -1803,18 +1693,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_signals_company ON intent_signals(company);
 `);
 
-// Backfill trial_ends_at for existing free users who don't have it set
-try {
-  db.prepare(`
-    UPDATE users
-    SET trial_ends_at = datetime(created_at, '+14 days'),
-        subscription_plan = 'trial',
-        monthly_searches_limit = -1
-    WHERE subscription_plan = 'free'
-      AND is_founder = 0
-      AND trial_ends_at IS NULL
-  `).run();
-} catch (e: unknown) { /* already backfilled */ }
+// P1-07: no boot trial backfill. Unverified/free users get no founder-funded trial value.
 
 // WhatsApp Messages table
 db.exec(`
@@ -1967,9 +1846,9 @@ const resetMonthlyIfNeeded = (userId: number) => {
 // LJ-011: the timer starts in startServer(); only the job body lives here.
 function runSessionCleanup() {
   try {
-    const result = db.prepare("DELETE FROM sessions WHERE expires_at < datetime('now')").run();
-    if (result.changes > 0) {
-      console.log(`[SessionCleanup] Removed ${result.changes} expired sessions`);
+    const result = cleanupExpiredAuthData(db, { apply: true });
+    if (result.removedSessions + result.removedResetTokens > 0) {
+      console.log(`[SessionCleanup] Removed ${result.removedSessions} expired sessions, ${result.removedResetTokens} expired reset tokens`);
     }
   } catch (e: any) {
     console.error('[SessionCleanup] Error:', (e as Error).message);
@@ -2012,7 +1891,10 @@ function decryptApiKey(encryptedKey: string): string {
 }
 
 function encryptMailCredentials(key: string): string {
-  if (!MAIL_CREDENTIALS_KEY) return key; // Fallback if no MAIL_CRED_KEY set
+  if (!MAIL_CREDENTIALS_KEY) {
+    if (process.env.NODE_ENV === 'production') throw new Error('mail_cred_key_missing: MAIL_CRED_KEY is required in production');
+    return key; // dev/test only; production boot already refused to start
+  }
   const iv = randomBytes(16);
   const cipher = createCipheriv('aes-256-gcm', MAIL_CREDENTIALS_KEY, iv);
   let encrypted = cipher.update(key, 'utf8', 'hex');
@@ -2022,7 +1904,11 @@ function encryptMailCredentials(key: string): string {
 }
 
 function decryptMailCredentials(encryptedKey: string): string {
-  if (!MAIL_CREDENTIALS_KEY || !encryptedKey.includes(':')) return encryptedKey; // Fallback
+  if (!MAIL_CREDENTIALS_KEY) {
+    if (process.env.NODE_ENV === 'production') throw new Error('mail_cred_key_missing: MAIL_CRED_KEY is required in production');
+    return encryptedKey;
+  }
+  if (!encryptedKey.includes(':')) return encryptedKey; // legacy plaintext row, migration is explicit
   const [ivHex, authTagHex, encrypted] = encryptedKey.split(':');
   const iv = Buffer.from(ivHex, 'hex');
   const authTag = Buffer.from(authTagHex, 'hex');
@@ -2032,6 +1918,20 @@ function decryptMailCredentials(encryptedKey: string): string {
   decrypted += decipher.final('utf8');
   return decrypted;
 }
+
+// P1-03: system-mail bodies carrying a usable token are ciphertext at rest
+// in email_queue; the worker decrypts in memory only and scrubs after send.
+function encryptQueueBody(body: string): string { return `enc:v1:${encryptApiKey(body)}`; }
+function decryptQueueBody(body: string): string {
+  return body.startsWith('enc:v1:') ? decryptApiKey(body.slice('enc:v1:'.length)) : body;
+}
+// P1-05: Google tokens encrypted at rest; legacy plaintext rows still read
+// (explicit migration pending) but are never written again.
+function decryptStoredGoogleToken(value: string | null | undefined): string | undefined {
+  if (!value) return undefined;
+  return value.includes(':') ? decryptApiKey(value) : value;
+}
+const isValidEmail = (email: string): boolean => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254;
 
 // --- Email HTML Sanitization ---
 const ALLOWED_TAGS = ['p', 'br', 'b', 'i', 'strong', 'em', 'a', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'span', 'div'];
@@ -2071,39 +1971,70 @@ function sanitizeHtml(html: string): string {
 
 // --- User Auth Routes ---
 
-// Register new user with email + password
+// P1-07 abuse cap: signups per IP per hour (env-tunable; strict in production).
+const signupAttempts = new Map<string, number[]>();
+function signupAllowed(ip: string): boolean {
+  const cap = Number(process.env.LEADJIN_SIGNUP_MAX_PER_HOUR || (process.env.NODE_ENV === 'production' ? 10 : 1000));
+  const now = Date.now();
+  const hits = (signupAttempts.get(ip) || []).filter((t) => now - t < 3600_000);
+  hits.push(now); signupAttempts.set(ip, hits);
+  return hits.length <= cap;
+}
+function issueVerificationEmail(userId: number, email: string): void {
+  const token = newRawToken();
+  const expires = new Date(Date.now() + 24 * 3600_000).toISOString().replace('T', ' ').split('.')[0];
+  try {
+    db.prepare("INSERT INTO email_verification_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)").run(userId, hashToken(token), expires);
+  } catch { return; } // table arrives with migration 0008 at boot; never block signup on it
+  const appUrl = (process.env.APP_URL || 'http://localhost:3000').replace(/\/+$/, '');
+  const body = `<p>Verify your LEADJIN email:</p><p>${appUrl}/api/auth/verify-email?token=${token}</p>`;
+  db.prepare("INSERT INTO email_queue (lead_id, to_email, subject, body, user_id) VALUES ('system', ?, 'Verify your LEADJIN email', ?, ?)")
+    .run(email, encryptQueueBody(body), userId);
+}
+
+// Register new user with email + password. P1-07: unverified accounts get no
+// trial, no credits and no search allowance; verification (or a valid invite
+// code) unlocks the free allowance only. No founder-funded value at signup.
 app.post("/api/auth/register", async (req, res) => {
-  const { email: rawEmail, password } = req.body;
+  const { email: rawEmail, password, invite_code } = req.body || {};
   const email = typeof rawEmail === 'string' ? rawEmail.toLowerCase().trim() : '';
-  if (!email || !password) return res.status(400).json({ error: "email and password required" });
-  if (password.length < 8) return res.status(400).json({ error: "password must be at least 8 characters" });
+  if (!email || !isValidEmail(email)) return res.status(400).json({ error: "valid email required" });
+  if (typeof password !== 'string' || password.length < 8 || password.length > 128) return res.status(400).json({ error: "password must be 8-128 characters" });
+  if (!signupAllowed(String(req.ip || 'unknown'))) return res.status(429).json({ error: "too many signups, try later" });
   const existing = db.prepare("SELECT id FROM users WHERE email = ?").get(email);
-  if (existing) return res.status(409).json({ error: "email already registered" });
-
+  if (existing) return res.status(409).json({ error: "registration_failed" });
+  const invited = typeof invite_code === 'string' && !!process.env.LEADJIN_REGISTRATION_INVITE_CODE
+    && invite_code === process.env.LEADJIN_REGISTRATION_INVITE_CODE;
   const password_hash = await hashPassword(password);
-
-  // Every signup is a plain trial user, whatever the email address (L1.3).
-  // Elevation happens only through scripts/promote-user.mjs, never here.
-  const trialEnds = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().replace('T', ' ').split('.')[0];
-  db.prepare("INSERT INTO users (email, password_hash, subscription_plan, monthly_searches_limit, plan, trial_ends_at) VALUES (?, ?, 'trial', -1, 'trial', ?)").run(email, password_hash, trialEnds);
-
-  const user = db.prepare("SELECT id, email, subscription_plan, monthly_searches_used, monthly_searches_limit, subscription_expires_at, trial_ends_at, plan, is_founder, is_admin, ramadan_override FROM users WHERE email = ?").get(email) as any;
-
-  // Grant 50 trial enrichment credits to every new user (nobody is elevated at signup)
-  grantEnrichmentCredits(user.id, 50, 'trial_grant', '50 free enrichment credits on trial signup');
-
+  const verifiedAt = invited ? new Date().toISOString().replace('T', ' ').split('.')[0] : null;
+  db.prepare("INSERT INTO users (email, password_hash, subscription_plan, monthly_searches_limit, plan, trial_ends_at, email_verified_at) VALUES (?, ?, 'free', ?, 'free', NULL, ?)")
+    .run(email, password_hash, invited ? 10 : 0, verifiedAt);
+  const user = db.prepare("SELECT id, email, subscription_plan, monthly_searches_used, monthly_searches_limit, subscription_expires_at, trial_ends_at, plan, is_founder, is_admin, ramadan_override, email_verified_at FROM users WHERE email = ?").get(email) as any;
+  if (!invited) issueVerificationEmail(user.id, email);
   const token = newRawToken();
   const expires = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().replace('T', ' ').split('.')[0];
   db.prepare("INSERT INTO sessions (token, token_hash, user_id, expires_at) VALUES (NULL, ?, ?, ?)").run(hashToken(token), user.id, expires);
   const subStatus = getSubscriptionStatus(user);
-  res.json({ status: "registered", token, user: { ...user, founder: !!user.is_founder, subscription_status: subStatus.status, subscription_days_left: subStatus.daysLeft, subscription_active: subStatus.isActive } });
+  res.json({ status: "registered", token, verification_required: !invited, user: { ...user, founder: !!user.is_founder, subscription_status: subStatus.status, subscription_days_left: subStatus.daysLeft, subscription_active: subStatus.isActive } });
+});
+
+app.post("/api/auth/verify-email", (req, res) => {
+  const token = req.body?.token;
+  if (typeof token !== 'string' || !token) return res.status(400).json({ error: "token required" });
+  const row = db.prepare("SELECT * FROM email_verification_tokens WHERE token_hash = ?").get(hashToken(token)) as any;
+  if (!row || isExpired(row.expires_at)) return res.status(400).json({ error: "invalid or expired token" });
+  db.transaction(() => {
+    db.prepare("DELETE FROM email_verification_tokens WHERE id = ?").run(row.id);
+    db.prepare("UPDATE users SET email_verified_at = datetime('now'), monthly_searches_limit = CASE WHEN monthly_searches_limit < 10 THEN 10 ELSE monthly_searches_limit END WHERE id = ?").run(row.user_id);
+  })();
+  res.json({ status: "verified" });
 });
 
 // Login with email + password
 app.post("/api/auth/login", async (req, res) => {
-  const { email: rawEmail, password } = req.body;
+  const { email: rawEmail, password } = req.body || {};
   const email = typeof rawEmail === 'string' ? rawEmail.toLowerCase().trim() : '';
-  if (!email || !password) return res.status(400).json({ error: "email and password required" });
+  if (!email || !isValidEmail(email) || typeof password !== 'string' || !password) return res.status(400).json({ error: "email and password required" });
   const user = db.prepare("SELECT * FROM users WHERE email = ?").get(email) as any;
   if (!user || !user.password_hash) return res.status(401).json({ error: "invalid credentials" });
   const valid = await verifyPassword(password, user.password_hash);
@@ -2137,56 +2068,40 @@ app.post("/api/auth/stream-ticket", (req, res) => {
   res.json({ ticket, expires_in: 120 });
 });
 
-// Logout — delete session and clear cache
+// Logout — delete session, clear cache, revoke refresh tokens (P1-04).
 app.post("/api/auth/logout", (req, res) => {
   const token = req.headers.authorization?.replace('Bearer ', '');
   if (token) {
+    const session = findByRawToken(db, 'sessions', token) as any;
+    if (session?.user_id) revokeAllRefreshTokens(db, session.user_id);
     db.prepare("DELETE FROM sessions WHERE token_hash = ? OR token = ?").run(hashToken(token), token);
     clearSessionCache(token);
   }
   res.json({ status: "ok" });
 });
 
-// Password reset: request token
+// Password reset: request token. P1-08 uniform response for known/unknown
+// and with/without transport; P1-03 body is ciphertext in the queue.
 app.post("/api/auth/forgot", async (req, res) => {
-  const { email } = req.body;
-  if (!email) return res.status(400).json({ error: "email required" });
-  const user = db.prepare("SELECT id FROM users WHERE email = ?").get(email) as any;
-  // Always return 200 to avoid email enumeration
-  if (!user) return res.json({ status: "ok" });
-
-  const token = newRawToken();
-  const expires = new Date(Date.now() + 60 * 60 * 1000).toISOString().replace('T', ' ').split('.')[0]; // 1 hour
-  db.prepare("INSERT INTO password_reset_tokens (user_id, token, token_hash, expires_at) VALUES (?, NULL, ?, ?)").run(user.id, hashToken(token), expires);
-
-  // The link must hit the reset handler. A link to the app root is a shell
-  // that can never accept the token, so the path is the API route.
-  const appUrl = (process.env.APP_URL || 'http://localhost:3000').replace(/\/+$/, '');
-  const resetUrl = `${appUrl}/api/auth/reset?reset=${token}`;
-  const body = `<p>Click the link below to reset your password. It expires in 1 hour.</p><p><a href="${resetUrl}">${resetUrl}</a></p><p>If you didn't request this, ignore this email.</p>`;
-
-  if (!resolveMailTransport(db, user.id, Boolean(transporter))) {
-    // Do not answer 200 for a mail that cannot be sent. The token is still
-    // issued, but the queue row is FAILED with the reason, so nothing sits
-    // PENDING pretending a delivery is coming.
-    const reason = `${noMailTransportReason()} — the password reset link cannot be delivered`;
-    db.prepare(
-      "INSERT INTO email_queue (lead_id, to_email, subject, body, user_id, status, last_error) VALUES (?, ?, ?, ?, ?, 'FAILED', ?)",
-    ).run('system', email, 'Reset your LEADJIN password', body, user.id, reason);
-    return res.status(503).json({
-      error: 'email_transport_unavailable',
-      message: 'No email transport is configured, so the password reset link cannot be delivered.',
-    });
+  const rawEmail = req.body?.email;
+  if (typeof rawEmail !== 'string' || !rawEmail) return res.status(400).json({ error: "email required" });
+  const email = rawEmail.toLowerCase().trim();
+  const user = isValidEmail(email) ? db.prepare("SELECT id FROM users WHERE email = ?").get(email) as any : null;
+  if (user) {
+    const token = newRawToken();
+    const expires = new Date(Date.now() + 60 * 60 * 1000).toISOString().replace('T', ' ').split('.')[0];
+    db.prepare("INSERT INTO password_reset_tokens (user_id, token, token_hash, expires_at) VALUES (?, NULL, ?, ?)").run(user.id, hashToken(token), expires);
+    const appUrl = (process.env.APP_URL || 'http://localhost:3000').replace(/\/+$/, '');
+    const resetUrl = `${appUrl}/api/auth/reset?reset=${token}`;
+    const body = `<p>Click the link below to reset your password. It expires in 1 hour.</p><p><a href="${resetUrl}">${resetUrl}</a></p><p>If you didn't request this, ignore this email.</p>`;
+    if (!resolveMailTransport(db, user.id, Boolean(transporter))) {
+      db.prepare("INSERT INTO email_queue (lead_id, to_email, subject, body, user_id, status, last_error) VALUES ('system', ?, 'Reset your LEADJIN password', ?, ?, 'FAILED', ?)")
+        .run(email, encryptQueueBody(body), user.id, `${noMailTransportReason()} — the password reset link cannot be delivered`);
+    } else {
+      db.prepare("INSERT INTO email_queue (lead_id, to_email, subject, body, user_id) VALUES ('system', ?, 'Reset your LEADJIN password', ?, ?)")
+        .run(email, encryptQueueBody(body), user.id);
+    }
   }
-
-  // Queue reset email
-  db.prepare("INSERT INTO email_queue (lead_id, to_email, subject, body, user_id) VALUES (?, ?, ?, ?, ?)").run(
-    'system', email,
-    'Reset your LEADJIN password',
-    body,
-    user.id
-  );
-
   res.json({ status: "ok" });
 });
 
@@ -2198,9 +2113,9 @@ app.get("/api/auth/reset", (req, res) => {
 
 // Password reset: confirm with token
 app.post("/api/auth/reset", async (req, res) => {
-  const { token, password } = req.body;
-  if (!token || !password) return res.status(400).json({ error: "token and password required" });
-  if (password.length < 8) return res.status(400).json({ error: "password must be at least 8 characters" });
+  const { token, password } = req.body || {};
+  if (typeof token !== 'string' || !token || typeof password !== 'string' || !password) return res.status(400).json({ error: "token and password required" });
+  if (password.length < 8 || password.length > 128) return res.status(400).json({ error: "password must be 8-128 characters" });
 
   const row = findByRawToken(db, 'password_reset_tokens', token) as any;
   if (!row || Number(row.used) !== 0 || isExpired(row.expires_at)) {
@@ -2240,6 +2155,7 @@ app.post("/api/auth/reset", async (req, res) => {
       db.prepare("DELETE FROM password_reset_tokens WHERE id = ?").run(row.id);
       // Invalidate all existing sessions for security
       db.prepare("DELETE FROM sessions WHERE user_id = ?").run(row.user_id);
+      revokeAllRefreshTokens(db, row.user_id); // P1-04
       // The 60 s session cache would otherwise keep those tokens usable: drop the
       // cached entries for this user as well as the rows.
       revokeCachedSessions(row.user_id);
@@ -2336,8 +2252,8 @@ app.delete("/api/user/api-key", (req, res) => {
   res.json({ status: "ok", message: "API key removed", already_absent: result.value.already_absent });
 });
 
-// --- Gemini API Key Management ---
-// API key routes removed for gemini integration cleanup
+// --- Jin API Key Management ---
+// API key routes removed for jin integration cleanup
 
 // --- Company Profile Management ---
 app.get("/api/user/profile", (req, res) => {
@@ -2453,35 +2369,37 @@ const SESSION_CACHE_TTL = 60_000; // 1 minute
 // Prune expired cache entries every 5 minutes (timer starts in startServer; LJ-011)
 function pruneSessionCache() {
   const now = Date.now();
-  for (const [token, entry] of sessionCache.entries()) {
+  for (const [key, entry] of sessionCache.entries()) {
     if (entry.expires < now) {
-      sessionCache.delete(token);
+      sessionCache.delete(key);
     }
   }
 }
 
-// Enhanced getUserFromToken with caching
+// Enhanced getUserFromToken with caching. P1-09: cache key is the token
+// hash (never the raw token); on a hit the session row and the admin/founder
+// flags are rechecked in DB, so demotion/revocation apply inside the TTL.
 const getUserFromTokenCached = (req: express.Request): any | null => {
   const token = req.headers.authorization?.replace('Bearer ', '');
   if (!token) return null;
-
-  // Check cache first
-  const cached = sessionCache.get(token);
+  const key = hashToken(token);
+  const cached = sessionCache.get(key);
   if (cached && cached.expires > Date.now()) {
+    const session = findByRawToken(db, 'sessions', token) as any;
+    if (!session || isExpired(session.expires_at)) { sessionCache.delete(key); return null; }
+    const flags = db.prepare("SELECT is_admin, is_founder, email_verified_at FROM users WHERE id = ?").get(cached.userId) as any;
+    if (!flags) { sessionCache.delete(key); return null; }
+    cached.user = { ...cached.user, is_admin: flags.is_admin, is_founder: flags.is_founder, email_verified_at: flags.email_verified_at };
     return cached.user;
   }
-
-  // Cache miss - query DB (by hash; legacy plaintext rows rehash on first use)
   const session = findByRawToken(db, 'sessions', token) as any;
   if (!session || isExpired(session.expires_at)) return null;
-
   const user = db.prepare("SELECT * FROM users WHERE id = ?").get(session.user_id);
   if (user) {
-    // Store in cache, indexed by user so a bulk revocation can drop it.
-    sessionCache.set(token, { user, expires: Date.now() + SESSION_CACHE_TTL, userId: session.user_id });
+    sessionCache.set(key, { user, expires: Date.now() + SESSION_CACHE_TTL, userId: session.user_id });
     let tokens = sessionCacheByUser.get(session.user_id);
     if (!tokens) sessionCacheByUser.set(session.user_id, (tokens = new Set()));
-    tokens.add(token);
+    tokens.add(key);
   }
   return user;
 };
@@ -2497,12 +2415,13 @@ const revokeCachedSessions = (userId: number) => {
 
 // Clear cache on logout
 const clearSessionCache = (token: string) => {
-  const entry = sessionCache.get(token);
-  sessionCache.delete(token);
+  const key = hashToken(token);
+  const entry = sessionCache.get(key);
+  sessionCache.delete(key);
   if (entry) {
     const tokens = sessionCacheByUser.get(entry.userId);
     if (tokens) {
-      tokens.delete(token);
+      tokens.delete(key);
       if (tokens.size === 0) sessionCacheByUser.delete(entry.userId);
     }
   }
@@ -2510,7 +2429,7 @@ const clearSessionCache = (token: string) => {
 
 // --- Per-request caller AI credentials (BYOK) --------------------------------
 // Publish the signed-in caller's stored model preferences into an
-// AsyncLocalStorage context for the duration of the request, so every getGenAI()
+// AsyncLocalStorage context for the duration of the request, so every getJinModel()
 // call in this request chain (Jin chat, lead scoring, ...) uses the caller's
 // provider and decrypted key instead of the process-wide LEADJIN_PROVIDER /
 // process-env key. The store is per async context, so two concurrent requests
@@ -2520,28 +2439,11 @@ const clearSessionCache = (token: string) => {
 app.use((req, res, next) => {
   const user = getUserFromTokenCached(req);
   if (!user?.id) return next();
-
-  let prefs: UserAiPreferences = { mode: 'local' };
+  let prefs: UserAiPreferences | undefined;
   try {
-    const row = db.prepare('SELECT preferences FROM users WHERE id = ?').get(user.id) as any;
-    const raw = row?.preferences;
-    const parsed = raw ? (typeof raw === 'string' ? JSON.parse(raw) : raw) : null;
-    if (parsed && parsed.mode === 'byok' && typeof parsed.apiKey === 'string' && parsed.apiKey) {
-      const apiKey = decryptStoredApiKey(parsed.apiKey);
-      if (apiKey) {
-        prefs = {
-          mode: 'byok',
-          provider: parsed.provider,
-          apiKey,
-          updatedAt: parsed.updatedAt,
-        };
-      }
-    }
-  } catch {
-    // Unreadable/undecryptable preferences: fall back to the process default
-    // exactly as before, and never leak the stored value.
-  }
-
+    const settings = readCallerModelSettings(db, user.id);
+    if (settings) prefs = settings as UserAiPreferences;
+  } catch { prefs = undefined; }
   runWithUserAiPreferences(prefs, () => {
     res.on('finish', () => clearUserAiPreferences());
     next();
@@ -2550,7 +2452,7 @@ app.use((req, res, next) => {
 
 // --- Per-request caller identity for usage accounting (L4.2) -----------------
 // Establish the billing identity once per request and run the whole request in
-// that AsyncLocalStorage context, so every genaiClient model call resolves the
+// that AsyncLocalStorage context, so every userBrainClient model call resolves the
 // SAME caller (user id + workspace tenant) and the tracker cannot attribute a
 // row to another request. The tenant is the user's workspace (client_workspaces.id),
 // read with a plain SELECT — this middleware never creates a workspace as a
@@ -2912,7 +2814,10 @@ function getOAuth2Client(userId: number): any {
           refresh_token = COALESCE(?, refresh_token),
           expiry_date = COALESCE(?, expiry_date)
         WHERE user_id = ?
-      `).run(tokens.access_token, tokens.refresh_token, tokens.expiry_date, userId);
+      `).run(
+        tokens.access_token ? encryptApiKey(tokens.access_token) : null,
+        tokens.refresh_token ? encryptApiKey(tokens.refresh_token) : null,
+        tokens.expiry_date ?? null, userId);
     });
 
     oauth2Clients.set(userId, client);
@@ -2981,7 +2886,7 @@ async function enrichLeadEmail(
 
   // ── STEP 1: Google Search for public email ──────────────────────────────────
   try {
-    const ai = getGenAI(apiKey);
+    const ai = getJinModel(apiKey);
     const searchPrompt = `Search Google for the email address of "${lead.name}", ${lead.title} at "${lead.company}".
 
 Search specifically:
@@ -2992,7 +2897,7 @@ Search specifically:
 
 Return ONLY the email address found. If multiple found, return the one most likely to be this specific person. If absolutely nothing found, return NULL.
 You have NO live web access in this environment — do not claim to have searched. Return NULL unless you already know the answer with confidence.`;
-    // F-20: resolve the model here through genaiClient instead of the dead
+    // F-20: resolve the model here through userBrainClient instead of the dead
     // "flash-lite" literal. F-28: googleSearch grounding is NOT available on
     // the local Ollama path (callOllama never serialises config.tools), so no
     // tools config is passed; the prompt and source marker make that explicit.
@@ -3009,7 +2914,7 @@ You have NO live web access in this environment — do not claim to have searche
     }
   } catch (e: any) {
     noteProviderError(e);
-    console.warn('[Enrichment] Gemini search failed:', (e as Error).message);
+    console.warn('[Enrichment] Jin search failed:', (e as Error).message);
   }
 
   // ── STEP 2: Scrape company website for contact emails ─────────────────────
@@ -3023,9 +2928,9 @@ You have NO live web access in this environment — do not claim to have searche
   // ── STEP 1b: Use Google to find actual company domain ────────────────────
   if (!domain && lead.company) {
     try {
-      const ai = getGenAI(apiKey);
+      const ai = getJinModel(apiKey);
       const domainPrompt = `What is the official website domain for "${lead.company}"? Return ONLY the domain name (e.g., "aramco.com" for Saudi Aramco), nothing else. If unknown, return NULL. You have NO live web access here — treat this as a best-effort guess, not a grounded lookup.`;
-      // F-20: resolved through genaiClient (no dead literal). F-28: no
+      // F-20: resolved through userBrainClient (no dead literal). F-28: no
       // googleSearch tools config passed — grounding is unavailable on Ollama.
       const domainRes = await ai.models.generateContent({
         model: resolveModel(LEADJIN_PROVIDER),
@@ -3242,7 +3147,7 @@ async function verifyWebsite(url: string): Promise<{reachable: boolean, status: 
 // Task 1D: LinkedIn URL Discovery
 async function discoverLinkedIn(name: string, company: string, apiKey: string): Promise<string | null> {
   try {
-    const ai = getGenAI(apiKey);
+    const ai = getJinModel(apiKey);
 
     const searchPrompt = `Search Google for LinkedIn profile of "${name}" at "${company}".
 Search query: site:linkedin.com/in "${name}" "${company}"
@@ -3250,7 +3155,7 @@ Search query: site:linkedin.com/in "${name}" "${company}"
 Return ONLY the LinkedIn profile URL if found. The URL must start with https://linkedin.com/in/ or https://www.linkedin.com/in/
 If no LinkedIn profile found, return NULL. You have NO live web access here — return NULL rather than inventing a URL.`;
 
-    // F-20: resolve the model here through genaiClient (no dead "flash-lite"
+    // F-20: resolve the model here through userBrainClient (no dead "flash-lite"
     // literal). F-28: Google Search grounding is NOT available on the local
     // Ollama path — callOllama never serialises config.tools, so no tools
     // config is passed at all. The URL below is an UNGROUNDED best-effort
@@ -3609,13 +3514,7 @@ app.post("/api/leads/harvest", async (req, res) => {
   if (!subStatus.isActive) {
     return res.status(403).json({ error: "trial_expired", message: "Your 14-day Pro trial has ended. Upgrade to continue harvesting leads.", upgrade: true });
   }
-  // Founder bypass: unlimited searches
-  if (fresh.monthly_searches_limit !== -1 && fresh.monthly_searches_used >= fresh.monthly_searches_limit) {
-    return res.status(429).json({ error: "monthly search quota exceeded", used: fresh.monthly_searches_used, limit: fresh.monthly_searches_limit });
-  }
-
-  // Use user's Gemini API key if available (except for founder who uses server key)
-  const apiKey = !fresh.is_founder && fresh.api_key ? decryptApiKey(fresh.api_key) : process.env.API_KEY;
+  const apiKey = fresh.api_key ? decryptApiKey(fresh.api_key) : undefined;
 
   // Validate required fields. Every value is normalised to the shape the
   // pipeline expects first: the documented client sends arrays
@@ -3630,6 +3529,9 @@ app.post("/api/leads/harvest", async (req, res) => {
     return res.status(400).json({ error: "invalid_search_params" });
   }
   const params = normalized.value;
+  if (!isCallerModelConfigured()) {
+    return res.status(409).json({ error: "model_not_configured", message: "Connect your own model first. Guided Nous Portal signup with free Solar Mini 4.5, your API key, or your local model." });
+  }
 
   // Create the job and reserve the monthly search slot in one transaction: the
   // counter moves here, when the job is accepted, not when the pipeline finishes.
@@ -3637,18 +3539,15 @@ app.post("/api/leads/harvest", async (req, res) => {
   const jobId = randomUUID();
   const startedAt = new Date().toISOString();
   const startJob = db.transaction((userId: number, id: string, jobParams: any, at: string): boolean => {
-    const reserved = db.prepare(`
-      UPDATE users
-      SET monthly_searches_used = monthly_searches_used + 1
-      WHERE id = ?
-        AND (monthly_searches_limit = -1 OR monthly_searches_used < monthly_searches_limit)
-    `).run(userId);
-    if (reserved.changes === 0) return false;
     createHarvestJob(db, id, userId, jobParams, at);
+    const reserved = reserveHarvestQuota(db, { jobId: id, userId });
+    if (!reserved.ok) throw new Error('quota_exceeded');
     return true;
   });
 
-  if (!startJob(user.id, jobId, params, startedAt)) {
+  let started = true;
+  try { started = startJob(user.id, jobId, params, startedAt); } catch { started = false; }
+  if (!started) {
     const after = db.prepare("SELECT monthly_searches_used, monthly_searches_limit FROM users WHERE id = ?").get(user.id) as any;
     return res.status(429).json({ error: "monthly search quota exceeded", used: after?.monthly_searches_used, limit: after?.monthly_searches_limit });
   }
@@ -3679,7 +3578,7 @@ app.post("/api/leads/enrich", async (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
   const fresh = db.prepare("SELECT email, api_key, is_founder FROM users WHERE id = ?").get(user.id) as any;
-  let apiKey = process.env.API_KEY;
+  let apiKey: string | undefined;
   if (!fresh.is_founder && fresh.api_key) {
     apiKey = decryptApiKey(fresh.api_key);
   }
@@ -3743,11 +3642,11 @@ app.post("/api/leads/enrich", async (req, res) => {
         }
       } catch (waterfallErr: any) {
         waterfallError = String(waterfallErr?.message ?? waterfallErr).slice(0, 300);
-        console.warn('[Enrichment] Waterfall failed, falling back to Gemini:', waterfallError);
+        console.warn('[Enrichment] Waterfall failed, falling back to Jin:', waterfallError);
       }
     }
 
-    // Fall back to existing Gemini pipeline only when nothing billable arrived.
+    // Fall back to existing Jin pipeline only when nothing billable arrived.
     if (!candidate) {
       const result = await enrichLeadEmail(lead, apiKey ?? '');
       if (result.providerError) fallbackProviderError = result.providerError;
@@ -4287,7 +4186,7 @@ app.get("/api/enrichment/stats", (req, res) => {
 // LJ-042: the pre-crawl batch is the cross product of cities × industries.
 // It is capped by PRECRAWL_MAX_JOBS (default 50, the service default 5×10);
 // a larger request is refused with 400 PRECRAWL_BATCH_TOO_LARGE instead of
-// starting an uncapped crawl against the operator Gemini key.
+// starting an uncapped crawl against the operator Jin key.
 const PRECRAWL_MAX_JOBS = (() => {
   const parsed = Number(process.env.PRECRAWL_MAX_JOBS);
   return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 50;
@@ -4351,7 +4250,7 @@ function precrawlQuotaRefusal(res: any, used: number, requestedUnits: number) {
 /**
  * L4.6 server-key entitlement: pre-crawl model calls spend the server's
  * provider key, so they are routed through the L4.2 budget path (the
- * tracker reserves and settles every genaiClient call against the caller's
+ * tracker reserves and settles every userBrainClient call against the caller's
  * plan) AND gated to admin callers by requireAdmin at the route. Here we
  * pre-flight that same ledger: an exhausted daily/monthly plan budget is
  * refused with the budget_exceeded quota shape before anything is written
@@ -4412,7 +4311,7 @@ app.post("/api/precrawl/start", async (req, res) => {
   if (!caller) return;
   const tenantId = precrawlCallerTenantId(caller.id);
 
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = ''; // zero-retention: pre-crawl pool disabled, no founder key
 
   const requestedCities = normalizeBatchList(req.body?.cities);
   const requestedIndustries = normalizeBatchList(req.body?.industries);
@@ -4574,10 +4473,6 @@ app.post("/api/precrawl/verify", async (req, res) => {
 app.get("/api/precrawl/harvest", (req, res) => {
   const user = requireAuth(req, res) as any;
   if (!user) return;
-
-  // L4.6: harvest is job-scoped — it only ever returns rows for a crawl job
-  // the caller's tenant owns. A foreign job id reads exactly like a missing
-  // one (404), and a jobless harvest is refused rather than global.
   const tenantId = precrawlCallerTenantId(user.id);
   const jobId = req.query.job_id;
   if (jobId === undefined || jobId === null || jobId === '') {
@@ -4585,97 +4480,7 @@ app.get("/api/precrawl/harvest", (req, res) => {
   }
   const job = ownedCrawlJob(db, jobId, tenantId);
   if (!job) return res.status(404).json({ error: "not found" });
-
-  const industry = (req.query.industry as string) || '';
-  const city = (req.query.city as string) || '';
-  const country = (req.query.country as string) || '';
-  const limit = Math.min(parseInt(req.query.limit as string) || 20, 100);
-
-  // Build industry filter
-  const industryFilter = industry.trim() ? `AND (c.industry LIKE ? OR p.industry LIKE ?)` : '';
-  const industryPattern = `%${industry.trim()}%`;
-
-  // Collect all geography terms (city + country both match against city/headquarters)
-  const geoTerms: string[] = [];
-  if (city.trim()) geoTerms.push(city.trim());
-  if (country.trim()) geoTerms.push(country.trim());
-
-  const geoFilter = geoTerms.length > 0
-    ? 'AND (' + geoTerms.map(() => '(c.city LIKE ? OR p.city LIKE ? OR c.headquarters LIKE ?)').join(' OR ') + ')'
-    : '';
-  const geoParams: string[] = [];
-  for (const term of geoTerms) {
-    geoParams.push(`%${term}%`);
-    geoParams.push(`%${term}%`);
-    geoParams.push(`%${term}%`);
-  }
-
-  try {
-    // Query people joined with companies
-    const baseArgs: any[] = [];
-    if (industry.trim()) { baseArgs.push(industryPattern, industryPattern); }
-    baseArgs.push(...geoParams, job.city, job.industry, limit * 2);
-
-    const sql = `
-      SELECT p.name, p.title, p.company_name, p.domain, p.email, p.email_verified,
-             p.linkedin_url, p.phone as person_phone, p.city as person_city, p.industry as person_industry,
-             c.phone as company_phone, c.x_handle, c.snapchat, c.tiktok,
-             c.headquarters, c.company_size, c.description,
-             c.city as company_city, c.industry as company_industry,
-             c.email_pattern, c.crawled_at as company_crawled_at
-      FROM person_cache p
-      LEFT JOIN company_cache c ON p.domain = c.domain
-      WHERE p.name IS NOT NULL AND p.name != ''
-      ${industryFilter}
-      ${geoFilter}
-      AND p.city = ? AND p.industry = ?
-      ORDER BY p.email_verified DESC, p.crawled_at DESC
-      LIMIT ?
-    `;
-
-    const rows = db.prepare(sql).all(...baseArgs) as any[];
-
-    // Also fetch company-only rows (no person match)
-    const companyArgs: any[] = [industryPattern];
-    const geoFilterC = geoTerms.length > 0
-      ? 'AND (' + geoTerms.map(() => '(c.city LIKE ? OR c.headquarters LIKE ?)').join(' OR ') + ')'
-      : '';
-    const geoParamsC: string[] = [];
-    for (const term of geoTerms) {
-      geoParamsC.push(`%${term}%`);
-      geoParamsC.push(`%${term}%`);
-    }
-    companyArgs.push(...geoParamsC, job.city, job.industry, limit);
-
-    const companySql = `
-      SELECT c.domain, c.company_name, c.city as company_city, c.industry as company_industry,
-             c.phone as company_phone, c.email_pattern, c.x_handle, c.snapchat, c.tiktok,
-             c.headquarters, c.company_size, c.description,
-             NULL as name, NULL as title, NULL as email, 0 as email_verified,
-             NULL as linkedin_url, NULL as person_phone, NULL as person_city,
-             NULL as person_industry
-      FROM company_cache c
-      WHERE c.industry LIKE ?
-      ${geoFilterC}
-      AND c.city = ? AND c.industry = ?
-      ORDER BY c.crawled_at DESC
-      LIMIT ?
-    `;
-    const companyRows = db.prepare(companySql).all(...companyArgs) as any[];
-
-    const stats = {
-      total_people: rows.length,
-      total_companies: companyRows.length,
-      verified_emails: rows.filter((r: any) => r.email_verified === 1).length,
-      unverified_emails: rows.filter((r: any) => r.email && !r.email_verified).length,
-      no_email: rows.filter((r: any) => !r.email).length,
-    };
-
-    replyOnce(res)(200, { people: rows.slice(0, limit), companies: companyRows, stats, filters: { industry, city, country, limit, job_id: job.id } });
-  } catch (err: any) {
-    console.error('[PreCrawl Harvest] Query error:', err.message);
-    replyOnce(res)(500, { error: 'Query failed' });
-  }
+  return res.status(410).json({ error: 'zero_retention_pool_disabled', people: [], companies: [] });
 });
 
 // ---------------------------------------------------------------------------
@@ -4875,27 +4680,8 @@ app.post("/api/leads/upload-csv", async (req, res) => {
  * contacts the cache does not cover, so uncached behaviour is unchanged.
  */
 async function enrichCsvContacts(contacts: { name: string; company: string; domain?: string }[]) {
-  return Promise.all(
-    contacts.map(async (contact) => {
-      const cached = lookupPerson(db, contact.name, contact.domain || '');
-      if (cached?.email) {
-        return {
-          email: {
-            value: cached.email,
-            confidence: cached.email_verified ? 95 : 75,
-            source: 'person_cache',
-            verified: cached.email_verified,
-          },
-          phone: cached.phone
-            ? { value: cached.phone, confidence: 80, source: 'person_cache', verified: false }
-            : null,
-          verification: null,
-          providersAttempted: ['person_cache'],
-        };
-      }
-      return waterfallEnrichment.enrichContact(contact);
-    }),
-  );
+  // Zero retention: no pooled person cache. Live waterfall with provenance only.
+  return Promise.all(contacts.map((contact) => waterfallEnrichment.enrichContact(contact)));
 }
 
 // --- CSV Upload: Confirm and import ---
@@ -5000,7 +4786,7 @@ app.post("/api/leads/upload-csv/confirm", async (req, res) => {
   // Insert leads using same pattern as /api/leads/sync
   const insert = db.prepare(`
     INSERT INTO leads (lead_id, name, title, company, email, linkedin, industry, lead_score, vision_2030_score, vision_2030_program, vision_2030_alignment, user_id, tenant_id, stage_entered_at, email_verified, email_source)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT stage_entered_at FROM leads WHERE lead_id = ?), CURRENT_TIMESTAMP), ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT stage_entered_at FROM leads WHERE lead_id = ? AND tenant_id = ?), CURRENT_TIMESTAMP), ?, ?)
   `);
 
   const checkDuplicate = db.prepare(`
@@ -5036,6 +4822,7 @@ app.post("/api/leads/upload-csv/confirm", async (req, res) => {
           user.id,
           tenantIdForUser(db, user.id),
           leadId,
+          tenantIdForUser(db, user.id),
           lead.email ? 1 : 0,
           'csv_upload',
         );
@@ -5126,7 +4913,7 @@ app.post("/api/leads/enrich-linkedin", async (req, res) => {
   if (!user) return;
 
   const fresh = db.prepare("SELECT email, api_key, is_founder FROM users WHERE id = ?").get(user.id) as any;
-  let apiKey = process.env.API_KEY;
+  let apiKey: string | undefined;
   if (!fresh.is_founder && fresh.api_key) {
     apiKey = decryptApiKey(fresh.api_key);
   }
@@ -5639,6 +5426,7 @@ async function processEmailQueue() {
 
   const optOutKey = process.env.LEADJIN_OPT_OUT_KEY;
   const systemRender = (email: any) => {
+    email = { ...email, body: decryptQueueBody(String(email.body || '')) };
     const sanitizedBody = sanitizeHtml(email.body);
     const bodyWithTracking = injectEmailTracking(sanitizedBody, email.id);
     const bodyWithFooter = addUnsubscribeFooter(bodyWithTracking, email.to_email);
@@ -5646,7 +5434,8 @@ async function processEmailQueue() {
     return { text: plainText, html: bodyWithFooter };
   };
 
-  for (const email of systemEmails as any[]) {
+  for (const emailRow of systemEmails as any[]) {
+    const email = { ...emailRow, body: decryptQueueBody(String(emailRow.body || '')) };
     try {
       // HARD GATE: email-keyed suppression applies even without a lead row.
       const gate = assertSendable(db, email.to_email);
@@ -5654,7 +5443,7 @@ async function processEmailQueue() {
         db.prepare("INSERT INTO email_events (email_queue_id, event_type, metadata) VALUES (?, 'suppressed', ?)").run(
           email.id, JSON.stringify({ reason: gate.reason, to_email: email.to_email, path: 'system_smtp' })
         );
-        db.prepare("UPDATE email_queue SET status = 'CANCELLED', last_error = ? WHERE id = ?").run(`suppressed: ${gate.reason}`, email.id);
+        db.prepare("UPDATE email_queue SET status = 'CANCELLED', body = '[redacted]', last_error = ? WHERE id = ?").run(`suppressed: ${gate.reason}`, email.id);
         console.log(`[EmailWorker] Skipping system email ${email.id} - ${gate.reason}`);
         continue;
       }
@@ -5668,7 +5457,7 @@ async function processEmailQueue() {
       if (!mail) {
         const reason = `${noMailTransportReason()} — system email ${email.id} was not sent`;
         console.error(`[EmailWorker] Cannot send system email ${email.id}: ${reason}`);
-        db.prepare("UPDATE email_queue SET status = 'FAILED', last_error = ? WHERE id = ?").run(reason, email.id);
+        db.prepare("UPDATE email_queue SET status = 'FAILED', body = '[redacted]', last_error = ? WHERE id = ?").run(reason, email.id);
         continue;
       }
 
@@ -5758,6 +5547,7 @@ async function processEmailQueue() {
         continue;
       }
 
+      db.prepare("UPDATE email_queue SET body = '[redacted]' WHERE id = ?").run(email.id);
       console.log(`[EmailWorker] System email ${email.id} sent successfully via ${outcome.transport}`);
     } catch (error: any) {
       console.error(`[EmailWorker] Failed to send system email ${email.id}:`, error.message);
@@ -5848,8 +5638,8 @@ async function processEmailQueue() {
             const useGmail = Boolean(email.access_token && oauth2Client);
             if (useGmail) {
               oauth2Client!.setCredentials({
-                access_token: email.access_token,
-                refresh_token: email.refresh_token,
+                access_token: decryptStoredGoogleToken(email.access_token),
+                refresh_token: decryptStoredGoogleToken(email.refresh_token),
               });
             }
             const gmailClient = useGmail ? google.gmail({ version: 'v1', auth: oauth2Client! }) : null;
@@ -5964,112 +5754,85 @@ async function processEmailQueue() {
 
 app.get("/api/auth/google", (req, res) => {
   if (!process.env.GOOGLE_CLIENT_ID) return res.status(503).json({ error: "Google OAuth not configured" });
-  // Create a temporary client for the auth URL
-  const tempClient = new google.auth.OAuth2(
-    process.env.GOOGLE_CLIENT_ID,
-    process.env.GOOGLE_CLIENT_SECRET,
-    getRedirectUri()
-  );
+  const tempClient = new google.auth.OAuth2(process.env.GOOGLE_CLIENT_ID, process.env.GOOGLE_CLIENT_SECRET, getRedirectUri());
+  // P1-05: single-use state (hashed at rest) + PKCE S256 (verifier encrypted).
+  const state = newRawToken();
+  const codeVerifier = randomBytes(32).toString('base64url');
+  const code_challenge = createHash('sha256').update(codeVerifier).digest('base64url');
+  const expires = new Date(Date.now() + 10 * 60_000).toISOString().replace('T', ' ').split('.')[0];
+  db.prepare("INSERT INTO google_oauth_states (state_hash, code_verifier_enc, expires_at) VALUES (?, ?, ?)")
+    .run(hashToken(state), encryptApiKey(codeVerifier), expires);
   const url = tempClient.generateAuthUrl({
     access_type: "offline",
     scope: ["https://www.googleapis.com/auth/gmail.send", "https://www.googleapis.com/auth/userinfo.email"],
-    prompt: "consent"
+    prompt: "consent",
+    state,
+    code_challenge,
+    code_challenge_method: 'S256' as any,
   });
   res.json({ url });
 });
 
 app.get("/api/auth/google/callback", async (req, res) => {
   if (!process.env.GOOGLE_CLIENT_ID) return replyOnceSend(res)(503, "Google OAuth not configured");
-  const { code } = req.query;
-  // A callback reached without a code is a caller error, not an auth failure:
-  // getToken(undefined) throws and the catch would answer 500.
-  if (!code || typeof code !== 'string') {
-    return replyOnceSend(res)(400, "Missing OAuth code — restart the Google sign-in from the app.");
+  const { code, state } = req.query;
+  if (!code || typeof code !== 'string' || !state || typeof state !== 'string') {
+    return replyOnceSend(res)(400, "Missing OAuth code/state — restart the Google sign-in from the app.");
   }
-
-  const tempClient = new google.auth.OAuth2(
-    process.env.GOOGLE_CLIENT_ID,
-    process.env.GOOGLE_CLIENT_SECRET,
-    getRedirectUri()
-  );
-
+  const stateRow = db.prepare("SELECT * FROM google_oauth_states WHERE state_hash = ?").get(hashToken(state)) as any;
+  if (stateRow) db.prepare("DELETE FROM google_oauth_states WHERE id = ?").run(stateRow.id);
+  if (!stateRow || isExpired(stateRow.expires_at)) {
+    return replyOnceSend(res)(400, "Invalid or expired OAuth state — restart the Google sign-in from the app.");
+  }
+  const tempClient = new google.auth.OAuth2(process.env.GOOGLE_CLIENT_ID, process.env.GOOGLE_CLIENT_SECRET, getRedirectUri());
   try {
-    const { tokens } = await tempClient.getToken(code as string);
+    const { tokens } = await tempClient.getToken({ code, codeVerifier: decryptApiKey(stateRow.code_verifier_enc) } as any);
     tempClient.setCredentials(tokens);
-
-    // Get user email
     const oauth2 = google.oauth2({ version: 'v2', auth: tempClient });
     const userInfo = await oauth2.userinfo.get();
-    const userEmail = userInfo.data.email;
+    const userEmail = typeof userInfo.data.email === 'string' ? userInfo.data.email.toLowerCase() : null;
     const userName = userInfo.data.name;
-
-    // Find user by email - create account if first time
+    // P1-05: only a Google-verified email may enter/link an account.
+    if (!userEmail || (userInfo.data as any).verified_email !== true) {
+      return replyOnceSend(res)(403, "Google email is not verified; sign-in refused.");
+    }
     let user = db.prepare("SELECT id FROM users WHERE email = ?").get(userEmail) as any;
-    let isNewUser = false;
-    if (!user && userEmail) {
-      const trialEnds = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().replace('T', ' ').split('.')[0];
+    if (!user) {
+      // Verified Google email = verified account, free allowance, no trial/credits (P1-07).
       const result = db.prepare(
-        "INSERT INTO users (email, password_hash, plan, subscription_plan, trial_ends_at) VALUES (?, ?, 'trial', 'trial', ?)"
-      ).run(userEmail, '', trialEnds);
+        "INSERT INTO users (email, password_hash, plan, subscription_plan, monthly_searches_limit, email_verified_at) VALUES (?, '', 'free', 'free', 10, datetime('now'))"
+      ).run(userEmail);
       user = { id: result.lastInsertRowid };
-      isNewUser = true;
+    } else {
+      db.prepare("UPDATE users SET email_verified_at = COALESCE(email_verified_at, datetime('now')), monthly_searches_limit = CASE WHEN monthly_searches_limit < 10 THEN 10 ELSE monthly_searches_limit END WHERE id = ?").run(user.id);
     }
-    const userId = user?.id || null;
-
-    // Grant 50 trial enrichment credits to new users registering via Google OAuth
-    if (isNewUser && userId) {
-      grantEnrichmentCredits(userId, 50, 'trial_grant', '50 free enrichment credits on trial signup');
-    }
-
-    if (userEmail) {
-      db.prepare(`
-        INSERT INTO google_tokens (user_id, user_email, user_name, access_token, refresh_token, expiry_date)
-        VALUES (?, ?, ?, ?, ?, ?)
-        ON CONFLICT(user_email) DO UPDATE SET
-          user_name = excluded.user_name,
-          access_token = excluded.access_token,
-          refresh_token = excluded.refresh_token,
-          expiry_date = excluded.expiry_date,
-          user_id = excluded.user_id
-      `).run(userId, userEmail, userName, tokens.access_token, tokens.refresh_token, tokens.expiry_date);
-    }
-
-    // Create a session token so the user is logged in (stored hashed, L1.5)
-    let sessionToken = null;
-    if (userId) {
-      sessionToken = newRawToken();
-      const expires = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
-      db.prepare("INSERT INTO sessions (token, token_hash, user_id, expires_at) VALUES (NULL, ?, ?, ?)").run(hashToken(sessionToken), userId, expires);
-    }
-
-    // XSS-safe JSON stringification
+    const userId = user.id;
+    db.prepare(`
+      INSERT INTO google_tokens (user_id, user_email, user_name, access_token, refresh_token, expiry_date)
+      VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_email) DO UPDATE SET
+        user_name = excluded.user_name,
+        access_token = COALESCE(excluded.access_token, google_tokens.access_token),
+        refresh_token = COALESCE(excluded.refresh_token, google_tokens.refresh_token),
+        expiry_date = COALESCE(excluded.expiry_date, google_tokens.expiry_date),
+        user_id = excluded.user_id
+    `).run(userId, userEmail, userName,
+      tokens.access_token ? encryptApiKey(tokens.access_token) : null,
+      tokens.refresh_token ? encryptApiKey(tokens.refresh_token) : null,
+      tokens.expiry_date ?? null);
+    const sessionToken = newRawToken();
+    const expires = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    db.prepare("INSERT INTO sessions (token, token_hash, user_id, expires_at) VALUES (NULL, ?, ?, ?)").run(hashToken(sessionToken), userId, expires);
     const authPayload = { type: 'GOOGLE_AUTH_SUCCESS', email: userEmail, name: userName, token: sessionToken };
-    const safePayload = JSON.stringify(authPayload)
-      .replace(/</g, '\\u003c')
-      .replace(/>/g, '\\u003e')
-      .replace(/&/g, '\\u0026');
-
+    const safePayload = JSON.stringify(authPayload).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
     replyOnceSend(res)(200, `
-      <html>
-        <body>
-          <script>
+      <html><body><script>
             var data = ${safePayload};
-            if (window.opener) {
-              window.opener.postMessage(data, window.location.origin);
-              window.close();
-            } else {
-              if (data.token) {
-                localStorage.setItem('leadjin_token', data.token);
-              }
-              window.location.href = '/';
-            }
-          </script>
-          <p>Authentication successful. You can close this window.</p>
-        </body>
-      </html>
-    `);
+            if (window.opener) { window.opener.postMessage(data, window.location.origin); window.close(); }
+            else { if (data.token) { localStorage.setItem('leadjin_token', data.token); } window.location.href = '/'; }
+          </script><p>Authentication successful. You can close this window.</p></body></html>`);
   } catch (error) {
-    console.error("Google Auth Error:", error);
+    console.error("Google Auth Error:", (error as Error)?.message || 'failed');
     replyOnceSend(res)(500, "Authentication failed.");
   }
 });
@@ -6097,8 +5860,8 @@ app.post("/api/auth/google/test", async (req: express.Request, res: express.Resp
     if (!oauth2Client) return replyOnce(res)(503, { error: "Google OAuth not configured" });
 
     oauth2Client.setCredentials({
-      access_token: tokens.access_token,
-      refresh_token: tokens.refresh_token,
+      access_token: decryptStoredGoogleToken(tokens.access_token),
+      refresh_token: decryptStoredGoogleToken(tokens.refresh_token),
       expiry_date: tokens.expiry_date
     });
 
@@ -6340,17 +6103,10 @@ app.post("/api/leads/sync", (req, res) => {
   let syncedCount = 0;
   let skippedDuplicates = 0;
 
-  // A client-supplied lead_id may only ever address the caller's own row.
-  // Reject the whole batch before writing anything if an id belongs to another user.
-  const rowOwner = db.prepare(`SELECT user_id FROM leads WHERE lead_id = ?`);
-  const foreignLead = leads.find((lead: any) => {
-    if (!lead.lead_id) return false;
-    const row = rowOwner.get(lead.lead_id) as { user_id?: number } | undefined;
-    return row !== undefined && row.user_id !== user.id;
-  });
-  if (foreignLead) {
-    return res.status(403).json({ error: "Forbidden", message: "Lead belongs to another account" });
-  }
+  // P1-02: lead_id is composite (tenant_id, lead_id). The same id in another
+  // tenant is that tenant's row, never addressed here; only the caller's own
+  // row is updated, otherwise a new row is inserted in the caller's tenant.
+  const rowOwner = db.prepare(`SELECT user_id FROM leads WHERE lead_id = ? AND user_id = ?`);
 
   // 'system' is a server-side marker for transactional mail (password resets).
   // A client that could create or address it would reach the worker's
@@ -6373,8 +6129,8 @@ app.post("/api/leads/sync", (req, res) => {
   `);
 
   const insert = db.prepare(`
-    INSERT INTO leads (lead_id, name, title, company, email, linkedin, industry, lead_score, vision_2030_score, vision_2030_program, vision_2030_alignment, user_id, tenant_id, stage_entered_at, email_verified, email_source, meeting_ready)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?)
+    INSERT INTO leads (lead_id, name, title, company, email, linkedin, industry, lead_score, vision_2030_score, vision_2030_program, vision_2030_alignment, user_id, tenant_id, stage_entered_at, email_verified, email_source, meeting_ready, status)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?, 'NEW')
   `);
 
   const checkDuplicate = db.prepare(`
@@ -6406,7 +6162,7 @@ app.post("/api/leads/sync", (req, res) => {
       ];
       const flags = [lead.email_verified ? 1 : 0, lead.email_source || 'ai', meetingReady];
 
-      if (rowOwner.get(leadId)) {
+      if (rowOwner.get(leadId, user.id)) {
         update.run(...content, ...flags, leadId, user.id);
       } else {
         insert.run(leadId, ...content, user.id, tenantIdForUser(db, user.id), ...flags);
@@ -6417,7 +6173,7 @@ app.post("/api/leads/sync", (req, res) => {
     }
   });
 
-  transaction(leads);
+  try { transaction(leads); } catch (e: any) { console.error('[leads/sync]', e?.message); return res.status(500).json({ error: 'sync_failed', code: e?.code ?? 'unknown' }); }
   res.json({ status: "ok", synced: syncedCount, skipped_duplicates: skippedDuplicates });
 });
 
@@ -6472,7 +6228,7 @@ app.post("/api/craft-outreach", async (req, res) => {
 
   // Get API key (user-specific or system)
   const apiKeyRow = db.prepare("SELECT api_key FROM users WHERE id = ?").get(user.id) as any;
-  const apiKey = apiKeyRow?.api_key || process.env.API_KEY;
+  const apiKey = apiKeyRow?.api_key || '';
 
 
   // Get sender info from user profile
@@ -6649,16 +6405,8 @@ function applyUnsubscribe(email: string): void {
 
 app.get("/api/unsubscribe", (req, res) => {
   const target = unsubscribeTarget(req.query.email, req.query.token);
-  if (!isUnsubscribed(target)) {
-    return replyOnce(res)(target.status, { error: target.error });
-  }
-
-  try {
-    applyUnsubscribe(target.email);
-    replyOnce(res)(200, { status: "ok", message: "You have been unsubscribed from future emails." });
-  } catch (error: any) {
-    replyOnce(res)(500, { error: "Failed to process unsubscribe request" });
-  }
+  if (!isUnsubscribed(target)) return replyOnce(res)(target.status, { error: target.error });
+  replyOnce(res)(200, { status: "confirm", message: "Confirm unsubscribe with POST. GET does not mutate." });
 });
 
 // Public unsubscribe link from email footers. Same HMAC check and the same
@@ -6675,20 +6423,12 @@ app.get("/unsubscribe", (req, res) => {
     );
   }
 
-  try {
-    applyUnsubscribe(target.email);
-  } catch (error: any) {
-    return res.status(500).type('html').send(
-      `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Unsubscribe failed</title></head>` +
-      `<body style="font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;color:#111">` +
-      `<h1>Could not unsubscribe</h1><p>Please try again in a moment.</p></body></html>`,
-    );
-  }
-
   res.type('html').send(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Unsubscribed</title></head>` +
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Confirm unsubscribe</title></head>` +
     `<body style="font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;color:#111">` +
-    `<h1>You have been unsubscribed</h1><p>You will no longer receive emails from LEADJIN.</p><p><a href="/">Return to LEADJIN</a></p></body></html>`,
+    `<h1>Confirm unsubscribe</h1><p>Press confirm to stop emails from LEADJIN.</p>` +
+    `<form method="post" action="/api/unsubscribe"><input type="hidden" name="email" value="${escapeHtml(target.email)}">` +
+    `<input type="hidden" name="token" value="${escapeHtml(String(req.query.token))}"><button type="submit">Unsubscribe</button></form></body></html>`,
   );
 });
 
@@ -7320,7 +7060,7 @@ app.post("/api/calendar/book", async (req: express.Request, res: express.Respons
       const tokens = db.prepare('SELECT * FROM google_tokens WHERE user_id = ?').get(user.id) as any;
       if (tokens) {
         const oauth2 = new google.auth.OAuth2(process.env.GOOGLE_CLIENT_ID, process.env.GOOGLE_CLIENT_SECRET, process.env.GOOGLE_REDIRECT_URI);
-        oauth2.setCredentials({ access_token: tokens.access_token, refresh_token: tokens.refresh_token });
+        oauth2.setCredentials({ access_token: decryptStoredGoogleToken(tokens.access_token), refresh_token: decryptStoredGoogleToken(tokens.refresh_token) });
         const calendar = google.calendar({ version: 'v3', auth: oauth2 });
         await calendar.events.insert({
           calendarId: 'primary',
@@ -7558,7 +7298,7 @@ app.post("/api/quotations/suggest-price", async (req, res) => {
 
 
   try {
-    const ai = getGenAI();
+    const ai = getJinModel();
 
     const prompt = `You are a GCC B2B pricing expert. Given a ${lead_company_size || 'mid-size'} company in ${lead_industry || 'technology'} industry in ${lead_country || 'Saudi Arabia'}, suggest a realistic price range in SAR for: ${service_name}.
 
@@ -8596,19 +8336,19 @@ app.post("/api/lead-score/:id", async (req, res) => {
   try {
     // Get API key (user-specific or system)
     const apiKeyRow = db.prepare("SELECT api_key FROM users WHERE id = ?").get(user.id) as any;
-    const apiKey = apiKeyRow?.api_key || process.env.API_KEY;
+    const apiKey = apiKeyRow?.api_key || '';
 
     // Get base score and engagement metrics
     const score = getLeadScore(id);
     const engagement = calculateEngagementMetrics(id);
     const history = getRelationshipHistory(id);
 
-    // AI-enhanced insights via genaiClient (LOCAL mode by default — Ollama).
-    // No cloud API key required; getGenAI() dispatches LEADJIN_PROVIDER.
+    // AI-enhanced insights via userBrainClient (LOCAL mode by default — Ollama).
+    // No cloud API key required; getJinModel() dispatches LEADJIN_PROVIDER.
     let aiInsights = null;
     {
       try {
-        const ai = getGenAI();
+        const ai = getJinModel();
         const prompt = `Analyze this lead for CRM intelligence:
 
 Lead: ${id}
@@ -8700,7 +8440,7 @@ app.post("/api/next-action/:id", async (req, res) => {
   try {
     // Get API key (user-specific or system)
     const apiKeyRow = db.prepare("SELECT api_key FROM users WHERE id = ?").get(user.id) as any;
-    const apiKey = apiKeyRow?.api_key || process.env.API_KEY;
+    const apiKey = apiKeyRow?.api_key || '';
 
     // Get next action recommendation
     const recommendation = await getNextAction(id, apiKey);
@@ -8819,7 +8559,7 @@ app.post("/api/classify-reply", async (req, res) => {
 
   // Get API key (user-specific or system)
   const apiKeyRow = db.prepare("SELECT api_key FROM users WHERE id = ?").get(user.id) as any;
-  const apiKey = apiKeyRow?.api_key || process.env.API_KEY;
+  const apiKey = apiKeyRow?.api_key || '';
 
 
   // Get user info for context
@@ -10831,15 +10571,22 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
   res.status(status).json({ error, code });
 });
 
-// LJ-14.1: stamp the schema version after every table and migration above has
-// run, so the readiness probe never observes a schema this build did not
-// apply. A newer version is left alone: this build must not downgrade a
-// database it does not understand. A failure here must not take the process
-// down — the readiness probe reports it as a 503 with a named reason instead.
+// P1-10: run the migration chain at boot; stamp user_version only after it
+// succeeds. Failure stops production boot and leaves the version unchanged;
+// non-production logs the named failure and serves unready (no stamp).
+let migrationsOk = false;
+try {
+  const result = runMigrations(db, MIGRATIONS);
+  migrationsOk = true;
+  if (result.applied.length > 0) console.log(`[Migrations] applied ${result.applied.map((m) => m.version).join(',')}`);
+} catch (error) {
+  console.error('[Migrations] FAILED, schema version not stamped:', (error as Error).message);
+  if (process.env.NODE_ENV === 'production') throw error;
+}
 let appliedSchemaVersion = 0;
 try {
   appliedSchemaVersion = db.pragma("user_version", { simple: true }) as number;
-  if (appliedSchemaVersion < EXPECTED_SCHEMA_VERSION) {
+  if (migrationsOk && appliedSchemaVersion < EXPECTED_SCHEMA_VERSION) {
     db.pragma(`user_version = ${EXPECTED_SCHEMA_VERSION}`);
     console.log(`[Schema] user_version set to ${EXPECTED_SCHEMA_VERSION} (was ${appliedSchemaVersion}).`);
   }

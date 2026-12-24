@@ -1,72 +1,44 @@
 import { describe, it, expect } from 'vitest';
-
-import {
-  datasetStats,
-  searchCompanies,
-  getCompany,
-  type Licence,
-} from '../src/services/companyDataset';
+import { DATASET_DISABLED_REASON, datasetStats, getDataset, resolveDatasetDir, searchCompanies, getCompany } from '../src/services/companyDataset';
 
 /**
- * G4 acceptance: one definition per licence term, counts measured live from
- * the intelligence/ dataset, and the default search restricted to CC0 only.
+ * Locked zero retention: no LeadJin company database/pool/dataset (no
+ * 6,700-company claim). Jin finds live with provenance; discovered data stays
+ * in the subscribing user's space only. Every dataset surface answers
+ * disabled with zero counts, including includeRestricted.
  */
-describe('G4 — dataset licensing counts, terminology, statistics', () => {
-  it('exposes one live count per licence term', () => {
+describe('company dataset pool disabled (zero retention)', () => {
+  it('exposes zero counts for every licence term, with the disabled reason', () => {
     const { stats, reason } = datasetStats();
-    expect(reason).toBeNull();
-
-    expect(stats.canonical_records).toBe(6701);
-    expect(stats.cc0).toBe(6520);
-    expect(stats.attribution_bound).toBe(48);
-    expect(stats.restricted).toBe(133);
-    expect(stats.reuse_cleared).toBe(6568);
-    expect(stats.default_retrievable).toBe(6520);
-
-    // The definitions hold as identities, not just as literals.
-    expect(stats.reuse_cleared).toBe(stats.cc0 + stats.attribution_bound);
-    expect(stats.default_retrievable).toBe(stats.cc0);
-    expect(stats.canonical_records).toBe(
-      stats.cc0 + stats.attribution_bound + stats.restricted
-    );
-  });
-
-  it('default search returns licence cc0 only (CC0-only default filter)', () => {
-    const { hits, reason } = searchCompanies({ limit: 100000 });
-    expect(reason).toBeNull();
-    expect(hits.length).toBeGreaterThan(0);
-
-    const licences = Array.from(new Set(hits.map((h) => h.licence)));
-    expect(licences).toEqual(['cc0']);
-
-    // The whole default-retrievable set is returned, and nothing else.
-    expect(hits.length).toBe(datasetStats().stats.default_retrievable);
-  });
-
-  it('includeRestricted keeps the default filter behaviour unchanged', () => {
-    const { hits, reason } = searchCompanies({
-      limit: 100000,
-      includeRestricted: true,
+    expect(reason).toBe(DATASET_DISABLED_REASON);
+    expect(stats).toEqual({
+      canonical_records: 0, cc0: 0, attribution_bound: 0, restricted: 0,
+      reuse_cleared: 0, default_retrievable: 0, retrieval_rows: 0, decisions: 0,
+      training: { train: 0, dev: 0, test: 0 },
     });
-    expect(reason).toBeNull();
-    expect(hits.length).toBe(datasetStats().stats.canonical_records);
-
-    const licences = new Set<Licence>(hits.map((h) => h.licence));
-    expect(licences.has('cc0')).toBe(true);
-    expect(licences.has('dbpedia-cc-by-sa')).toBe(true);
-    expect(licences.has('research-only')).toBe(true);
+    expect(stats.reuse_cleared).toBe(stats.cc0 + stats.attribution_bound);
+    expect(stats.canonical_records).toBe(stats.cc0 + stats.attribution_bound + stats.restricted);
   });
 
-  it('getCompany still refuses non-cc0 records by default', () => {
-    const all = searchCompanies({ limit: 100000, includeRestricted: true });
-    const restrictedHit = all.hits.find((h) => h.licence !== 'cc0');
-    expect(restrictedHit).toBeDefined();
+  it('default search returns no pooled hits', () => {
+    const { hits, reason } = searchCompanies({ limit: 100000 });
+    expect(reason).toBe(DATASET_DISABLED_REASON);
+    expect(hits).toEqual([]);
+  });
 
-    const denied = getCompany(restrictedHit!.cr);
-    expect(denied.record).toBeNull();
-    expect(denied.reason).toBe('restricted record not requested');
+  it('includeRestricted does not unlock a pool either', () => {
+    const { hits, reason } = searchCompanies({ limit: 100000, includeRestricted: true });
+    expect(reason).toBe(DATASET_DISABLED_REASON);
+    expect(hits).toEqual([]);
+    expect(getDataset()).toEqual({ records: [], stats: datasetStats().stats, reason: DATASET_DISABLED_REASON });
+    expect(resolveDatasetDir('/anywhere')).toBe('');
+  });
 
-    const allowed = getCompany(restrictedHit!.cr, { includeRestricted: true });
-    expect(allowed.record?.cr).toBe(restrictedHit!.cr);
+  it('getCompany refuses every id, restricted or not', () => {
+    for (const options of [undefined, { includeRestricted: true }]) {
+      const result = getCompany('any-company-id', options);
+      expect(result.record).toBeNull();
+      expect(result.reason).toBe(DATASET_DISABLED_REASON);
+    }
   });
 });

@@ -1,7 +1,7 @@
 {
-  "name": "LeadJin — Saudi Sales Copilot",
+  "name": "LeadJin",
   "short_name": "LeadJin",
-  "description": "Jin finds real Saudi companies, checks every contact against its source, and drafts Arabic and English outreach that follows PDPL.",
+  "description": "Jin finds companies live, checks every contact against its source, drafts Arabic and English outreach, waits for owner approval.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -10,31 +10,16 @@
   "theme_color": "#4B9BFF",
   "icons": [
     {
-      "src": "/icon.svg",
+      "src": "/leadjin-logo-black.png",
       "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
-    },
-    {
-      "src": "/icon-192.png",
-      "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
-    },
-    {
-      "src": "/icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
     }
   ],
-  "categories": ["business", "productivity"],
+  "categories": [
+    "business",
+    "productivity"
+  ],
   "lang": "en",
   "dir": "ltr"
 }

@@ -13,8 +13,8 @@
  * plus tenant_id on the other tenant tables current code queries with it
  * (workspace_people, opt_outs, retention_runs, integration_credentials).
  *
- * The migration runner is not wired into server.ts (grep -c runMigrations
- * server.ts == 0), so a restart of this build against an old database would
+ * Migrations run at boot (P1-10) after this guard, so a restart against an
+ * old database would
  * otherwise serve queries that fail with "no such column". This module closes
  * that gap at boot, before the routes serve.
  *
@@ -86,6 +86,12 @@ export const REQUIRED_BOOT_COLUMNS: readonly RequiredColumn[] = [
     column: 'tenant_id',
     definition: 'tenant_id INTEGER',
     reason: 'declared by 0002; guarded so an older table cannot be queried without it',
+  },
+  {
+    table: 'users',
+    column: 'email_verified_at',
+    definition: 'email_verified_at TEXT',
+    reason: 'P1-07 registration verification gate in server.ts',
   },
   {
     table: 'integration_credentials',

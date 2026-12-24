@@ -11,7 +11,7 @@ a. pre-crawl cache      (no credential) — getCachedLeadsForHarvest
 b. Places discovery     (GOOGLE_PLACES_API_KEY) — discoverCompaniesViaPlaces
 c. Wathq enrichment     (WATHQ_CONSUMER_KEY + known CRs) — fetchWathqLead
 d. Legacy engines       (optional adapters) — jobspy/kimi/crawl4ai
-e. Model discovery      (mandatory, always last) — geminiService + local Ollama
+e. Model discovery      (mandatory, always last) — leadGeneration + local Ollama
 f. Assemble             dedupe → verify → tag source_engine / verified_real / ...
 ```
 

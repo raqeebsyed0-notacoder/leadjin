@@ -1,5 +1,5 @@
 /**
- * LeadJin Pre-Crawler — Global Lead Intelligence Engine
+ * LeadJin Pre-Crawler — DISABLED pool under locked zero retention (2026-12-24). No company/person cache; Jin finds live per hunt in user space.
  *
  * NEVER STOPS. Crawls the world phase by phase:
  *   Phase 1: Saudi Arabia (20 cities)
@@ -17,7 +17,7 @@
 
 
 import dns from 'dns/promises';
-import { getGenAI } from './genaiClient.js';
+import { getJinModel } from './userBrainClient.js';
 import net from 'net';
 import { safeFetch, SafeFetchRefusal } from './safeFetch.js';
 
@@ -163,45 +163,13 @@ export interface CrawlJobResult {
 // Database Schema
 // ---------------------------------------------------------------------------
 
+export function purgeDiscoveredPool(db: any): void {
+  for (const t of ['company_cache', 'person_cache']) {
+    try { db.exec(`DROP TABLE IF EXISTS ${t}`); } catch { /* absent */ }
+  }
+}
 export function initPreCrawlTables(db: any): void {
   db.exec(`
-    CREATE TABLE IF NOT EXISTS company_cache (
-      domain TEXT PRIMARY KEY,
-      company_name TEXT NOT NULL,
-      city TEXT,
-      industry TEXT,
-      phone TEXT,
-      email_pattern TEXT,
-      mx_provider TEXT,
-      is_catchall INTEGER DEFAULT 0,
-      x_handle TEXT,
-      snapchat TEXT,
-      tiktok TEXT,
-      linkedin_url TEXT,
-      headquarters TEXT,
-      company_size TEXT,
-      description TEXT,
-      crawled_at TEXT,
-      verified_at TEXT
-    );
-
-    CREATE TABLE IF NOT EXISTS person_cache (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      name TEXT NOT NULL,
-      title TEXT,
-      company_name TEXT,
-      domain TEXT,
-      email TEXT,
-      email_verified INTEGER DEFAULT 0,
-      email_source TEXT,
-      linkedin_url TEXT,
-      phone TEXT,
-      city TEXT,
-      industry TEXT,
-      crawled_at TEXT,
-      verified_at TEXT,
-      UNIQUE(name, domain)
-    );
 
     CREATE TABLE IF NOT EXISTS crawl_jobs (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -234,10 +202,6 @@ export function initPreCrawlTables(db: any): void {
       completed_at TEXT
     );
 
-    CREATE INDEX IF NOT EXISTS idx_person_domain ON person_cache(domain);
-    CREATE INDEX IF NOT EXISTS idx_person_company ON person_cache(company_name);
-    CREATE INDEX IF NOT EXISTS idx_company_city ON company_cache(city);
-    CREATE INDEX IF NOT EXISTS idx_company_industry ON company_cache(industry);
     CREATE INDEX IF NOT EXISTS idx_precrawl_ops_tenant_created ON precrawl_ops(tenant_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_precrawl_ops_tenant_status ON precrawl_ops(tenant_id, status);
   `);
@@ -288,12 +252,6 @@ export function initPreCrawlTables(db: any): void {
     console.warn('[PreCrawler] tenant-scope migration skipped:', e?.message);
   }
 
-  // Migration: add verified_at column if missing
-  try {
-    db.exec(`ALTER TABLE person_cache ADD COLUMN verified_at TEXT`);
-  } catch (e: any) {
-    // Column already exists — ignore
-  }
 
   // LJ-021: unique index backing the person_cache ON CONFLICT target, for
   // databases created before the UNIQUE constraints entered the CREATE
@@ -305,7 +263,6 @@ export function initPreCrawlTables(db: any): void {
     db.exec(`DROP INDEX IF EXISTS idx_crawl_jobs_city_industry_uq`);
     db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_crawl_jobs_tenant_city_industry_uq ON crawl_jobs(tenant_id, city, industry)`);
     db.exec(`CREATE INDEX IF NOT EXISTS idx_crawl_jobs_tenant_status ON crawl_jobs(tenant_id, status)`);
-    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_person_name_domain_uq ON person_cache(name, domain)`);
   } catch (e: any) {
     console.warn('[PreCrawler] unique-index migration skipped:', e?.message);
   }
@@ -492,191 +449,11 @@ Only include REAL, ACTIVE companies verifiable via Google Search. Return ONLY va
 // ---------------------------------------------------------------------------
 
 export async function crawlCityIndustry(
-  db: any,
-  city: string,
-  industry: string,
-  apiKey: string,
-  scope?: PreCrawlScope,
+  _db: any, city: string, industry: string, _apiKey: string, _scope?: PreCrawlScope,
 ): Promise<CrawlJobResult> {
-  const startTime = Date.now();
-  const tenantId = precrawlTenantId(scope);
-  const userId = scope?.userId != null && Number.isFinite(Number(scope.userId)) ? Number(scope.userId) : null;
-  const ai = getGenAI(apiKey);
-
-  console.log(`[PreCrawler] Crawling: ${city} × ${industry}`);
-
-  // Mark job as running (L4.6: per-tenant upsert — tenant 0 is the platform
-  // scope; a tenant's job is a distinct row from another tenant's job for
-  // the same city×industry, and the row id stays stable on re-crawl).
-  db.prepare(`INSERT INTO crawl_jobs (city, industry, status, started_at, tenant_id, user_id) VALUES (?, ?, 'running', ?, ?, ?)
-    ON CONFLICT(tenant_id, city, industry) DO UPDATE SET status='running', started_at=excluded.started_at, user_id=excluded.user_id`)
-    .run(city, industry, new Date().toISOString(), tenantId, userId);
-
-  const prompt = buildCrawlPrompt(industry, city);
-
-  try {
-    const response = await ai.models.generateContent({
-      model: 'flash',
-      contents: prompt,
-      config: {
-        tools: [{ googleSearch: {} }],
-        temperature: 0,
-      },
-    });
-
-    const text = response.text || '';
-    let jsonStr = text.trim();
-    if (jsonStr.startsWith('```json')) jsonStr = jsonStr.replace(/^```json\n?/, '').replace(/\n?```$/, '');
-    if (jsonStr.startsWith('```')) jsonStr = jsonStr.replace(/^```\n?/, '').replace(/\n?```$/, '');
-
-    const entries = JSON.parse(jsonStr);
-    if (!Array.isArray(entries)) throw new Error('Not an array');
-
-    const companies: PreCrawlCompany[] = [];
-    const people: PreCrawlPerson[] = [];
-
-    for (const entry of entries) {
-      if (!entry.company || !entry.domain) continue;
-
-      const domain = entry.domain.replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '').toLowerCase();
-
-      // Validate domain has MX records — reject if no mail server
-      try {
-        const mxRecords = await dns.resolveMx(domain);
-        if (!mxRecords || mxRecords.length === 0) {
-          console.log(`[PreCrawler] Rejected ${entry.company} — no MX records for ${domain}`);
-          continue; // Skip this company entirely
-        }
-      } catch {
-        console.log(`[PreCrawler] Rejected ${entry.company} — DNS lookup failed for ${domain}`);
-        continue; // Skip this company entirely
-      }
-
-      // Store company
-      const company: PreCrawlCompany = {
-        company_name: entry.company,
-        domain,
-        city,
-        industry,
-        phone: entry.company_phone || null,
-        email_pattern: null, // Will be detected from person email
-        x_handle: entry.company_x || null,
-        snapchat: entry.company_snapchat || null,
-        tiktok: entry.company_tiktok || null,
-        linkedin_url: null,
-        headquarters: entry.headquarters || null,
-        company_size: entry.company_size || null,
-        description: entry.description || null,
-      };
-
-      // Detect email pattern from person's email
-      if (entry.person_email && entry.person_email.includes('@')) {
-        const localPart = entry.person_email.split('@')[0].toLowerCase();
-        if (localPart.includes('.')) company.email_pattern = 'first.last';
-        else if (localPart.length <= 2) company.email_pattern = 'first';
-        else company.email_pattern = 'flast';
-      }
-
-      companies.push(company);
-
-      // Store person
-      if (entry.person_name && entry.person_name.length > 2) {
-        const person: PreCrawlPerson = {
-          name: entry.person_name,
-          title: entry.person_title || '',
-          company_name: entry.company,
-          domain,
-          email: entry.person_email || null,
-          email_verified: false,
-          linkedin_url: entry.person_linkedin || null,
-          phone: null,
-          city,
-          industry,
-        };
-        people.push(person);
-      }
-    }
-
-    // Insert into database
-    const companyStmt = db.prepare(`INSERT INTO company_cache
-      (domain, company_name, city, industry, phone, email_pattern, x_handle, snapchat, tiktok, headquarters, company_size, description, crawled_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(domain) DO UPDATE SET
-        company_name=excluded.company_name, city=excluded.city, industry=excluded.industry,
-        phone=excluded.phone, email_pattern=excluded.email_pattern, x_handle=excluded.x_handle,
-        snapchat=excluded.snapchat, tiktok=excluded.tiktok, headquarters=excluded.headquarters,
-        company_size=excluded.company_size, description=excluded.description, crawled_at=excluded.crawled_at`);
-
-    const personStmt = db.prepare(`INSERT INTO person_cache
-      (name, title, company_name, domain, email, email_verified, linkedin_url, city, industry, crawled_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(name, domain) DO UPDATE SET
-        title=excluded.title, company_name=excluded.company_name, email=excluded.email,
-        email_verified=excluded.email_verified, linkedin_url=excluded.linkedin_url,
-        city=excluded.city, industry=excluded.industry, crawled_at=excluded.crawled_at`);
-
-    const now = new Date().toISOString();
-
-    const insertCompanies = db.transaction(() => {
-      for (const c of companies) {
-        companyStmt.run(c.domain, c.company_name, c.city, c.industry, c.phone, c.email_pattern, c.x_handle, c.snapchat, c.tiktok, c.headquarters, c.company_size, c.description, now);
-      }
-    });
-
-    const insertPeople = db.transaction(() => {
-      for (const p of people) {
-        personStmt.run(p.name, p.title, p.company_name, p.domain, p.email, 0, p.linkedin_url, p.city, p.industry, now);
-      }
-    });
-
-    insertCompanies();
-    insertPeople();
-
-    // Inline verification — verify emails immediately after crawl
-    const verifyStmt = db.prepare(`UPDATE person_cache SET email_verified = ?, verified_at = ? WHERE name = ? AND domain = ?`);
-    for (const p of people) {
-      if (p.email) {
-        try {
-          const verified = await smtpVerifyQuick(p.email);
-          verifyStmt.run(verified ? 1 : 0, now, p.name, p.domain);
-          if (verified) {
-            console.log(`[PreCrawler] ✓ Email verified: ${p.email}`);
-          }
-        } catch {
-          // Verification failed — will be retried by daily cron
-        }
-      }
-    }
-
-    // Mark job complete (scoped to the owning tenant)
-    db.prepare(`UPDATE crawl_jobs SET status='done', companies_found=?, people_found=?, completed_at=? WHERE tenant_id=? AND city=? AND industry=?`)
-      .run(companies.length, people.length, now, tenantId, city, industry);
-
-    const result: CrawlJobResult = {
-      city,
-      industry,
-      companies,
-      people,
-      duration_ms: Date.now() - startTime,
-      timestamp: now,
-    };
-
-    console.log(`[PreCrawler] ${city} × ${industry}: ${companies.length} companies, ${people.length} people (${result.duration_ms}ms)`);
-    return result;
-
-  } catch (err: any) {
-    const now = new Date().toISOString();
-    db.prepare(`UPDATE crawl_jobs SET status='failed', error=?, completed_at=? WHERE tenant_id=? AND city=? AND industry=?`)
-      .run(err.message, now, tenantId, city, industry);
-
-    console.error(`[PreCrawler] Failed ${city} × ${industry}: ${err.message}`);
-    return { city, industry, companies: [], people: [], duration_ms: Date.now() - startTime, timestamp: now };
-  }
+  // Zero retention: pre-crawl pooling discovered companies/people is disabled.
+  return { city, industry, companies: [], people: [], duration_ms: 0, timestamp: new Date().toISOString() };
 }
-
-// ---------------------------------------------------------------------------
-// Batch crawl — runs multiple city×industry combos with rate limiting
-// ---------------------------------------------------------------------------
 
 export async function runPreCrawlBatch(
   db: any,
@@ -720,7 +497,7 @@ export async function runPreCrawlBatch(
     totalCompanies += result.companies.length;
     totalPeople += result.people.length;
 
-    // Rate limit between Gemini calls
+    // Rate limit between Jin calls
     if (i < jobs.length - 1) {
       await new Promise(r => setTimeout(r, delayBetweenMs));
     }
@@ -739,91 +516,29 @@ export async function runPreCrawlBatch(
 // Fast lookup functions (used by enrichment engine)
 // ---------------------------------------------------------------------------
 
-export function lookupCompany(db: any, domain: string): PreCrawlCompany | null {
-  const row = db.prepare(`SELECT * FROM company_cache WHERE domain = ?`).get(domain) as any;
-  if (!row) return null;
-  return {
-    company_name: row.company_name,
-    domain: row.domain,
-    city: row.city,
-    industry: row.industry,
-    phone: row.phone,
-    email_pattern: row.email_pattern,
-    x_handle: row.x_handle,
-    snapchat: row.snapchat,
-    tiktok: row.tiktok,
-    linkedin_url: row.linkedin_url,
-    headquarters: row.headquarters,
-    company_size: row.company_size,
-    description: row.description,
-  };
-}
+export function lookupCompany(_db: any, _domain: string): PreCrawlCompany | null { return null; } // zero-retention pool disabled
 
-export function lookupPerson(db: any, name: string, domain: string): PreCrawlPerson | null {
-  const row = db.prepare(`SELECT * FROM person_cache WHERE name = ? AND domain = ?`).get(name, domain) as any;
-  if (!row) return null;
-  return {
-    name: row.name,
-    title: row.title,
-    company_name: row.company_name,
-    domain: row.domain,
-    email: row.email,
-    email_verified: !!row.email_verified,
-    linkedin_url: row.linkedin_url,
-    phone: row.phone,
-    city: row.city,
-    industry: row.industry,
-  };
-}
+export function lookupPerson(_db: any, _name: string, _domain: string): PreCrawlPerson | null { return null; }
 
-export function searchPeople(db: any, query: string, limit: number = 20): PreCrawlPerson[] {
-  const rows = db.prepare(`SELECT * FROM person_cache WHERE name LIKE ? OR company_name LIKE ? LIMIT ?`)
-    .all(`%${query}%`, `%${query}%`, limit) as any[];
-  return rows.map((r: any) => ({
-    name: r.name,
-    title: r.title,
-    company_name: r.company_name,
-    domain: r.domain,
-    email: r.email,
-    email_verified: !!r.email_verified,
-    linkedin_url: r.linkedin_url,
-    phone: r.phone,
-    city: r.city,
-    industry: r.industry,
-  }));
-}
+export function searchPeople(_db: any, _query: string, _limit: number = 20): PreCrawlPerson[] { return []; }
 
 export function getPreCrawlStats(db: any): any {
-  const companies = db.prepare(`SELECT COUNT(*) as count FROM company_cache`).get() as any;
-  const people = db.prepare(`SELECT COUNT(*) as count FROM person_cache`).get() as any;
-  const verified = db.prepare(`SELECT COUNT(*) as count FROM person_cache WHERE email_verified = 1`).get() as any;
-  const jobs = db.prepare(`SELECT status, COUNT(*) as count FROM crawl_jobs GROUP BY status`).all() as any[];
-  const topCities = db.prepare(`SELECT city, COUNT(*) as count FROM company_cache GROUP BY city ORDER BY count DESC LIMIT 10`).all() as any[];
-  const topIndustries = db.prepare(`SELECT industry, COUNT(*) as count FROM company_cache GROUP BY industry ORDER BY count DESC LIMIT 10`).all() as any[];
-  const staleCount = db.prepare(`SELECT COUNT(*) as count FROM person_cache WHERE crawled_at < datetime('now', '-7 days')`).get() as any;
-
-  return {
-    total_companies: companies.count,
-    total_people: people.count,
-    verified_people: verified.count,
-    stale_records: staleCount.count,
+  let jobs: any[] = [];
+  try { jobs = db.prepare(`SELECT status, COUNT(*) as count FROM crawl_jobs GROUP BY status`).all() as any[]; } catch { /* no table */ }
+  return { total_companies: 0, total_people: 0, verified_people: 0, stale_records: 0,
     crawl_jobs: Object.fromEntries(jobs.map((j: any) => [j.status, j.count])),
-    top_cities: topCities,
-    top_industries: topIndustries,
+    top_cities: [], top_industries: [], disabled: 'zero_retention',
     phases: CRAWL_PHASES.map(p => p.name),
-    total_cities_worldwide: CRAWL_PHASES.reduce((sum, p) => sum + p.cities.length, 0),
-  };
+    total_cities_worldwide: CRAWL_PHASES.reduce((sum, p) => sum + p.cities.length, 0) };
 }
-
-// ---------------------------------------------------------------------------
-// Perpetual Crawl — Never stops. Phase by phase. Loops forever.
-// ---------------------------------------------------------------------------
 
 export async function startPerpetualCrawl(
   db: any,
   apiKey: string,
   delayBetweenMs: number = 3000,
 ): Promise<void> {
+  console.log('[PreCrawler] perpetual crawl disabled (zero retention)');
+  return;
   console.log(`[PreCrawler] PERPETUAL CRAWL starting — ${CRAWL_PHASES.length} phases, ${CRAWL_PHASES.reduce((s, p) => s + p.cities.length, 0)} cities worldwide`);
 
   let cycleCount = 0;
@@ -941,11 +656,11 @@ async function isCatchAll(domain: string): Promise<boolean> {
 async function waVerifyQuick(phone: string): Promise<boolean> {
   try {
     const digits = phone.replace(/\D/g, '');
-    const res = await fetch(`https://wa.me/${digits}`, {
+    const res = await safeFetch(`https://wa.me/${digits}`, {
       redirect: 'manual',
       signal: AbortSignal.timeout(3000),
       headers: { 'User-Agent': 'Mozilla/5.0' },
-    });
+    }, { timeoutMs: 3000 });
     return res.status === 302 || (res.ok && (await res.text()).includes('send'));
   } catch { return false; }
 }
@@ -974,104 +689,9 @@ async function linkedinCheckQuick(url: string): Promise<boolean> {
 }
 
 export async function runDailyVerification(
-  db: any,
-  batchSize: number = 100,
-  onProgress?: (verified: number, total: number) => void,
-  opts?: { job?: { city: string; industry: string } | null },
+  _db: any, _batchSize: number = 100,
+  _onProgress?: (verified: number, total: number) => void,
+  _opts?: { job?: { city: string; industry: string } | null },
 ): Promise<{ total: number; email_valid: number; email_invalid: number; wa_verified: number; linkedin_valid: number }> {
-  console.log('[Verify] Daily triple-verification starting...');
-
-  // L4.6: a caller-facing verify is scoped to one owned job, so it only
-  // touches cached people from that job's city×industry. The internal
-  // platform run (no job) keeps its global behaviour.
-  const jobFilter = opts?.job ? 'AND city = ? AND industry = ?' : '';
-  const jobParams = opts?.job ? [opts.job.city, opts.job.industry] : [];
-
-  // Get all unverified or stale people (not verified in last 24 hours)
-  const people = db.prepare(`
-    SELECT id, name, email, linkedin_url, phone, industry FROM person_cache
-    WHERE email IS NOT NULL
-    AND (email_verified = 0 OR verified_at IS NULL OR verified_at < datetime('now', '-1 day'))
-    ${jobFilter}
-    ORDER BY
-      CASE
-        WHEN industry IN ('Oil & Gas', 'Real Estate & Property Development', 'Fintech & Banking', 'Fashion & Retail') THEN 0
-        ELSE 1
-      END ASC,
-      crawled_at DESC
-    LIMIT ?
-  `).all(...jobParams, batchSize) as any[];
-
-  console.log(`[Verify] ${people.length} leads to verify`);
-
-  let emailValid = 0, emailInvalid = 0, waVerified = 0, linkedinValid = 0;
-  const now = new Date().toISOString();
-
-  // Process in parallel batches of 10
-  const BATCH_SIZE = 10;
-  const catchAllCache = new Map<string, boolean>();
-
-  for (let i = 0; i < people.length; i += BATCH_SIZE) {
-    const batch = people.slice(i, i + BATCH_SIZE);
-
-    const results = await Promise.allSettled(batch.map(async (p: any) => {
-      const domain = p.email?.split('@')[1];
-
-      // Check catch-all status (cached per domain)
-      let catchAll = false;
-      if (domain && !catchAllCache.has(domain)) {
-        catchAll = await isCatchAll(domain);
-        catchAllCache.set(domain, catchAll);
-      } else if (domain) {
-        catchAll = catchAllCache.get(domain) || false;
-      }
-
-      // Triple verify in parallel
-      const [emailOk, waOk, liOk] = await Promise.all([
-        p.email ? smtpVerifyQuick(p.email) : Promise.resolve(false),
-        p.phone ? waVerifyQuick(p.phone) : Promise.resolve(false),
-        p.linkedin_url ? linkedinCheckQuick(p.linkedin_url) : Promise.resolve(false),
-      ]);
-
-      return { id: p.id, emailOk, waOk, liOk, catchAll, linkedin_url: p.linkedin_url };
-    }));
-
-    // Update database for this batch
-    for (const result of results) {
-      if (result.status === 'rejected') continue;
-      const { id, emailOk, waOk, liOk, catchAll, linkedin_url } = result.value;
-
-      // Only truly verified = SMTP 250 on a non-catch-all domain
-      const reallyVerified = emailOk && !catchAll;
-
-      if (reallyVerified) emailValid++; else emailInvalid++;
-      if (waOk) waVerified++;
-      if (liOk) linkedinValid++;
-
-      db.prepare(`UPDATE person_cache SET email_verified = ?, verified_at = ? WHERE id = ?`)
-        .run(reallyVerified ? 1 : 0, now, id);
-
-      // Store catch-all flag on company
-      if (catchAll) {
-        const domain = people.find((p: any) => p.id === id)?.email?.split('@')[1];
-        if (domain) {
-          db.prepare(`UPDATE company_cache SET is_catchall = 1 WHERE domain = ?`).run(domain);
-        }
-      }
-
-      // Remove invalid LinkedIn URLs
-      if (linkedin_url && !liOk) {
-        db.prepare(`UPDATE person_cache SET linkedin_url = NULL WHERE id = ?`).run(id);
-      }
-    }
-
-    if ((i + BATCH_SIZE) % 50 === 0 || i + BATCH_SIZE >= people.length) {
-      console.log(`[Verify] ${Math.min(i + BATCH_SIZE, people.length)}/${people.length} — valid: ${emailValid}, invalid: ${emailInvalid}, wa: ${waVerified}, catchall domains: ${[...catchAllCache.values()].filter(Boolean).length}`);
-      onProgress?.(Math.min(i + BATCH_SIZE, people.length), people.length);
-    }
-  }
-
-  const result = { total: people.length, email_valid: emailValid, email_invalid: emailInvalid, wa_verified: waVerified, linkedin_valid: linkedinValid };
-  console.log(`[Verify] Daily verification complete:`, result);
-  return result;
+  return { total: 0, email_valid: 0, email_invalid: 0, wa_verified: 0, linkedin_valid: 0 };
 }

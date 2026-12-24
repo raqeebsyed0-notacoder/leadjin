@@ -202,6 +202,9 @@ function startServer(
     // Same test-only key tests/test-utils.ts supplies: the send gate refuses
     // to send without it, and this test spawns its own server env.
     LEADJIN_OPT_OUT_KEY: 'ci-test-opt-out-key-not-real-0123456789',
+    // P1-06: production boot refuses without it; test-only mock value.
+    MAIL_CRED_KEY: 'ci-test-mail-cred-key-not-real',
+    LEADJIN_ALLOW_TENANT_BACKFILL: '1', // scratch copy only (migration 0007)
     ...env,
   };
   // Scrub inherited mail selection the test does not own: a developer shell

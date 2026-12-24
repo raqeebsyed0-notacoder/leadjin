@@ -1,7 +1,7 @@
 /**
  * L4.4 — bulk admission against the per-tenant budget.
  *
- * The single path admits one model call at a time inside genaiClient's
+ * The single path admits one model call at a time inside userBrainClient's
  * usage accounting: reserve → dispatch → settle. A bulk batch is many items,
  * and each item is several calls, so the batch needs the same guarantee per
  * item, in order, before the work starts:
@@ -9,7 +9,7 @@
  *   1. the caller identity is required once, up front — an unresolvable
  *      tenant is refused before any item runs and writes no row;
  *   2. each item opens one reservation through the ledger before its work and
- *      the genai client extends it to each call's estimate before dispatch;
+ *      the jinmodel client extends it to each call's estimate before dispatch;
  *   3. a cap denial denies the item, rolls back every row its calls wrote and
  *      refuses the remaining items without doing any work;
  *   4. a completed item closes its reservation and refunds the unused hold;
@@ -29,7 +29,7 @@ import {
   UnattributedCallError,
   type Reservation,
 } from './modelUsage.js';
-import { requireCallerIdentity, runWithItemBudget, runWithCallerContext } from './genaiClient.js';
+import { requireCallerIdentity, runWithItemBudget, runWithCallerContext } from './userBrainClient.js';
 
 export type BulkItemStatus = 'allowed' | 'denied' | 'failed';
 
@@ -86,7 +86,7 @@ export class IdempotencyConflictError extends Error {
 /**
  * Placeholder hold opened for an item before its first model call.
  *
- * Deliberately minimal: the genai client extends it to each call's estimate
+ * Deliberately minimal: the jinmodel client extends it to each call's estimate
  * immediately before that call is dispatched (topUpItem, cap-checked), so the
  * plan cap is tested against what will actually be spent, per call, instead of
  * against a guessed batch size. A large fixed hold here would deny items a cap
@@ -140,7 +140,7 @@ export function budgetErrorBody(err: unknown): BulkItemError {
  * before each item's work and a denial stops the batch, so the response can
  * say exactly which items ran and which were refused. `runItem` must perform
  * the item's enrichment; every model call it makes is charged to the item's
- * reservation through genaiClient's item scope.
+ * reservation through userBrainClient's item scope.
  */
 /** Per-item capacity check against the same daily/monthly caps the single
  *  call enforces. The tracker's reservation alone is not sufficient here

@@ -3,16 +3,15 @@
  *
  * Zero-API Saudi-first social intelligence enrichment.
  * Replaces Hunter.io, Apollo.io, Snov.io with 5-layer waterfall:
- *   Layer 0: Cache + domain pattern check
  *   Layer 1: Social intelligence (X, TikTok, Snapchat, LinkedIn mining)
  *   Layer 2: Email verification (SMTP + pattern learning + transliteration)
  *   Layer 3: Phone + WhatsApp discovery
- *   Layer 4: AI research fallback (Gemini Flash + Google Search grounding)
+ *   Layer 4: AI research fallback (disabled until live provenance fetch)
  */
 
 import { mineSocialProfiles, extractContactsFromBioText, type SocialIntelligenceResult } from './socialIntelligence.js';
 import { generateEmailPermutations, normalizeArabicName } from './transliterationEngine.js';
-import { verifyEmailLadder, findEmailByPermutation, detectMxProvider, detectCatchAll, recordDomainPattern, getDomainPattern, type EmailVerificationResult, type EmailVerdictStatus } from './emailVerifier.js';
+import { verifyEmailLadder, findEmailByPermutation, type EmailVerdictStatus } from './emailVerifier.js';
 
 /** Map ladder status to a numeric confidence score. */
 function verdictToConfidence(status: EmailVerdictStatus): number {
@@ -26,9 +25,9 @@ function verdictToConfidence(status: EmailVerdictStatus): number {
   }
 }
 import { discoverPhone, verifyWhatsApp, normalizePhoneNumber, type PhoneDiscoveryResult } from './phoneDiscovery.js';
-import { getCachedResult, setCachedResult } from './enrichmentCache.js';
+import { isCallerModelConfigured } from './userBrainClient.js';
+import { getCachedResult } from './enrichmentCache.js';
 
-import { getGenAI } from './genaiClient.js';
 import {
   currentItemDeadline,
   DeadlineExceeded,
@@ -130,52 +129,12 @@ interface AIResearchResult {
   sources?: string[];
 }
 
-async function aiResearchFallback(name: string, company: string, domain?: string, missingFields?: string[]): Promise<AIResearchResult> {
-  try {
-    const ai = getGenAI();
-    const missing = missingFields?.join(', ') || 'email, phone, LinkedIn URL';
-
-    const prompt = `Find the PERSONAL/DIRECT contact details for ${name} at ${company}${domain ? ` (${domain})` : ''}. Missing: ${missing}.
-
-SEARCH STRATEGY:
-1. Search "${name}" "${company}" on Google — look for their direct work email, NOT generic info@ or contact@
-2. Check ${company}'s website /team, /about, /leadership pages for ${name}'s individual contact
-3. Search LinkedIn for "${name}" at "${company}" in Saudi Arabia
-4. Search Google Maps for "${company}" to find the business phone number
-5. Try Arabic name variants too
-
-CRITICAL EMAIL RULE: I need ${name}'s PERSONAL work email (like firstname.lastname@${domain || 'company.com'}). Do NOT return info@, contact@, support@, media@, hr@, complaints@, admin@, or any generic address. If you can only find a generic email, return it as "company_email" not "email".
-
-You MUST use Google Search. Do NOT answer from memory.
-Include source URLs for verification.
-
-Return ONLY valid JSON (no markdown):
-{"email": "personal email or null", "company_email": "generic fallback or null", "phone": "phone or null", "linkedinUrl": "URL or null", "sources": ["url1"]}`;
-
-    const response = await ai.models.generateContent({
-      model: 'flash',
-      contents: prompt,
-      config: {
-        tools: [{ googleSearch: {} }],
-        temperature: 0,
-      },
-    });
-
-    const text = response.text || '';
-    const jsonMatch = text.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) return {};
-
-    const parsed = JSON.parse(jsonMatch[0]);
-    return {
-      email: parsed.email || parsed.company_email || undefined,
-      phone: parsed.phone || undefined,
-      linkedinUrl: parsed.linkedinUrl || undefined,
-      sources: parsed.sources || [],
-    };
-  } catch (e: any) {
-    console.warn(`[Enrichment][AI] Research fallback failed: ${e.message}`);
-    return {};
-  }
+async function aiResearchFallback(_name: string, _company: string, _domain?: string, _missingFields?: string[]): Promise<AIResearchResult> {
+  // Locked provenance gate: a model answer is not a source. Until Jin's
+  // live hunt fetches and cites the page showing the exact contact, this
+  // layer returns nothing rather than inventing email/phone/LinkedIn.
+  // No direct Google AI grounding tool exists in LeadJin.
+  return {};
 }
 
 // ---------------------------------------------------------------------------
@@ -204,6 +163,20 @@ export async function enrichLead(input: EnrichmentInput): Promise<EnrichmentOutp
 
 async function enrichLeadInner(input: EnrichmentInput): Promise<EnrichmentOutput> {
   const startTime = Date.now();
+  // User brain only: with no caller model connected, Jin does not run and
+  // nothing is delivered or charged. Fail fast instead of walking network
+  // layers on a founder/host assumption.
+  if (!isCallerModelConfigured()) {
+    return {
+      leadId: input.leadId, email: null, emailConfidence: 0,
+      emailSource: 'model_not_configured', phone: null, phoneType: null,
+      phoneSource: null, whatsappVerified: false, linkedinUrl: null,
+      companyXHandle: null, companySnapchat: null, companyTiktok: null,
+      confidenceLabel: '? Unverified', layersUsed: ['model_not_configured'],
+      durationMs: Date.now() - startTime, enrichedAt: new Date().toISOString(),
+      status: 'ok',
+    };
+  }
   const layersUsed: string[] = [];
   const domain = input.domain || guessDomain(input.company);
 
@@ -234,105 +207,9 @@ async function enrichLeadInner(input: EnrichmentInput): Promise<EnrichmentOutput
   let companySnapchat: string | null = null;
   let companyTiktok: string | null = null;
 
-  // ── Layer 0: SQLite enrichment cache ──
-  if (input.leadId && _db) {
-    const cached = getCachedResult(_db, input.leadId);
-    if (cached) {
-      console.log(`[Enrichment] SQLite cache hit for ${input.name}`);
-      return cached;
-    }
-  }
-
-  // ── Layer 0b: Pre-built database lookup ──
-  if (_db) {
-    const { lookupCompany, lookupPerson } = await import('./preCrawler.js');
-
-    // Check person cache (exact match = instant)
-    const cachedPerson = lookupPerson(_db, input.name, domain);
-    if (cachedPerson?.email) {
-      // We have this exact person. Return instantly.
-      const result: EnrichmentOutput = {
-        leadId: input.leadId,
-        email: cachedPerson.email,
-        emailConfidence: cachedPerson.email_verified ? 95 : 75,
-        emailSource: cachedPerson.email_verified ? 'cache_verified' : 'cache',
-        phone: cachedPerson.phone || null,
-        phoneType: cachedPerson.phone ? 'direct' : null,
-        phoneSource: cachedPerson.phone ? 'cache' : null,
-        whatsappVerified: false,
-        linkedinUrl: cachedPerson.linkedin_url || null,
-        companyXHandle: null, // filled from company cache below if needed
-        companySnapchat: null,
-        companyTiktok: null,
-        confidenceLabel: cachedPerson.email_verified ? '✓✓✓ Verified' : '✓✓ Confident',
-        layersUsed: ['precrawl_cache'],
-        durationMs: Date.now() - startTime,
-        enrichedAt: new Date().toISOString(),
-      };
-
-      // Also grab company socials
-      const cachedCompany = lookupCompany(_db, domain);
-      if (cachedCompany) {
-        result.companyXHandle = cachedCompany.x_handle || null;
-        result.companySnapchat = cachedCompany.snapchat || null;
-        result.companyTiktok = cachedCompany.tiktok || null;
-        if (cachedCompany.phone && !result.phone) {
-          result.phone = cachedCompany.phone;
-          result.phoneType = 'company';
-          result.phoneSource = 'company_cache';
-        }
-      }
-
-      // Cache the instant result
-      if (input.leadId && _db) {
-        setCachedResult(_db, input.leadId, result);
-      }
-      return result;
-    }
-
-    // Check company cache (get phone, socials, email pattern)
-    const cachedCompany = lookupCompany(_db, domain);
-    if (cachedCompany) {
-      layersUsed.push('company_cache');
-      if (cachedCompany.phone && !phone) {
-        phone = cachedCompany.phone;
-        phoneType = 'company';
-        phoneSource = 'company_cache';
-      }
-      if (cachedCompany.x_handle) companyXHandle = cachedCompany.x_handle;
-      if (cachedCompany.snapchat) companySnapchat = cachedCompany.snapchat;
-      if (cachedCompany.tiktok) companyTiktok = cachedCompany.tiktok;
-
-      // Use known email pattern to generate email instantly
-      if (cachedCompany.email_pattern && !email) {
-        const { normalizeArabicName } = await import('./transliterationEngine.js');
-        const { firstName, lastName } = normalizeArabicName(input.name);
-        const generated = applyPattern(cachedCompany.email_pattern, firstName, lastName, domain);
-        if (generated) {
-          email = generated;
-          emailConfidence = 80;
-          emailSource = 'pattern_cache';
-        }
-      }
-    }
-  }
-
-  const knownPattern = getDomainPattern(domain);
-  if (knownPattern) {
-    layersUsed.push('pattern_cache');
-    const { firstName, lastName } = normalizeArabicName(input.name);
-    const guessedEmail = applyPattern(knownPattern.pattern, firstName, lastName, domain);
-    if (guessedEmail) {
-      // isGuessed=true: email was produced by pattern-inference, clamps to mx_ok max
-      const verdict = await verifyEmailLadder(guessedEmail, true, false);
-      if (verdict.status !== 'invalid_syntax' && verdict.status !== 'unverified') {
-        email = guessedEmail;
-        emailConfidence = verdictToConfidence(verdict.status);
-        emailSource = 'pattern_match';
-        console.log(`[Enrichment] Pattern match hit: ${email} (${verdict.status})`);
-      }
-    }
-  }
+  // Zero retention: no pooled person/company/enrichment cache is read.
+  // Discovered data belongs to the subscribing user's space only; a legacy
+  // cache row must never deliver a contact to another caller.
 
   // ── Layer 1: Social Intelligence ──
   try {
@@ -374,14 +251,6 @@ async function enrichLeadInner(input: EnrichmentInput): Promise<EnrichmentOutput
       emailSource = verdict.status === 'verified' || verdict.status === 'probable'
         ? 'smtp_verified'
         : (verdict.status === 'mx_ok' ? 'mx_ok' : 'unverified');
-      // Learn the domain pattern when we get a useful result
-      if (verdict.status === 'probable' || verdict.status === 'verified') {
-        const pattern = detectPattern(email, domain);
-        // detectMxProvider needed to record pattern — get it from the domain
-        detectMxProvider(domain).then(mx => {
-          if (pattern) recordDomainPattern(domain, pattern, mx);
-        }).catch(() => {});
-      }
       layersUsed.push('email_verification');
     } catch (e: any) {
       if (e instanceof DeadlineExceeded) throw e;
@@ -399,8 +268,6 @@ async function enrichLeadInner(input: EnrichmentInput): Promise<EnrichmentOutput
         email = found.email;
         emailConfidence = found.confidence;
         emailSource = 'smtp_verified';
-        const pattern = detectPattern(found.email, domain);
-        if (pattern) recordDomainPattern(domain, pattern, found.mxProvider);
       }
     } catch (e: any) {
       if (e instanceof DeadlineExceeded) throw e;
@@ -490,10 +357,7 @@ async function enrichLeadInner(input: EnrichmentInput): Promise<EnrichmentOutput
     enrichedAt: new Date().toISOString(),
   };
 
-  // Cache the result in SQLite
-  if (input.leadId && _db) {
-    setCachedResult(_db, input.leadId, result);
-  }
+  // Zero retention: result is returned to the caller only, never pooled.
 
   console.log(`[Enrichment] Complete for ${input.name}: email=${email ? 'found' : 'miss'}, phone=${phone ? 'found' : 'miss'}, linkedin=${linkedinUrl ? 'found' : 'miss'} (${result.durationMs}ms)`);
   return result;

@@ -21,7 +21,7 @@
  *   AND by this file — we never call ladder with isGuessed=false for permutations.
  */
 
-import { getGenAI } from './genaiClient.js';
+import { getJinModel } from './userBrainClient.js';
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { checkPersonWriteAllowed, activeJurisdiction } from './purposeGate.js';
@@ -151,9 +151,9 @@ async function resolveDomain(company: string, existingDomain?: string): Promise<
     // Strip any protocol / trailing slash
     return existingDomain.replace(/^https?:\/\//, '').replace(/\/+$/, '').toLowerCase();
   }
-  // Grounded lookup: ask Gemini to find the company website
+  // Grounded lookup: ask Jin to find the company website
   try {
-    const ai = getGenAI();
+    const ai = getJinModel();
     const resp = await ai.models.generateContent({
       model: 'flash',
       contents: `What is the official website domain (e.g. example.com) of the company "${company}" in Saudi Arabia? Reply with ONLY the domain, nothing else.`,
@@ -214,7 +214,7 @@ async function scrapePublishedEmails(domain: string): Promise<ScrapedEmail[]> {
 }
 
 // ---------------------------------------------------------------------------
-// Step 3: Grounded Gemini search for personal email
+// Step 3: Grounded Jin search for personal email
 // ---------------------------------------------------------------------------
 
 interface GroundedEmailResult {
@@ -228,7 +228,7 @@ async function groundedPersonEmailSearch(
   domain: string | null,
 ): Promise<GroundedEmailResult | null> {
   try {
-    const ai = getGenAI();
+    const ai = getJinModel();
     const domainHint = domain ? ` (website: ${domain})` : '';
     const prompt = `Find the direct work email address of "${name}" who works at "${company}"${domainHint} in Saudi Arabia.
 Search for their email on LinkedIn, company site, news articles, or any public source.
@@ -412,7 +412,7 @@ export async function enrichContact(input: {
     }
   }
 
-  // ── Step 3: Grounded Gemini search ───────────────────────────────────────
+  // ── Step 3: Grounded Jin search ───────────────────────────────────────
   // Only attempt if we don't already have a personal (non-generic) scraped email,
   // or if current rung is below public
   const alreadyPublic = bestRung === 'public' && bestEmail && (() => {

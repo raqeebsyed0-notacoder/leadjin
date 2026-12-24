@@ -28,10 +28,11 @@ import Database from 'better-sqlite3';
 const WORKSPACES_DDL = `
   CREATE TABLE IF NOT EXISTS client_workspaces (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    slug TEXT NOT NULL UNIQUE,
+    slug TEXT NOT NULL,
     name TEXT NOT NULL,
     user_id INTEGER NOT NULL,
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (user_id, slug)
   );
   CREATE INDEX IF NOT EXISTS idx_workspaces_user ON client_workspaces (user_id);
 `;

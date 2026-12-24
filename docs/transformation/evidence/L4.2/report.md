@@ -23,26 +23,26 @@ The migration's `up()` calls `ensureModelUsageSchema(db)` — it creates `model_
 (`basic`/`free`/`founder`/`pro`/`trial`, enabled), so a fresh install is billable with no
 second step. `down()` drops the four tables in reverse order (indexes drop with their tables).
 
-## 2. Compile fix: restored `getGenAI` as a thin alias
+## 2. Compile fix: restored `getJinModel` as a thin alias
 
-`app/src/services/genaiClient.ts` now exports both:
+`app/src/services/userBrainClient.ts` now exports both:
 
 ```ts
-export function getGenAI(userApiKey?: string): GenAIClient {
-  return createGenAIClient(userApiKey);
+export function getJinModel(userApiKey?: string): JinModelClient {
+  return createJinModelClient(userApiKey);
 }
 ```
 
-chosen over rewriting call sites because ~13 call sites across `geminiService.ts`,
+chosen over rewriting call sites because ~13 call sites across `leadGeneration.ts`,
 `suggestionEnrich.ts`, `intelligenceHub.ts`, `jinBrain.ts`, `waterfallEnrichment.ts`,
 `intentSignals.ts`, `preCrawler.ts`, `enrichmentEngine.ts`, `contactEnrichment.ts`,
 `reply-manager.ts`, `protocolManager.ts`, `jinVoiceOutreach.ts`, `socialIntelligence.ts`,
 `visionStrategist.ts`, `jinCompleteRoutes.ts`, `huntOrchestrator.ts` and two verify scripts
 construct clients through the old name. The alias preserves their contract and the accounting
-wrapper is installed inside `createGenAIClient`, so every one of them is budgeted too.
+wrapper is installed inside `createJinModelClient`, so every one of them is budgeted too.
 
 The other compile break was not a call-site problem: `withUsageAccounting` was already
-defined in `genaiClient.ts` and applied at both return sites, but it did not forward the
+defined in `userBrainClient.ts` and applied at both return sites, but it did not forward the
 caller tenant. It now passes `tenantId: identity.tenantId` to `tracker.settle()` for both the
 non-streaming and streaming paths, so the ledger row carries the workspace tenant.
 
@@ -63,7 +63,7 @@ Fixed en route (would have failed at runtime, not compile time):
 ## 3. ALS wiring in `server.ts`
 
 - `app/server.ts:1180` — `installModelUsage(db);` installs the tracker on the real app database
-  with the default resolver, before routes/listen. Every `genaiClient` call in the process is
+  with the default resolver, before routes/listen. Every `userBrainClient` call in the process is
   budgeted and recorded; no tracker means passthrough (ledger off, not silently attributed).
 - `app/server.ts:2304-2327` — per-request middleware (registered after the user-preferences
   middleware, before any route) that:
@@ -106,8 +106,8 @@ and a dummy key before module load; `global.fetch` is stubbed, so no provider ca
 
 ## 5. Files changed (commit `4628089`)
 
-Modified: `app/server.ts` (+43 net, tracker install + caller middleware), `app/src/services/genaiClient.ts`
-(withUsageAccounting tenant forwarding + `getGenAI` alias), `app/src/db/migrations/index.ts`
+Modified: `app/server.ts` (+43 net, tracker install + caller middleware), `app/src/services/userBrainClient.ts`
+(withUsageAccounting tenant forwarding + `getJinModel` alias), `app/src/db/migrations/index.ts`
 (3-entry registry), `app/src/db/migrations.test.ts` (plan-cap/coverage assertions + L4.2 cycle test).
 New: `app/src/services/modelUsage.ts` (757 lines — ledger, budgets, reservations, caps, errors,
 schema, singleton), `app/src/db/migrations/0003_model_usage.ts`, `app/tests/l4-2-usage-ledger.test.ts`

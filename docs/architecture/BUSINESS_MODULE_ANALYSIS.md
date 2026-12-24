@@ -188,7 +188,7 @@
 | Frontend | React 19 + Vite + Tailwind CSS 4.0 + Framer Motion |
 | Backend | Node.js + Express (TSX runtime) |
 | Database | Better-SQLite3 (local persistent) |
-| AI | Gemini 2.5 Flash/Pro via @google/genai |
+| AI | Jin 2.5 Flash/Pro via @google/jinmodel |
 | Charts | Recharts |
 | PDF | html2canvas + jsPDF |
 
@@ -196,7 +196,7 @@
 
 | Service | Purpose |
 |---------|---------|
-| `geminiService.ts` | Lead generation via Gemini |
+| `leadGeneration.ts` | Lead generation via Jin |
 | `enrichmentEngine.ts` | Multi-provider lead enrichment |
 | `waterfallEnrichment.ts` | Tiered enrichment (Hunter → Apollo → Snov) |
 | `preCrawler.js` | KSA geo-specific crawling |
@@ -379,7 +379,7 @@
 │   │   └── animations/                  (Framer Motion animations)
 │   ├── landingTranslations.ts           (EN/AR copy)
 │   ├── services/
-│   │   ├── geminiService.ts
+│   │   ├── leadGeneration.ts
 │   │   ├── enrichmentEngine.ts
 │   │   ├── waterfallEnrichment.ts
 │   │   ├── preCrawler.ts

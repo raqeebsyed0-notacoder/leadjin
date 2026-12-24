@@ -5,7 +5,7 @@
  * Uses the configured local model for fast, contextual analysis and drafting.
  */
 
-import { getGenAI, type GenAIClient } from './genaiClient.js';
+import { getJinModel, type JinModelClient } from './userBrainClient.js';
 
 // ---------------------------------------------------------------------------
 // Prose hygiene (F-21..F-25): no raw model text, code fence or JSON document
@@ -105,12 +105,12 @@ export const VISION_2030_PROGRAMS = {
 };
 
 export class VisionStrategist {
-  private ai: GenAIClient;
+  private ai: JinModelClient;
   private apiKey: string;
 
   constructor(apiKey: string) {
     this.apiKey = apiKey;
-    this.ai = getGenAI(apiKey);
+    this.ai = getJinModel(apiKey);
   }
 
   /**

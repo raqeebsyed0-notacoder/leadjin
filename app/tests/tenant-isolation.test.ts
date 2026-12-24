@@ -16,13 +16,13 @@ import { resolve } from 'path';
  * the app writes; the assertion is about the HTTP authorisation, not the insert.
  */
 
-const API_URL = process.env.API_URL || 'http://localhost:3133';
+const API_URL = process.env.LEADJIN_TEST_API_URL || process.env.API_URL || 'http://localhost:3133';
 // The harness (tests/global-setup.ts) starts the throwaway server with
 // DATABASE_PATH=<app>/data/test-gate1.db. The fixture must open THAT database,
 // never a path private to whoever wrote the test - a hardcoded scratch path made
 // the suite pass only in its author's run.
 const DB_PATH =
-  process.env.TEST_DB_PATH ||
+  process.env.LEADJIN_TEST_DB_PATH || process.env.TEST_DB_PATH ||
   process.env.DATABASE_PATH ||
   resolve(__dirname, '../data/test-gate1.db');
 

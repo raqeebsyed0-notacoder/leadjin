@@ -2,7 +2,7 @@
  * Module 4: Protocol Manager (Reply Management)
  * 
  * Handles email reply classification and automated response generation.
- * Powered by Gemini 1.5 Flash for fast classification and response drafting.
+ * Powered by Jin 1.5 Flash for fast classification and response drafting.
  */
 
 import { jsonrepair } from 'jsonrepair';
@@ -29,7 +29,7 @@ function cleanJsonResponse(text: string): string {
     return t;
   }
 }
-import { getGenAI, type GenAIClient } from './genaiClient.js';
+import { getJinModel, type JinModelClient } from './userBrainClient.js';
 
 export type ReplyCategory = 'INTERESTED' | 'NOT_INTERESTED' | 'OOO' | 'QUESTION' | 'REFERRAL';
 
@@ -58,12 +58,12 @@ export interface ClassifyOptions {
 }
 
 export class ProtocolManager {
-  private ai: GenAIClient;
+  private ai: JinModelClient;
   private apiKey: string;
 
   constructor(apiKey: string) {
     this.apiKey = apiKey;
-    this.ai = getGenAI(apiKey);
+    this.ai = getJinModel(apiKey);
   }
 
   /**

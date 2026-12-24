@@ -27,7 +27,8 @@ import {
   type AccessReport,
 } from '../src/services/privacyRequests.js';
 import { ensureConsentSchema, recordBasis } from '../src/services/pdplGate.js';
-import { ensureSuppressionSchema } from '../src/services/suppressionGate.js';
+import { ensureSuppressionSchema, suppressionHash } from '../src/services/suppressionGate.js';
+import { createHash } from 'node:crypto';
 import { suppress } from '../src/services/suppressionGate.js';
 
 let db: Database.Database;
@@ -408,11 +409,13 @@ describe('deleteData', () => {
     expect(lead.linkedin).toBeNull();
     expect(lead.company).toBe('Alpha Co');
 
-    // the email is suppressed case-insensitively
+    // Zero retention: suppression is hash+date only, no plain address/reason.
+    const unkeyed = createHash('sha256').update('leadjin-suppression:ahmed@example.test').digest('hex');
     const suppressed = db
-      .prepare('SELECT reason FROM suppression_list WHERE email = ? COLLATE NOCASE LIMIT 1')
-      .get('ahmed@example.test') as { reason: string | null } | undefined;
-    expect(suppressed?.reason).toBe('dsar-deletion');
+      .prepare('SELECT email_hash FROM suppression_hashes WHERE email_hash IN (?, ?) LIMIT 1')
+      .get(suppressionHash('ahmed@example.test'), unkeyed) as { email_hash: string } | undefined;
+    expect(suppressed?.email_hash).toBeTruthy();
+    expect(db.prepare('SELECT email FROM suppression_list WHERE email = ? COLLATE NOCASE').get('ahmed@example.test')).toBeUndefined();
 
     // audit is intact: events and basis audit row counts unchanged
     expect(eventCount()).toBe(beforeEvents);

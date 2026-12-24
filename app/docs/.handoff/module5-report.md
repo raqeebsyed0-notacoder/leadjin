@@ -68,7 +68,7 @@ getLeadScore(leadId: string): CompositeScore
 ```typescript
 getLeadScoreAI(leadId: string, apiKey?: string): Promise<CompositeScore & AIInsights>
 ```
-- Uses Gemini 2.5 Flash for intelligent analysis
+- Uses Jin 2.5 Flash for intelligent analysis
 - Blends algorithmic score (70%) with AI assessment (30%)
 - Provides reasoning and recommendations
 
@@ -267,7 +267,7 @@ CREATE INDEX idx_leads_outreach_status ON leads(user_id, outreach_status);
 CREATE INDEX idx_leads_intelligence ON leads(lead_id, confidence_score, vision_alignment_score);
 ```
 
-## Gemini 2.5 Flash Integration
+## Jin 2.5 Flash Integration
 
 ### AI-Powered Features
 1. **Lead Score Enhancement:** Blends algorithmic scores with AI reasoning
@@ -330,7 +330,7 @@ feat(leadjin): Module 5 - Intelligence Hub CRM
 
 - trackRelationship(leadId, events[]) - maintain interaction history
 - getLeadScore(leadId) - calculate engagement score with 5 components
-- getNextAction(leadId) - AI-powered next best action using Gemini 2.5 Flash
+- getNextAction(leadId) - AI-powered next best action using Jin 2.5 Flash
 - getPipelineView() - leads grouped by stage with relationship data
 - POST /api/lead-score/:id - comprehensive scoring endpoint
 - POST /api/pipeline-view - pipeline with engagement metrics

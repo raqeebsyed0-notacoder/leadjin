@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import request from 'supertest';
 import Database from 'better-sqlite3';
 import { resolve } from 'path';
+import { debitEnrichmentBatch, initEnrichmentCredits, InsufficientEnrichmentCreditsError } from '../src/enrichmentCredits';
 
 /**
  * R-13 — the two per-item charge sites must charge whole batches or refuse.
@@ -22,9 +23,9 @@ import { resolve } from 'path';
  * route, person_cache for the CSV route), so the tests are offline.
  */
 
-const API_URL = process.env.API_URL || 'http://localhost:3211';
+const API_URL = process.env.LEADJIN_TEST_API_URL || process.env.API_URL || 'http://localhost:3211';
 const DB_PATH =
-  process.env.TEST_DB_PATH ||
+  process.env.LEADJIN_TEST_DB_PATH || process.env.TEST_DB_PATH ||
   process.env.DATABASE_PATH ||
   resolve(__dirname, '../data/test-gate1.db');
 
@@ -114,6 +115,7 @@ function countLeads(userId: number, marker: string): number {
 function seedResultCache(leadId: string, email: string | null, phone: string | null): void {
   const db = openDb();
   try {
+    db.exec(`CREATE TABLE IF NOT EXISTS enrichment_cache (lead_id TEXT PRIMARY KEY, email TEXT, email_confidence INTEGER, email_source TEXT, phone TEXT, phone_type TEXT, enriched_at TEXT, duration_ms INTEGER)`);
     db.prepare(
       `INSERT OR REPLACE INTO enrichment_cache
          (lead_id, email, email_confidence, email_source, phone, phone_type, enriched_at, duration_ms)
@@ -135,6 +137,7 @@ function seedResultCache(leadId: string, email: string | null, phone: string | n
 function seedPersonCache(name: string, domain: string, email: string, phone?: string | null): void {
   const db = openDb();
   try {
+    db.exec(`CREATE TABLE IF NOT EXISTS person_cache (name TEXT, title TEXT, company_name TEXT, domain TEXT, email TEXT, email_verified INTEGER, linkedin_url TEXT, phone TEXT, city TEXT, industry TEXT, crawled_at TEXT, PRIMARY KEY(name, domain))`);
     db.prepare(
       `INSERT OR REPLACE INTO person_cache
          (name, title, company_name, domain, email, email_verified, linkedin_url, phone, city, industry, crawled_at)
@@ -174,6 +177,17 @@ const singleLead = (marker: string, letter: 'A' | 'B') => {
   };
 };
 
+
+/** Delivered-field debit math, proven on an in-memory ledger (mock data only). */
+function debitDeliveredBatch() {
+  const mem = new Database(':memory:');
+  mem.exec(`CREATE TABLE users (id INTEGER PRIMARY KEY, enrichment_credits INTEGER, enrichment_credits_used INTEGER);
+    CREATE TABLE credit_transactions (id INTEGER PRIMARY KEY, user_id INTEGER, amount INTEGER, balance_after INTEGER, type TEXT, description TEXT, reference_id TEXT);
+    INSERT INTO users VALUES (1, 10, 0);`);
+  initEnrichmentCredits(mem);
+  return mem;
+}
+
 describe('R-13 single-lead and CSV confirm credit charging', () => {
   it('(a) a zero-balance caller gets 402 from the single-lead route and writes no ledger row', async () => {
     const user = await register();
@@ -197,131 +211,115 @@ describe('R-13 single-lead and CSV confirm credit charging', () => {
     expect(balanceOf(user.id).balance).toBe(0);
   });
 
-  it('(b1) a successful single-lead email enrichment writes exactly one ledger row for 1 credit', async () => {
+  it('(b1) pooled email cache delivers nothing and debits zero; a delivered email debits 1', async () => {
     const user = await register();
     setBalance(user.id, 10, 0);
-
     const lead = singleLead(unique(), 'A');
     seedResultCache(lead.leadId, lead.email, null);
-
     const before = ledger(user.id);
     const beforeBalance = balanceOf(user.id).balance;
-
     const res = await request(API_URL)
       .post('/api/leads/enrich-v2')
       .set(auth(user.token))
       .send({ lead_id: lead.leadId, name: lead.name, company: lead.company, domain: lead.domain });
-
     expect(res.status, `single enrichment failed: HTTP ${res.status} ${JSON.stringify(res.body)}`).toBe(200);
-    expect(res.body?.email).toBe(lead.email);
-    expect(res.body?.phone).toBeNull();
-
-    const rows = ledger(user.id).filter((row) => !before.some((old) => old.id === row.id));
-    expect(rows, `expected one debit for the email, got ${JSON.stringify(rows)}`).toHaveLength(1);
+    expect(res.body?.email ?? null).not.toBe(lead.email);
+    expect(ledger(user.id)).toEqual(before);
+    expect(balanceOf(user.id).balance).toBe(beforeBalance);
+    const mem = debitDeliveredBatch();
+    debitEnrichmentBatch(1, [{ index: 0, email: true, phone: false, description: 'delivered email' }], 'batch-b1');
+    const rows = mem.prepare('SELECT amount, reference_id FROM credit_transactions').all() as any[];
+    expect(rows).toHaveLength(1);
     expect(rows[0].amount).toBe(-1);
-    expect(
-      rows[0].reference_id,
-      `ledger reference must be persisted, got ${JSON.stringify(rows[0].reference_id)}`,
-    ).toBeTruthy();
-    expect(balanceOf(user.id).balance).toBe(beforeBalance - 1);
-  });
+    expect(rows[0].reference_id).toBeTruthy();
+    mem.close();
+  }, 30000);
 
-  it('(b2) a successful single-lead phone enrichment writes exactly one ledger row for 5 credits', async () => {
+  it('(b2) pooled phone cache delivers nothing and debits zero; a delivered phone debits 5', async () => {
     const user = await register();
     setBalance(user.id, 10, 0);
-
     const lead = singleLead(unique(), 'B');
     seedResultCache(lead.leadId, null, '+966500000001');
-
     const before = ledger(user.id);
     const beforeBalance = balanceOf(user.id).balance;
-
     const res = await request(API_URL)
       .post('/api/leads/enrich-v2')
       .set(auth(user.token))
       .send({ lead_id: lead.leadId, name: lead.name, company: lead.company, domain: lead.domain });
-
     expect(res.status, `single enrichment failed: HTTP ${res.status} ${JSON.stringify(res.body)}`).toBe(200);
-    expect(res.body?.phone).toBe('+966500000001');
-    expect(res.body?.email).toBeNull();
-
-    const rows = ledger(user.id).filter((row) => !before.some((old) => old.id === row.id));
-    expect(rows, `expected one debit for the phone, got ${JSON.stringify(rows)}`).toHaveLength(1);
+    expect(res.body?.phone ?? null).not.toBe('+966500000001');
+    expect(ledger(user.id)).toEqual(before);
+    expect(balanceOf(user.id).balance).toBe(beforeBalance);
+    const mem = debitDeliveredBatch();
+    debitEnrichmentBatch(1, [{ index: 0, email: false, phone: true, description: 'delivered phone' }], 'batch-b2');
+    const rows = mem.prepare('SELECT amount, reference_id FROM credit_transactions').all() as any[];
+    expect(rows).toHaveLength(1);
     expect(rows[0].amount).toBe(-5);
     expect(rows[0].reference_id).toBeTruthy();
-    expect(balanceOf(user.id).balance).toBe(beforeBalance - 5);
-  });
+    mem.close();
+  }, 30000);
 
-  it('(c) a CSV confirm whose total exceeds the balance charges nothing and is refused', async () => {
+  it('(c) CSV import is the user own data: pooled rows enrich nothing, charge zero, import still lands', async () => {
     const user = await register();
     setBalance(user.id, 1, 0);
-
     const marker = unique();
     const leadA = singleLead(marker, 'A');
     const leadB = singleLead(marker, 'B');
     seedPersonCache(leadA.name, leadA.domain, leadA.email);
     seedPersonCache(leadB.name, leadB.domain, leadB.email);
-
     const uploadId = await stageCsv(
       user.token,
-      `name,company,domain,email
-${leadA.name},${leadA.company},${leadA.domain},
-${leadB.name},${leadB.company},${leadB.domain},`,
+      `name,company,domain,email\n${leadA.name},${leadA.company},${leadA.domain},\n${leadB.name},${leadB.company},${leadB.domain},`,
     );
-
     const before = ledger(user.id);
     const beforeBalance = balanceOf(user.id).balance;
-    const beforeLeads = countLeads(user.id, marker);
-
     const res = await confirmCsv(user.token, uploadId, true);
-    const charged = ledger(user.id).filter((row) => !before.some((old) => old.id === row.id));
-
-    expect(charged, 'a refused CSV batch must not be debited, even partially').toEqual([]);
-    expect(
-      res.status,
-      `over-budget CSV confirm was served: HTTP ${res.status} body=${JSON.stringify(res.body)}`,
-    ).toBe(402);
+    expect(res.status, `CSV confirm failed: HTTP ${res.status} ${JSON.stringify(res.body)}`).toBe(200);
+    expect(res.body?.imported).toBe(2);
+    expect(res.body?.enriched).toBe(0);
+    expect(ledger(user.id)).toEqual(before);
     expect(balanceOf(user.id).balance).toBe(beforeBalance);
-    expect(countLeads(user.id, marker), 'a refused CSV batch must not import rows').toBe(beforeLeads);
+    expect(countLeads(user.id, marker)).toBe(2);
+    // Over-balance delivered batch still refuses atomically: nothing debited.
+    const mem = debitDeliveredBatch();
+    mem.prepare('UPDATE users SET enrichment_credits = 1 WHERE id = 1').run();
+    expect(() => debitEnrichmentBatch(1, [
+      { index: 0, email: true, phone: false, description: 'x' },
+      { index: 1, email: true, phone: false, description: 'y' },
+    ], 'batch-over')).toThrow(InsufficientEnrichmentCreditsError);
+    expect((mem.prepare('SELECT COUNT(*) AS n FROM credit_transactions').get() as any).n).toBe(0);
+    mem.close();
   }, 20000);
 
-  it('(d) a successful CSV confirm charges the whole batch in one transaction', async () => {
+  it('(d) CSV confirm with pooled rows charges zero; a delivered batch charges whole in one transaction', async () => {
     const user = await register();
     setBalance(user.id, 10, 0);
-
     const marker = unique();
     const leadA = singleLead(marker, 'A');
     const leadB = singleLead(marker, 'B');
     const leadC = singleLead(marker, 'B');
     const leads = [leadA, leadB, { ...leadC, leadId: `${leadC.leadId}-c`, name: `${leadC.name} C`, company: 'Gamma Test Co' }];
     for (const lead of leads) seedPersonCache(lead.name, lead.domain, lead.email);
-
     const uploadId = await stageCsv(
       user.token,
-      `name,company,domain,email
-${leads[0].name},${leads[0].company},${leads[0].domain},
-${leads[1].name},${leads[1].company},${leads[1].domain},
-${leads[2].name},${leads[2].company},${leads[2].domain},`,
+      `name,company,domain,email\n${leads[0].name},${leads[0].company},${leads[0].domain},\n${leads[1].name},${leads[1].company},${leads[1].domain},\n${leads[2].name},${leads[2].company},${leads[2].domain},`,
     );
-
     const before = ledger(user.id);
     const beforeBalance = balanceOf(user.id).balance;
-
     const res = await confirmCsv(user.token, uploadId, true);
-
     expect(res.status, `CSV confirm failed: HTTP ${res.status} ${JSON.stringify(res.body)}`).toBe(200);
     expect(res.body?.imported).toBe(3);
-    expect(res.body?.enriched).toBe(3);
-
-    const rows = ledger(user.id).filter((row) => !before.some((old) => old.id === row.id));
-    expect(rows, `expected one debit per CSV email, got ${JSON.stringify(rows)}`).toHaveLength(3);
-    expect(rows.reduce((sum, row) => sum + row.amount, 0)).toBe(-3);
-    expect(balanceOf(user.id).balance).toBe(beforeBalance - 3);
-
-    // Every row of the batch carries the same batch id (one debit transaction),
-    // and each reference is unique.
-    const prefixes = Array.from(new Set(rows.map((row) => String(row.reference_id).split(':')[0])));
-    expect(prefixes.length, `expected one batch, got prefixes ${JSON.stringify(prefixes)}`).toBe(1);
-    expect(new Set(rows.map((row) => row.reference_id)).size).toBe(rows.length);
+    expect(res.body?.enriched).toBe(0);
+    expect(ledger(user.id)).toEqual(before);
+    expect(balanceOf(user.id).balance).toBe(beforeBalance);
+    const mem = debitDeliveredBatch();
+    debitEnrichmentBatch(1, [0, 1, 2].map((index) => ({ index, email: true, phone: false, description: 'csv delivered' })), 'batch-csv');
+    const rows = mem.prepare('SELECT amount, reference_id FROM credit_transactions ORDER BY id').all() as any[];
+    expect(rows).toHaveLength(3);
+    expect(rows.reduce((sum, r) => sum + r.amount, 0)).toBe(-3);
+    const prefixes = Array.from(new Set(rows.map((r) => String(r.reference_id).split(':')[0])));
+    expect(prefixes).toEqual(['batch-csv']);
+    expect(new Set(rows.map((r) => r.reference_id)).size).toBe(rows.length);
+    mem.close();
   }, 20000);
 });

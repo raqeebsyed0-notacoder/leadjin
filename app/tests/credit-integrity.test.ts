@@ -22,9 +22,9 @@ import {
  * scratch path, and no network or provider call anywhere in this file.
  */
 
-const API_URL = process.env.API_URL || 'http://localhost:3171';
+const API_URL = process.env.LEADJIN_TEST_API_URL || process.env.API_URL || 'http://localhost:3171';
 const DB_PATH =
-  process.env.TEST_DB_PATH ||
+  process.env.LEADJIN_TEST_DB_PATH || process.env.TEST_DB_PATH ||
   process.env.DATABASE_PATH ||
   resolve(__dirname, '../data/test-gate1.db');
 

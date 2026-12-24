@@ -36,7 +36,7 @@ const LICENSE_FILES = [
 // The fallback is the real Apache-2.0 text taken from an installed Apache-2.0
 // package, not a reconstruction.
 function canonicalApacheText() {
-  for (const rel of ['node_modules/@google/genai/LICENSE', 'node_modules/googleapis/LICENSE']) {
+  for (const rel of ['node_modules/googleapis/LICENSE']) {
     const fp = path.join(APP_DIR, rel);
     try {
       if (fs.statSync(fp).isFile()) return fs.readFileSync(fp, 'utf8').trim();

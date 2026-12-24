@@ -110,7 +110,7 @@ beforeAll(async () => {
   process.env.DATABASE_PATH = DB_PATH;
   process.env.PORT = '0';
   process.env.LEADJIN_ADMIN_SECRET = ADMIN_SECRET;
-  process.env.GEMINI_API_KEY = '';
+  process.env.USER_MODEL_API_KEY = '';
 
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: any) => {
     const url = String(input?.url ?? input);

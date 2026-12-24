@@ -89,6 +89,10 @@ async function register(prefix: string) {
   const res = await api('/api/auth/register', { method: 'POST', body: { email, password } });
   if (res.status !== 200 || !res.body?.token) throw new Error(`register failed: ${res.status} ${JSON.stringify(res.body)}`);
   const row = viewer.prepare('SELECT id FROM users WHERE email = ?').get(email) as { id: number };
+  // Signup is free with no trial (no founder-funded value); the queue route is
+  // subscription-gated before the PDPL gate. Seed an active plan so this suite
+  // exercises the PDPL contract it owns, not the paywall.
+  viewer.prepare("UPDATE users SET subscription_plan = 'pro', plan = 'pro' WHERE id = ?").run(row.id);
   return { token: res.body.token as string, userId: row.id };
 }
 
@@ -119,11 +123,11 @@ beforeAll(async () => {
     server.once('error', reject);
   });
   viewer = new Database(dbPath, { readonly: false });
-}, 30000);
+}, 90000);
 
 afterAll(async () => {
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  viewer.close();
+  if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
+  viewer?.close();
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 

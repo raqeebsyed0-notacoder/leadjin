@@ -18,7 +18,7 @@ import {
   getProtocolManager,
   initProtocolManager,
 } from './protocolManager.js';
-import { getGenAI } from './genaiClient.js';
+import { getJinModel } from './userBrainClient.js';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -218,7 +218,7 @@ export async function enhanceFollowUpWithAI(
   }
 
   try {
-    const ai = getGenAI(apiKey);
+    const ai = getJinModel(apiKey);
     const prompt = `Draft a professional follow-up email in ${language === 'ar' ? 'Arabic' : 'English'}.
 
 Reply category: ${category}

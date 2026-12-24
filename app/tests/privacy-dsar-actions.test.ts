@@ -25,16 +25,18 @@ import Database from 'better-sqlite3';
 import { resolve } from 'path';
 
 import { recordBasis } from '../src/services/pdplGate.js';
+import { suppressionHash } from '../src/services/suppressionGate.js';
+import { createHash } from 'node:crypto';
 
 /**
  * Same database resolution as tests/global-setup.ts: the server is started
  * with (TEST_DB_PATH || the throwaway fixture), never a private scratch path.
  */
-const DB_PATH = process.env.TEST_DB_PATH
-  ? resolve(process.env.TEST_DB_PATH)
+const DB_PATH = (process.env.LEADJIN_TEST_DB_PATH || process.env.TEST_DB_PATH)
+  ? resolve((process.env.LEADJIN_TEST_DB_PATH || process.env.TEST_DB_PATH) as string)
   : resolve(__dirname, '../data/test-gate1.db');
 
-const API_URL = process.env.API_URL || 'http://localhost:3703';
+const API_URL = process.env.LEADJIN_TEST_API_URL || process.env.API_URL || 'http://localhost:3703';
 
 const unique = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
@@ -131,12 +133,17 @@ function readBasis(leadId: string): { withdrawn_at: string | null; withdrawn_act
   }
 }
 
-function readSuppression(email: string): { reason: string | null } | undefined {
+// Zero retention: hash+date only, and no plain suppression row.
+function readSuppression(email: string): { email_hash: string; plain: unknown } | undefined {
   const db = openDb();
   try {
-    return db
-      .prepare('SELECT reason FROM suppression_list WHERE email = ? COLLATE NOCASE LIMIT 1')
-      .get(email) as { reason: string | null } | undefined;
+    const unkeyed = createHash('sha256').update(`leadjin-suppression:${email.trim().toLowerCase()}`).digest('hex');
+    const row = db
+      .prepare('SELECT email_hash FROM suppression_hashes WHERE email_hash IN (?, ?) LIMIT 1')
+      .get(suppressionHash(email), unkeyed) as { email_hash: string } | undefined;
+    if (!row) return undefined;
+    const plain = db.prepare('SELECT email FROM suppression_list WHERE email = ? COLLATE NOCASE').get(email);
+    return { ...row, plain };
   } finally {
     db.close();
   }
@@ -213,7 +220,8 @@ describe('G8 DSAR actions over HTTP', () => {
     expect(basis.withdrawn_action).toBe('dsar-deletion');
 
     const suppressed = readSuppression(`a-${marker}@example.test`);
-    expect(suppressed?.reason).toBe('dsar-deletion');
+    expect(suppressed?.email_hash).toBeTruthy();
+    expect(suppressed?.plain).toBeUndefined();
   });
 
   it('3. another tenant gets 404 on every action and cannot change the row', async () => {

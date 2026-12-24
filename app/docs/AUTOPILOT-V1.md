@@ -47,7 +47,7 @@ the Advanced entry and the dock mount — no existing view was removed.
 
 31 flat dotted keys (25 `autopilot.*`, 6 `askjin.*`) added in EN and AR under a `// Autopilot` comment. `t()` was given
 an exact-key fast path so the addendum's flat quoted keys actually resolve (the existing nested-walk code otherwise
-returned the literal key string). `genaiClient.ts` has exactly one new import (`describeBrainSlot`) and one delegation
+returned the literal key string). `userBrainClient.ts` has exactly one new import (`describeBrainSlot`) and one delegation
 call in the gateway-fallback log line; no key material is read or printed. Observability wraps the autopilot tick;
 its response carries `report` and `totals` (`cost_usd`, `latency_ms`, `engines_used`, `failure_reasons`).
 

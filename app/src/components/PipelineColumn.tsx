@@ -4,7 +4,7 @@ import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { TrendingUp, Plus } from 'lucide-react';
 import { SortableLeadCard } from './SortableLeadCard';
 import { EmptyState } from './EmptyState';
-import type { LeadjinLead } from '../services/geminiService';
+import type { LeadjinLead } from '../services/leadGeneration';
 
 interface PipelineColumnProps {
   id: string;

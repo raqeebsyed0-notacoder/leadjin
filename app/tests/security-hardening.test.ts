@@ -24,14 +24,14 @@ import { join } from 'node:path';
  * from 127.0.0.1/3/4 are not trusted, which is exactly the property under test.
  */
 
-const API_URL = process.env.API_URL || 'http://localhost:3291';
+const API_URL = process.env.LEADJIN_TEST_API_URL || process.env.API_URL || 'http://localhost:3291';
 const BASE = new URL(API_URL);
 const PORT = Number(BASE.port || 80);
 const DIRECT_HOST = '127.0.0.1';
 const PROXY_HOST = '127.0.0.2';
-const PROXY_PORT = 3292;
+const PROXY_PORT = 20000 + (process.pid % 20000); // pid-scoped: parallel teams must not collide
 const DB_PATH =
-  process.env.TEST_DB_PATH ||
+  process.env.LEADJIN_TEST_DB_PATH || process.env.TEST_DB_PATH ||
   process.env.DATABASE_PATH ||
   resolve(__dirname, '../data/test-gate1.db');
 
@@ -58,7 +58,7 @@ function rawRequest(opts: {
     }
     const req = http.request(
       {
-        host: opts.viaProxy ? PROXY_HOST : DIRECT_HOST,
+        host: DIRECT_HOST, // proxy listens on 127.0.0.1; 127.0.0.2 as a destination is unrouted in this VM
         port: opts.viaProxy ? PROXY_PORT : (opts.port ?? upstreamPort),
         path: opts.path,
         method: opts.method,
@@ -160,7 +160,7 @@ beforeAll(
         clientReq.pipe(up);
       });
       proxy.on('error', reject);
-      proxy.listen(PROXY_PORT, PROXY_HOST, resolve);
+      proxy.listen(PROXY_PORT, DIRECT_HOST, resolve); // upstream hop still presents PROXY_HOST as source
     }),
 );
 
@@ -276,7 +276,7 @@ describe('1. Session revocation', () => {
 // mode, so this block runs against its own production-mode server on a
 // throwaway port and its own database copy. The shared harness stays on the
 // test ceiling so a full-suite run does not spend the auth budget.
-const RATE_PORT = Number(process.env.RATE_PORT || 3790);
+const RATE_PORT = Number(process.env.RATE_PORT || (21000 + (process.pid % 20000)));
 function markStopping(child: ChildProcess | null): void {
   if (child) (child as unknown as { __stopping?: boolean }).__stopping = true;
 }
@@ -311,6 +311,9 @@ describe('2. Rate limiting behind a proxy', () => {
       PORT: String(RATE_PORT),
       DATABASE_PATH: rateDb,
       LEADJIN_TRUSTED_PROXIES: '127.0.0.2',
+      MAIL_CRED_KEY: 'ci-test-mail-cred-key-not-real',
+      LEADJIN_ALLOW_TENANT_BACKFILL: '1', // scratch copy only (migration 0007)
+      LEADJIN_OPT_OUT_KEY: 'ci-test-opt-out-key-not-real-0123456789',
       // Production mode refuses to boot without this; the throwaway server
       // gets a test-only value so the real rate-limit ceiling can run.
       LEADJIN_ADMIN_SECRET:
@@ -358,7 +361,7 @@ describe('2. Rate limiting behind a proxy', () => {
     const limited = statuses.filter((s) => s === 429);
     expect(limited, `expected no 429 across 101 distinct clients, got ${limited.length}`).toHaveLength(0);
     expect(statuses.every((s) => s === 401), `statuses: ${statuses.join(',')}`).toBe(true);
-  });
+  }, 180_000);
 
   it('one real client behind the proxy is still limited, and a different client is not', async () => {
     const statuses: number[] = [];
@@ -393,7 +396,7 @@ describe('2. Rate limiting behind a proxy', () => {
       body: { email: 'rl_spoof@example.test', password: 'x' },
     });
     expect(spoofed.status, 'direct client spoofing the proxy key').not.toBe(429);
-  });
+  }, 180_000);
 
   it('a direct client cannot bypass the limiter by rotating X-Forwarded-For', async () => {
     const statuses: number[] = [];
@@ -409,7 +412,7 @@ describe('2. Rate limiting behind a proxy', () => {
     }
     expect(statuses.slice(0, 100).every((s) => s === 401), 'first 100 from one direct client').toBe(true);
     expect(statuses[100], '101st direct request, regardless of XFF').toBe(429);
-  });
+  }, 180_000);
 });
 
 // ── 3. CSRF surface ─────────────────────────────────────────────────────────

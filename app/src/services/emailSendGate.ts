@@ -18,7 +18,7 @@
 
 import type Database from 'better-sqlite3';
 
-import { MIN_KEY_LENGTH, ensureOptOutSchema, isOptedOut } from './optOuts.js';
+import { MIN_KEY_LENGTH, ensureOptOutSchema, isOptedOut, resolveOptOutKey } from './optOuts.js';
 import { assertSendable } from './suppressionGate.js';
 import { assertSendAllowed } from './pdplGate.js';
 import { ensureTenantSchema } from './tenantContext.js';
@@ -132,8 +132,9 @@ export function assertEmailSendable(db: Database.Database, input: EmailSendInput
       'BLOCKED_GATE_CONFIG',
     );
   }
-  if (process.env.DEBUG_GATE) console.log('GATE KEYS', JSON.stringify(Object.keys(input)), 'len=', typeof input.optOutKey === 'string' ? input.optOutKey.length : input.optOutKey); console.log('GATE MIN', MIN_KEY_LENGTH, typeof MIN_KEY_LENGTH);
-  if (typeof input.optOutKey !== 'string' || input.optOutKey.length < MIN_KEY_LENGTH) {
+  const optOutKey = typeof input.optOutKey === 'string' && input.optOutKey.length >= MIN_KEY_LENGTH
+    ? input.optOutKey : resolveOptOutKey();
+  if (!optOutKey) {
     return denial(
       'gate_opt_out_key_missing',
       'opt_out',
@@ -145,7 +146,7 @@ export function assertEmailSendable(db: Database.Database, input: EmailSendInput
   // opt_outs table; ensure it here (idempotent, pdplGate's entry-point
   // pattern) instead of throwing on the check below.
   ensureOptOutSchema(db);
-  if (isOptedOut(db, input.tenantId, address, input.optOutKey)) {
+  if (isOptedOut(db, input.tenantId, address, optOutKey)) {
     return denial(
       'opted_out',
       'opt_out',
@@ -155,7 +156,7 @@ export function assertEmailSendable(db: Database.Database, input: EmailSendInput
   }
 
   // 2. Address-keyed suppression list and the lead's do_not_contact flag.
-  const suppression = assertSendable(db, address);
+  const suppression = assertSendable(db, address, { tenantId: input.tenantId, optOutKey });
   if (!suppression.ok) {
     if (suppression.reason === 'do_not_contact') {
       return denial(
@@ -177,7 +178,7 @@ export function assertEmailSendable(db: Database.Database, input: EmailSendInput
   // has no outreach_basis row by design; the opt-out and suppression checks
   // above still run.
   if (input.pdpl === 'apply') {
-    const pdpl = assertSendAllowed(db, input.leadId ?? address, 'email');
+    const pdpl = assertSendAllowed(db, input.leadId ?? address, 'email', 'service', { tenantId: input.tenantId });
     if (!pdpl.allowed) {
       const reason = 'reason' in pdpl ? pdpl.reason : 'send_not_permitted';
       return denial(
@@ -268,4 +269,31 @@ export function resolveTenantId(
     // Missing tenant table => no tenant scope => the gate fails closed.
     return undefined;
   }
+}
+/** Recipient lock (composer swap guard): queued recipient must be the lead's. */
+export function assertRecipientMatchesLead(leadEmail: string, toEmail: string):
+  { ok: true } | { ok: false; reason: 'recipient_mismatch' } {
+  return String(leadEmail ?? '').trim().toLowerCase() === String(toEmail ?? '').trim().toLowerCase()
+    ? { ok: true } : { ok: false, reason: 'recipient_mismatch' };
+}
+/**
+ * Atomic worker claim: exactly one worker moves PENDING -> SENDING.
+ * Losers get false and must not send. Server worker must claim before gate+transport.
+ */
+export function claimEmailQueueRow(db: Database.Database, id: number, workerId: string): boolean {
+  const cols = (db.prepare('PRAGMA table_info(email_queue)').all() as Array<{name:string}>).map(c=>c.name);
+  for (const [name, def] of [['claimed_by','TEXT'],['claimed_at','TEXT']] as const) {
+    if (cols.length && !cols.includes(name)) { try { db.exec(`ALTER TABLE email_queue ADD COLUMN ${name} ${def}`); } catch { /* raced */ } }
+  }
+  const info = db.prepare(
+    `UPDATE email_queue SET status='SENDING', claimed_by=?, claimed_at=?, last_attempt_at=datetime('now')
+      WHERE id=? AND status='PENDING' AND (scheduled_at IS NULL OR scheduled_at <= datetime('now'))`,
+  ).run(workerId, new Date().toISOString(), id);
+  return info.changes === 1;
+}
+export function releaseEmailQueueClaim(db: Database.Database, id: number, workerId: string): boolean {
+  try {
+    return db.prepare("UPDATE email_queue SET status='PENDING', claimed_by=NULL WHERE id=? AND status='SENDING' AND claimed_by=?")
+      .run(id, workerId).changes === 1;
+  } catch { return false; }
 }

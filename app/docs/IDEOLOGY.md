@@ -1,0 +1,4 @@
+# LeadJin ideology, locked 2026-12-24
+Jin is customer AI sales colleague, Hermes harness profile like Qa. LeadJin is Jin dashboard, owner approval surface, all-in-one CRM ERP email lead generation dashboard agent. No Attio/external CRM.
+Free lead proof before paywall. Brain user own: guided Nous Portal signup, free Solar Mini 4.5 first, then user $20/month Nous subscription; or user API key; or user local model. Founder Nous/key/server never pays.
+Zero retention: no 6,700 database, LeadJin saves no discovered business/personal data, only subscription data. CRM ERP email lead data in subscribing user space, user controller LeadJin processor, no pool/cache/dataset. Suppression hash+date single exception legal confirm. Jin finds live, provenance+verification gate, human approval before send, tenant isolation.

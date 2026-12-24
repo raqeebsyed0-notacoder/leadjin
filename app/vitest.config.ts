@@ -123,6 +123,11 @@ export default defineConfig({
       'tests/webhook-limiter.test.ts',
       // L2.7 — bounce handling unit guard (in-memory DB, no server).
       'tests/bounce-handling.test.ts',
+      'tests/production-p1.test.ts',
+      'tests/production-p2.test.ts',
+      'tests/production-p3p4.test.ts',
+      'tests/production-frontend.test.tsx',
+      'tests/production-platform.test.ts',
     ],
   },
 });
@@ -230,6 +235,11 @@ export const isolatedTestConfig = defineConfig({
       'tests/webhook-limiter.test.ts',
       // L2.7 — bounce handling unit guard (in-memory DB, no server).
       'tests/bounce-handling.test.ts',
+      'tests/production-p1.test.ts',
+      'tests/production-p2.test.ts',
+      'tests/production-p3p4.test.ts',
+      'tests/production-frontend.test.tsx',
+      'tests/production-platform.test.ts',
     ],
   },
 });

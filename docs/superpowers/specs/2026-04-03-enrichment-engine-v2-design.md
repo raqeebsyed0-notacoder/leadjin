@@ -4,7 +4,7 @@
 
 **Date:** 2026-04-03
 **Author:** Claude (architecture) + Raqeeb (product direction)
-**Reviewed by:** Gemini CLI, Kimi CLI, OpenCode CLI (all 3 provided critiques)
+**Reviewed by:** Jin CLI, Kimi CLI, OpenCode CLI (all 3 provided critiques)
 
 ---
 
@@ -58,14 +58,14 @@ Lead Input (name, company, domain)
 │
 ├─ Layer 1: SOCIAL INTELLIGENCE (primary discovery — replaces LinkedIn)
 │   ├─ 1a. X/Twitter Mining
-│   │   ├─ Search via Gemini grounding: site:x.com "Company" "Person"
+│   │   ├─ Search via Jin grounding: site:x.com "Company" "Person"
 │   │   ├─ Fallback: DuckDuckGo site:twitter.com search
 │   │   ├─ Parse bio → extract email, phone, wa.me, snap handle, LinkedIn URL
 │   │   ├─ Find company X handle → store as company social
 │   │   └─ Personal handle: use for mining, do NOT store
 │   │
 │   ├─ 1b. TikTok Bio Mining
-│   │   ├─ Search via Gemini: site:tiktok.com "@companyname"
+│   │   ├─ Search via Jin: site:tiktok.com "@companyname"
 │   │   ├─ Scrape bio link (linktree/bio.link) → extract ALL contact methods
 │   │   ├─ Store company TikTok handle
 │   │   └─ One bio link page can resolve email + phone + WhatsApp + all socials
@@ -104,7 +104,7 @@ Lead Input (name, company, domain)
 │   └─ Label: "Company" vs "Direct" phone
 │
 ├─ Layer 4: AI RESEARCH (only for missing fields after Layers 1-3)
-│   ├─ Gemini 2.5 Flash with Google Search grounding
+│   ├─ Jin 2.5 Flash with Google Search grounding
 │   ├─ Dual-language query (Arabic + English name)
 │   ├─ Structured JSON output with source URLs
 │   ├─ Require grounding (no training data answers)
@@ -183,7 +183,7 @@ src/services/enrichmentEngine.ts      — Main orchestrator (Layer 0-5 waterfall
 src/services/socialIntelligence.ts    — Layer 1: X/TikTok/Snapchat/LinkedIn mining
 src/services/emailVerifier.ts         — Layer 2: SMTP + pattern learning + transliteration
 src/services/phoneDiscovery.ts        — Layer 3: Website scrape + WhatsApp verification
-src/services/aiResearch.ts            — Layer 4: Gemini Flash research agent
+src/services/aiResearch.ts            — Layer 4: Jin Flash research agent
 src/services/saudiRegistry.ts         — Layer 5: Sijil Tijari + ZATCA (future)
 src/services/transliterationEngine.ts — Arabic name → English variant normalizer
 ```
@@ -260,7 +260,7 @@ Lead card shows results as they arrive via WebSocket:
 | 1,000 leads | ~$0.20 | Hunter: $30, Apollo: $50 |
 | 10,000 leads | ~$2.00 | Hunter: $300, Apollo: $500 |
 
-Cost is Gemini Flash for Layer 4 fallback only. Layers 0-3 are free.
+Cost is Jin Flash for Layer 4 fallback only. Layers 0-3 are free.
 
 ---
 
@@ -274,7 +274,7 @@ Cost is Gemini Flash for Layer 4 fallback only. Layers 0-3 are free.
 - API endpoints
 
 ### Phase 2: Social Intelligence (today)
-- socialIntelligence.ts — X, TikTok, Snapchat mining via Gemini grounding
+- socialIntelligence.ts — X, TikTok, Snapchat mining via Jin grounding
 - LinkedIn fallback search
 - Bio text parsing (email, phone, wa.me regex extraction)
 
@@ -284,7 +284,7 @@ Cost is Gemini Flash for Layer 4 fallback only. Layers 0-3 are free.
 - Saudi phone format validation
 
 ### Phase 4: AI Research (today)
-- aiResearch.ts — Gemini Flash structured research
+- aiResearch.ts — Jin Flash structured research
 - Dual-language queries
 - Cross-verification logic
 

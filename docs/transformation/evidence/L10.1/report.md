@@ -309,7 +309,7 @@ e2  fresh(40) vs live copy after `migrate up` 1-6 (63 tables):
     invoices: stripe_session_id
     leads: dedupe_key, industry_source
     users: (none in this pair; e1 also showed enrichment_credits,
-           enrichment_credits_used, gemini_api_key, and leads'
+           enrichment_credits_used, jin_api_key, and leads'
            company_x_handle/company_snapchat/company_tiktok/whatsapp_verified/
            website_status/website_verified/pain_signals/outreach_sequence/
            majlis_tips/email_confidence/industry_source/dedupe_key)

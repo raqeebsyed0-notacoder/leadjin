@@ -1,4 +1,4 @@
-import { getGenAI, type GenAIClient } from "./genaiClient.js";
+import { getJinModel, type JinModelClient } from "./userBrainClient.js";
 import { jsonrepair } from "jsonrepair";
 
 export interface IntentSignal {
@@ -22,8 +22,8 @@ const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 class IntentSignalService {
   private cache = new Map<string, CacheEntry>();
 
-  private getAI(): GenAIClient {
-    return getGenAI();
+  private getAI(): JinModelClient {
+    return getJinModel();
   }
 
   private getCached(key: string): IntentSignal[] | null {
@@ -53,7 +53,7 @@ class IntentSignalService {
         jsonStr = jsonStr.replace(/^```\n?/, "").replace(/\n?```$/, "");
       }
 
-      // Find the JSON array in the response (Gemini sometimes adds prose before/after)
+      // Find the JSON array in the response (Jin sometimes adds prose before/after)
       const arrayStart = jsonStr.indexOf('[');
       const arrayEnd = jsonStr.lastIndexOf(']');
       if (arrayStart !== -1 && arrayEnd !== -1) {
@@ -74,7 +74,7 @@ class IntentSignalService {
             : 'news',
           title: String(item.title || '').trim(),
           description: String(item.description || '').trim(),
-          source: String(item.source || 'Gemini Search').trim(),
+          source: String(item.source || 'Jin Search').trim(),
           url: item.url ? String(item.url).trim() : undefined,
           confidence: typeof item.confidence === 'number'
             ? Math.min(100, Math.max(0, item.confidence))
@@ -84,7 +84,7 @@ class IntentSignalService {
         }))
         .filter(s => s.title.length > 0);
     } catch (e: any) {
-      console.warn('[IntentSignals] Failed to parse Gemini response:', e.message);
+      console.warn('[IntentSignals] Failed to parse Jin response:', e.message);
       return [];
     }
   }

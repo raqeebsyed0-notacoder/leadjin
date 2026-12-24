@@ -1,337 +1,153 @@
 /**
- * jinTools.ts — deterministic command router for the embedded LeadJin agent.
- *
- * Jin is the embedded agent of LeadJin: the same product identity, not a
- * separate product and not a second lead-gen module. Today Jin is wired as
- *   - src/services/jinCompleteRoutes.ts  (POST /chat, /extract, /verify/*,
- *     /outreach/*, /status, /worklog, /kpi/*, /stakeholders/*, /analyze/*)
- *   - src/services/jinBrain.ts           (writer, gemma4:e4b over local Ollama)
- *
- * This module adds one entry point, dispatchJinCommand(text, ctx), that
- * deterministically routes plain-language commands to the app's *real*
- * services — no mocks, no parallel implementations.
- *
- *   tool            | service function
- *   --------------- | ----------------------------------------
- *   discover_leads  | runLeadDiscovery (./leadDiscoveryPipeline.js)
- *   verify          | performTripleCheck (./jinHandsVerifier.js)
- *   save_crm        | INSERT OR IGNORE INTO leads ... (the harvest route's insert)
- *   draft_outreach  | craftOutreach (./visionStrategist.js)
- *
- * The optional dataset tool (./companyDataset.js) is deliberately omitted:
- * it does not exist on this host yet (a later lane), so a command about
- * "our data" / "companies" is answered by the model rather than hijacked by
- * a non-existent tool.
- *
- * dispatchJinCommand(text, ctx) returns:
- *   null   -> ordinary conversation; the model answers unchanged.
- *   JinToolResult -> a real tool ran; the chat route reports it via tool_calls.
+ * jinTools.ts — Jin structured tools (P2-08/09). No keyword router: plain
+ * chat text never hijacks into a tool. The JinRuntime tool loop (or another
+ * structured caller) invokes executeJinTool(name, args, ctx) explicitly.
+ * discover_leads only enqueues an async hunt job intent (job_id +
+ * idempotency) through the injected dispatcher; it never runs the pipeline
+ * inline and never passes an empty/legacy key. save_crm persists only
+ * verified provenance, tenant-scoped, duplicate-safe.
  */
+import { createHash } from 'node:crypto';
 import { performTripleCheck } from './jinHandsVerifier.js';
-import { craftOutreach, type LeadProfile, type OutreachContext } from './visionStrategist.js';
+import { craftOutreach } from './visionStrategist.js';
 import { tenantIdForUser } from './tenantContext.js';
+import { isCallerModelConfigured } from './userBrainClient.js';
+import { JIN_PROFILE } from '../jin/profile.js';
 
-/** Result shape returned to the chat route when a tool runs. */
-export interface JinToolResult {
-  tool: string;
-  ok: boolean;
-  summary: string;
-  data?: unknown;
-  error?: string;
+export interface JinToolResult { tool: string; ok: boolean; summary: string; data?: unknown; error?: string }
+
+export interface HuntJobIntent {
+  tenantId: string | number | null; userId: number | null;
+  targetIndustry: string; geography: string[]; limit: number;
+  idempotencyKey: string;
 }
+export interface HuntJobReceipt { jobId: string; status: string }
 
-/** Router context: the app DB handle and the authenticated user id. */
 export interface JinCtx {
   db: unknown;
   userId?: number | null;
+  tenantId?: string | number | null;
+  /** Injected by server wiring: enqueue async hunt, return receipt fast. */
+  enqueueHuntJob?: (intent: HuntJobIntent) => Promise<HuntJobReceipt>;
+  toolCall?: { name: string; args?: Record<string, unknown> };
 }
 
-// ---------------------------------------------------------------------------
-// Command detection (deterministic, keyword-based, ordered)
-// ---------------------------------------------------------------------------
+export const JIN_TOOL_DEFINITIONS = JIN_PROFILE.tools.map((name) => ({ name }));
 
-const DISCOVER_RE = /find|hunt|discover|search for/i;
-const VERIFY_RE = /verify|triple-check/i;
-const SAVE_RE = /save|add to|crm|record/i;
-const OUTREACH_RE = /outreach|draft|proposal|linkedin|whatsapp|cold email/i;
-
-// ---------------------------------------------------------------------------
-// Command parsers -> parameters handed to the real services
-// ---------------------------------------------------------------------------
-
-interface DiscoverParams {
-  targetIndustry: string;
-  limit: number;
-  geography: string[];
+function fail(tool: string, error: string, summary?: string): JinToolResult {
+  return { tool, ok: false, summary: summary || `Jin could not run ${tool}.`, error };
 }
 
-function parseDiscoverCommand(text: string): DiscoverParams {
-  let t = text.trim();
-  let limit = 10;
-  const countMatch = t.match(/^(?:find|hunt|discover)\b[^0-9]*?(\d+)/i);
-  if (countMatch) {
-    limit = Math.max(1, parseInt(countMatch[1], 10));
-    t = t.replace(countMatch[0], '').trim();
+async function discoverLeads(args: Record<string, any>, ctx: JinCtx): Promise<JinToolResult> {
+  if (!isCallerModelConfigured()) {
+    return fail('discover_leads', 'model_not_configured: connect your own model before Jin hunts');
   }
-  // Geography: a *known* Saudi city at the end, optionally after 'in/for/at/to'.
-  const KNOWN_CITIES = new Set([
-    'riyadh', 'dammam', 'khobar', 'jeddah', 'medina', 'mecca', 'taif',
-    'qassim', 'jizan', 'nabatiyeh', 'buraydah', 'khamis mushait', 'kharj',
-    'tabuk', 'qatif', 'al ahsa', 'asir', 'ha il', 'medina', 'mecca',
-  ]);
-  const geoMatch = t.match(/\s+(?:in|for|at|to)\s+([a-z][a-z0-9\s\-]+)$/i);
-  const geography: string[] = [];
-  if (geoMatch) {
-    const cityPhrase = geoMatch[1].trim().toLowerCase().split(/\s+/).join(' ');
-    if (KNOWN_CITIES.has(cityPhrase)) {
-      geography.push(cityPhrase);
-      t = t.slice(0, geoMatch.index).trim();
+  if (!ctx.enqueueHuntJob) {
+    return fail('discover_leads', 'hunt_job_dispatcher_not_configured: server wiring must inject enqueueHuntJob');
+  }
+  const targetIndustry = String(args.targetIndustry || args.industry || '').trim();
+  if (!targetIndustry) return fail('discover_leads', 'targetIndustry is required');
+  const geography = Array.isArray(args.geography) ? args.geography.map(String) : args.geography ? [String(args.geography)] : [];
+  const limit = Math.max(1, Math.min(Number(args.limit) || 10, 50));
+  const idempotencyKey = String(args.idempotencyKey || '').trim() ||
+    createHash('sha256').update(JSON.stringify({ t: ctx.tenantId ?? ctx.userId, targetIndustry, geography, limit })).digest('hex').slice(0, 32);
+  try {
+    const receipt = await ctx.enqueueHuntJob({
+      tenantId: ctx.tenantId ?? null, userId: ctx.userId ?? null,
+      targetIndustry, geography, limit, idempotencyKey,
+    });
+    return {
+      tool: 'discover_leads', ok: true,
+      summary: `Jin queued hunt job ${receipt.jobId} (${receipt.status}). Poll the job for shipped/blocked rows.`,
+      data: { jobId: receipt.jobId, status: receipt.status, idempotencyKey },
+    };
+  } catch (e: any) { return fail('discover_leads', e?.message ?? String(e)); }
+}
+
+async function verifyTool(args: Record<string, any>, ctx: JinCtx): Promise<JinToolResult> {
+  try {
+    const result = await performTripleCheck(
+      String(args.stakeholderId || ''), args.email || undefined, args.phone || undefined,
+      String(args.domain || ''), String(args.domain || 'unknown'), '', ctx.db as any,
+    );
+    return {
+      tool: 'verify', ok: result.overallStatus === 'verified',
+      summary: `Jin triple-check: ${result.overallStatus} (score ${result.verificationScore}).`,
+      data: { result },
+    };
+  } catch (e: any) { return fail('verify', e?.message ?? String(e)); }
+}
+
+function saveCrm(args: Record<string, any>, ctx: JinCtx): JinToolResult {
+  const lead = (args.lead || {}) as Record<string, any>;
+  const prov = (args.provenance || {}) as Record<string, any>;
+  const company = String(lead.company || '').trim();
+  const email = String(lead.email || '').trim().toLowerCase();
+  const website = String(lead.website || '').trim();
+  if (!company && !email) return fail('save_crm', 'unverified_provenance: lead needs company or email from a verified source');
+  if (prov.verified !== true || !prov.sourceUrl || !prov.verificationId) {
+    return fail('save_crm', 'unverified_provenance: save requires provenance {sourceUrl, verified:true, verificationId}; unverified rows are held, never saved as CRM leads');
+  }
+  try { new URL(String(prov.sourceUrl)); } catch { return fail('save_crm', 'unverified_provenance: sourceUrl must be a valid URL'); }
+  const db = ctx.db as any;
+  const tenantId = ctx.tenantId ?? (ctx.userId ? tenantIdForUser(db, ctx.userId) : null);
+  const dedupeKey = email || `${company.toLowerCase()}|${website.toLowerCase()}`;
+  const leadId = `jin_${createHash('sha256').update(`${tenantId}:${dedupeKey}`).digest('hex').slice(0, 24)}`;
+  try {
+    const existing = db.prepare(
+      'SELECT lead_id FROM leads WHERE tenant_id IS ? AND (lead_id = ? OR (email IS NOT NULL AND lower(email) = ?)) LIMIT 1',
+    ).get(tenantId, leadId, email || '\0') as any;
+    if (existing) {
+      return { tool: 'save_crm', ok: true, summary: `Already in CRM as ${existing.lead_id}; no duplicate saved.`,
+        data: { leadId: existing.lead_id, duplicate: true } };
     }
-  } else {
-    geography.push('riyadh');
-  }
-  // Industry: strip any trailing 'leads'/'results' (they belong to the query,
-  // not the sector name), e.g. "find 2 real estate leads in Riyadh" -> "real estate".
-  const industry = t.replace(/\s+(?:leads?|results?)\s*$/i, '').trim();
-  return {
-    targetIndustry: industry || 'Technology',
-    limit: Math.max(1, Math.min(limit, 50)),
-    geography,
-  };
+    const info = db.prepare(`INSERT INTO leads (
+      lead_id, user_id, tenant_id, name, title, company, industry, email, phone, linkedin, twitter, website,
+      lead_score, email_source, created_at, provenance_url
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      leadId, ctx.userId ?? null, tenantId,
+      lead.name || null, lead.title || null, company || null, lead.industry || null,
+      email || null, lead.phone || null, lead.linkedin || null, null, website || null,
+      typeof lead.leadScore === 'number' ? lead.leadScore : null,
+      `verified_provenance:${prov.verificationId}`, new Date().toISOString(), String(prov.sourceUrl),
+    );
+    if (!info.changes) return fail('save_crm', 'insert_ignored: lead was not saved');
+    return { tool: 'save_crm', ok: true, summary: `Jin saved verified lead ${leadId} to your CRM.`,
+      data: { leadId, duplicate: false, provenanceUrl: String(prov.sourceUrl) } };
+  } catch (e: any) { return fail('save_crm', e?.message ?? String(e)); }
 }
 
-interface VerifyParams {
-  email: string;
-  phone: string;
-  domain: string;
+async function draftOutreach(args: Record<string, any>): Promise<JinToolResult> {
+  const lead = (args.lead || {}) as Record<string, any>;
+  if (!lead.company && !lead.name) return fail('draft_outreach', 'lead company or name is required; Jin does not draft to nobody');
+  try {
+    const outreach = await craftOutreach(
+      { name: lead.name || '', title: lead.title || '', company: lead.company || '' } as any,
+      { service: 'email', senderCompany: args.senderCompany || 'LeadJin', senderName: 'Jin' } as any,
+      '', // credential comes from caller settings via userBrainClient, never a passed key
+    );
+    return { tool: 'draft_outreach', ok: true, summary: `Jin drafted outreach for approval (subject: ${outreach.subject}). Nothing sent.`,
+      data: { outreach, approvalRequired: true } };
+  } catch (e: any) { return fail('draft_outreach', e?.message ?? String(e)); }
 }
 
-function parseVerifyCommand(text: string): VerifyParams {
-  return {
-    email: (text.match(/[\w.%-]+@[\w.-]+\.[\w]{2,}/) || [])[0] || '',
-    phone: (text.match(/(\+\d{1,2}\s?)?(\d{3}[\s-]?){2,3}\d{3,4}/) || [])[0] || '',
-    domain: (text.match(/[a-z0-9][a-z0-9.-]*\.[a-z]{2,}/i) || [])[0] || '',
-  };
+/** Structured tool execution — the only tool entry point. */
+export async function executeJinTool(name: string, args: Record<string, unknown> = {}, ctx: JinCtx): Promise<JinToolResult> {
+  switch (name) {
+    case 'discover_leads': return discoverLeads(args as any, ctx);
+    case 'verify': return verifyTool(args as any, ctx);
+    case 'save_crm': return saveCrm(args as any, ctx);
+    case 'draft_outreach': return draftOutreach(args as any);
+    default: return fail(name, `unknown_tool: ${name}`);
+  }
 }
 
-interface SaveParams {
-  name: string;
-  title: string;
-  company: string;
-  industry: string;
-  email: string;
-  phone: string;
-  website: string;
-}
-
-function parseSaveCommand(text: string): SaveParams {
-  const company = (text.match(/\b(the )?([A-Z][-\w&' ]+?(?=\s+(?:is|leads?|of|at|\.))\.?)/i) || [])[0] || '';
-  return {
-    name: '',
-    title: '',
-    company: company || '',
-    industry: '',
-    // A supplied address is the only email this tool may persist. It never
-    // synthesises one: an @example.com address is not a lead.
-    email: (text.match(/[\w.%-]+@[\w.-]+\.[\w]{2,}/) || [])[0] || '',
-    phone: '',
-    website: '',
-  };
-}
-
-function parseOutreachCommand(text: string): { lead: LeadProfile; context: OutreachContext } {
-  let t = text.trim();
-  let company = '';
-  const companyMatch = t.match(/\b(the )?([A-Z][\w&'\- ]{2,40}(?=\s+(?:is|leads?|of|at|for|\.))\.?)/i);
-  if (companyMatch) {
-    company = companyMatch[2];
-    t = t.replace(companyMatch[0], '').trim();
-  }
-  return {
-    lead: {
-      name: '',
-      title: '',
-      company,
-    },
-    context: {
-      service: 'email',
-      senderCompany: 'LeadJin',
-      senderName: 'Jin',
-    },
-  };
-}
-
-// ---------------------------------------------------------------------------
-// dispatchJinCommand — the deterministic router
-// ---------------------------------------------------------------------------
-
-// The discovery pipeline imports the Express server (for its cache helper), so it
-// is loaded lazily only when a discover command actually runs. A static import
-// would pull the HTTP server into every consumer of the router (including the
-// Jin CLI and tests) as a side effect.
-export async function dispatchJinCommand(
-  text: string,
-  ctx: JinCtx
-): Promise<JinToolResult | null> {
-  const trimmed = text.trim();
-  if (!trimmed) return null;
-
-  // 1. discover/find/hunt leads -> real pipeline
-  if (DISCOVER_RE.test(trimmed)) {
-    const params = parseDiscoverCommand(trimmed);
-    try {
-      const { runLeadDiscovery } = await import('./leadDiscoveryPipeline.js');
-      const result = await runLeadDiscovery({
-        targetIndustry: params.targetIndustry,
-        userServices: '',
-        userCaseStudy: '',
-        userCompetitors: '',
-        geography: params.geography,
-        job_titles: ['CEO', 'CTO', 'Director'],
-        company_size: '10-200',
-        limit: params.limit,
-        userApiKey: '',
-        majlisMode: false,
-        vision2030: false,
-        sector: params.targetIndustry,
-        geo: params.geography[0],
-        crs: [],
-        engine: 'ollama',
-      });
-      return {
-        tool: 'discover_leads',
-        ok: true,
-        summary: `Jin found ${result.leads.length} lead(s) (engines: ${result.engines_used.join(', ') || 'none'})$.`,
-        data: { leads: result.leads, engines_used: result.engines_used, errors: result.errors },
-      };
-    } catch (error: any) {
-      return {
-        tool: 'discover_leads',
-        ok: false,
-        summary: 'Jin could not run lead discovery.',
-        error: error?.message ?? String(error),
-      };
-    }
-  }
-
-  // 2. verify email/lead -> real verifier
-  if (VERIFY_RE.test(trimmed)) {
-    const params = parseVerifyCommand(trimmed);
-    try {
-      // stakeholderId optional — performTripleCheck tolerates missing ids.
-      const result = await performTripleCheck(
-        '', // no stakeholder id supplied in chat context
-        params.email || undefined,
-        params.phone || undefined,
-        params.domain,
-        params.domain || 'unknown',
-        '',
-        ctx.db as any
-      );
-      const checksPassed = [result.email?.deliverable, result.phone?.reachable, result.location?.regionalMatch]
-        .filter(Boolean).length;
-      const totalChecks = [params.email, params.phone, params.domain].filter(Boolean).length;
-      return {
-        tool: 'verify',
-        ok: result.overallStatus === 'verified',
-        summary: `Jin triple-check: ${result.overallStatus} (score ${result.verificationScore}; ${checksPassed}/${totalChecks} checks passed).`,
-        data: { result },
-      };
-    } catch (error: any) {
-      return {
-        tool: 'verify',
-        ok: false,
-        summary: 'Jin could not run verification.',
-        error: error?.message ?? String(error),
-      };
-    }
-  }
-
-  // 3. save / add to CRM -> same insert path the harvest route uses
-  if (SAVE_RE.test(trimmed)) {
-    const params = parseSaveCommand(trimmed);
-    try {
-      const db = ctx.db as any;
-      const insertLead = db.prepare(`INSERT OR IGNORE INTO leads (
-        lead_id, user_id, tenant_id, name, title, company, industry, email, phone, linkedin, twitter, website,
-        lead_score, email_source, created_at, provenance_url
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-      const now = new Date().toISOString();
-      const leadId = `jin_tool_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      // No invented contact data: an unknown email/website/title/industry/score
-      // stays NULL and the row is explicitly labelled unverified tool output,
-      // so it can never be mistaken for a fetched or verified lead.
-      const infoName = params.name || null;
-      const infoTitle = params.title || null;
-      const infoCompany = params.company || null;
-      const infoIndustry = params.industry || null;
-      const infoEmail = params.email || null;
-      const infoPhone = params.phone || null;
-      const infoWebsite = params.website || null;
-      const infoLeadScore = null;
-      const infoEmailSource = 'jin_tool_unverified';
-      insertLead.run(
-        leadId,
-        ctx.userId,
-        tenantIdForUser(db, ctx.userId ?? 0),
-        infoName,
-        infoTitle,
-        infoCompany,
-        infoIndustry,
-        infoEmail,
-        infoPhone,
-        null,
-        null,
-        infoWebsite,
-        infoLeadScore,
-        infoEmailSource,
-        now,
-        null
-      );
-      const suppliedContact = [params.email, params.website].filter(Boolean).length;
-      return {
-        tool: 'save_crm',
-        ok: true,
-        summary: suppliedContact
-          ? `Jin saved 1 lead to the CRM (lead_id ${leadId}).`
-          : `Jin saved 1 lead to the CRM (lead_id ${leadId}) with no contact details; unverified.`,
-        data: { leadId, email: infoEmail },
-      };
-    } catch (error: any) {
-      return {
-        tool: 'save_crm',
-        ok: false,
-        summary: 'Jin could not save the lead to the CRM.',
-        error: error?.message ?? String(error),
-      };
-    }
-  }
-
-  // 4. draft outreach / proposal -> real service
-  if (OUTREACH_RE.test(trimmed)) {
-    const params = parseOutreachCommand(trimmed);
-    try {
-      const outreach = await craftOutreach(
-        params.lead,
-        params.context,
-        '' // no API key needed for the local gemma4:e4b path
-      );
-      return {
-        tool: 'draft_outreach',
-        ok: true,
-        summary: `Jin drafted outreach (subject: ${outreach.subject}).`,
-        data: { outreach },
-      };
-    } catch (error: any) {
-      return {
-        tool: 'draft_outreach',
-        ok: false,
-        summary: 'Jin could not draft the outreach.',
-        error: error?.message ?? String(error),
-      };
-    }
-  }
-
-  // 5. anything else -> ordinary conversation; the model answers unchanged.
-  return null;
+/**
+ * Compatibility shim for chat routes: plain text is conversation, never a
+ * keyword hijack. Only an explicit structured ctx.toolCall runs a tool.
+ * Server wiring should move chat to JinRuntime (see jinRuntime.ts).
+ */
+export async function dispatchJinCommand(text: string, ctx: JinCtx): Promise<JinToolResult | null> {
+  if (!text.trim() || !ctx.toolCall) return null;
+  return executeJinTool(ctx.toolCall.name, ctx.toolCall.args || {}, ctx);
 }

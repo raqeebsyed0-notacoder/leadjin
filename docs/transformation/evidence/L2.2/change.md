@@ -1,6 +1,6 @@
 # L2.2 — LJ-001/LJ-002/LJ-003: Jin chat resolves the caller's provider per request; the stub path is deleted
 
-Branch: `transform/L2.2` · Date: 2026-12-10 · Files: `app/src/services/genaiClient.ts`, `app/src/services/jinCompleteRoutes.ts`, `app/tests/jin-chat-provider.test.ts`, `app/vitest.config.ts`, `docs/transformation/evidence/L2.2/change.md`
+Branch: `transform/L2.2` · Date: 2026-12-10 · Files: `app/src/services/userBrainClient.ts`, `app/src/services/jinCompleteRoutes.ts`, `app/tests/jin-chat-provider.test.ts`, `app/vitest.config.ts`, `docs/transformation/evidence/L2.2/change.md`
 
 ## What changed
 
@@ -9,13 +9,13 @@ the caller's own credential, returns a coded error when no model is
 configured, and never leaves a rejection unhandled. The hard-coded
 `[STUBBED — no local model configured]` reply paths are deleted.
 
-1. **Per-request provider resolution (LJ-001), `genaiClient.ts:820`.**
+1. **Per-request provider resolution (LJ-001), `userBrainClient.ts:820`.**
    New exported `resolveCallerProvider()`: a BYOK caller's chosen provider
    wins; otherwise the process default `LEADJIN_PROVIDER` applies.
-   `getGenAI()` (`genaiClient.ts:866`) now derives its provider through this
+   `getJinModel()` (`userBrainClient.ts:866`) now derives its provider through this
    one helper instead of an inline duplicate of the same decision, so route
    and dispatch can no longer disagree about who answers.
-2. **Configured-refusal pre-check (LJ-001), `genaiClient.ts:838` +
+2. **Configured-refusal pre-check (LJ-001), `userBrainClient.ts:838` +
    `jinCompleteRoutes.ts:812-820`.**
    New exported `isCallerModelConfigured()` reports whether the caller's
    resolved provider can actually serve (BYOK key present, or env key for the
@@ -43,15 +43,15 @@ configured, and never leaves a rejection unhandled. The hard-coded
    milliseconds instead of hanging and never returns error text as chat
    content.
 5. **Provider errors surface instead of silent local fallbacks (LJ-003
-   direction), gated on `localModelEnabled()` (`genaiClient.ts:828`, call-time
+   direction), gated on `localModelEnabled()` (`userBrainClient.ts:828`, call-time
    re-read of `LEADJIN_LOCAL_MODEL`).**
    With local models disabled — the production default per the Founder
    ruling 2026-12-09 — the free-provider missing-key branch
-   (`genaiClient.ts:897`) throws coded `model_not_configured` instead of
+   (`userBrainClient.ts:897`) throws coded `model_not_configured` instead of
    silently calling local Ollama; the free-provider error catch
-   (`genaiClient.ts:971`) and the gateway failure catch
-   (`genaiClient.ts:998`) rethrow the provider's own error; the two
-   monthly-cap sites (`genaiClient.ts:983`, `genaiClient.ts:1012`) throw
+   (`userBrainClient.ts:971`) and the gateway failure catch
+   (`userBrainClient.ts:998`) rethrow the provider's own error; the two
+   monthly-cap sites (`userBrainClient.ts:983`, `userBrainClient.ts:1012`) throw
    coded `cloud_cap_exceeded` instead of returning cap/error text as a
    successful completion (LJ-006 direction: error text never becomes
    content). With local models enabled (`NODE_ENV=test` or
@@ -66,9 +66,9 @@ configured, and never leaves a rejection unhandled. The hard-coded
 
 ## Mechanics (file:line)
 
-- `app/src/services/genaiClient.ts:820-863` — `resolveCallerProvider()`,
+- `app/src/services/userBrainClient.ts:820-863` — `resolveCallerProvider()`,
   `localModelEnabled()`, `isCallerModelConfigured()`.
-- `app/src/services/genaiClient.ts:866` — `getGenAI` provider via
+- `app/src/services/userBrainClient.ts:866` — `getJinModel` provider via
   `resolveCallerProvider()`; `:875` founder gate via `localModelEnabled()`;
   `:897`, `:971`, `:983`, `:998`, `:1012` — surface-errors-when-local-disabled
   branches.
@@ -115,7 +115,7 @@ other callers later.
 ```bash
 grep -c 'STUBBED' app/src/services/jinCompleteRoutes.ts          # 0
 grep -rn 'STUBBED' app/src app/server.ts                          # 0 matches
-grep -n "resolveCallerProvider\|isCallerModelConfigured\|localModelEnabled" app/src/services/genaiClient.ts
+grep -n "resolveCallerProvider\|isCallerModelConfigured\|localModelEnabled" app/src/services/userBrainClient.ts
 grep -rn "jin/chat" app/server.ts                                 # mount points only
 ```
 
@@ -166,7 +166,7 @@ One-off probes (not committed, temp files deleted after the run):
   `ui-navigation.test.tsx` reference `/chat`). All behavioural changes are
   gated on `localModelEnabled()`, which is true under `NODE_ENV=test`, so
   existing suites keep the legacy code paths. `ai-settings-wiring.test.ts`
-  (imports `genaiClient`) starts the real `server.ts` in-process and was not
+  (imports `userBrainClient`) starts the real `server.ts` in-process and was not
   run per the lane's "do not start a server" rule; CI runs the full suite.
 
 The full suite is not run locally per lane rules (it targets the live
@@ -175,7 +175,7 @@ runtime); CI runs it.
 ## Red-green proof (the test asserts the fix, not a trivial pass)
 
 The committed test was run against the PRE-FIX sources
-(`git checkout 64dc151~1 -- app/src/services/genaiClient.ts
+(`git checkout 64dc151~1 -- app/src/services/userBrainClient.ts
 app/src/services/jinCompleteRoutes.ts`, hermetic vitest config) and then
 against the fix (restored to HEAD):
 

@@ -5,7 +5,7 @@ import { HAS_AI_KEY } from './provider-availability';
 
 import { harnessApiUrl } from './harness-target';
 const API_URL = harnessApiUrl();
-// AI-backed endpoints fail closed with 503 when no Gemini key is configured.
+// AI-backed endpoints fail closed with 503 when no Jin key is configured.
 
 describe('Artisan Module 3 — Vision Strategist', () => {
   let token: string;

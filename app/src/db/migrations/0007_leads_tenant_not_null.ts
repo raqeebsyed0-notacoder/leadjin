@@ -30,7 +30,7 @@ const INDEX_SQL = `
   CREATE INDEX IF NOT EXISTS idx_leads_tenant ON leads (tenant_id);
 `;
 
-type Column = { name: string; type: string; notnull: number; pk: number };
+type Column = { name: string; type: string; notnull: number; pk: number; dflt_value: string | null };
 
 function tableColumns(db: Database.Database): Column[] {
   return db.prepare('PRAGMA table_info(leads)').all() as Column[];
@@ -38,10 +38,12 @@ function tableColumns(db: Database.Database): Column[] {
 
 function rebuild(db: Database.Database, notNull: boolean): void {
   const cols = tableColumns(db);
+  const pkCols = cols.filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c) => c.name);
   const defs = cols
-    .map((c) => `"${c.name}" ${c.type}${c.name === 'tenant_id' && notNull ? ' NOT NULL' : ''}${c.pk ? ' PRIMARY KEY' : ''}`)
+    .map((c) => `"${c.name}" ${c.type}${c.name === 'tenant_id' && notNull ? ' NOT NULL' : ''}${c.dflt_value != null ? ` DEFAULT ${c.dflt_value}` : ''}`)
     .join(', ');
-  db.exec(`CREATE TABLE leads__l111_new (${defs})`);
+  const pk = pkCols.length ? `, PRIMARY KEY (${pkCols.map((c) => `"${c}"`).join(', ')})` : '';
+  db.exec(`CREATE TABLE leads__l111_new (${defs}${pk})`);
   const list = cols.map((c) => `"${c.name}"`).join(', ');
   db.prepare(`INSERT INTO leads__l111_new (${list}) SELECT ${list} FROM leads`).run();
   db.exec('DROP TABLE leads');

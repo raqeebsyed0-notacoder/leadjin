@@ -5,6 +5,8 @@ import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 import { parseStoredTime } from '../src/services/webhookDedupe';
+import { suppressionHash } from '../src/services/suppressionGate';
+import { createHash } from 'node:crypto';
 
 /**
  * L2.10 webhook replay protection — proofs (a), (b), (c), (e), (g) and (h).
@@ -45,8 +47,23 @@ function query(sql: string, ...params: unknown[]): any {
 }
 
 function count(sql: string, ...params: unknown[]): number {
-  const row = query(sql, ...params) as { c: number } | undefined;
-  return row?.c ?? 0;
+  try {
+    const row = query(sql, ...params) as { c: number } | undefined;
+    return row?.c ?? 0;
+  } catch (e: any) {
+    if (String(e?.message).includes('no such table')) return 0;
+    throw e;
+  }
+}
+
+// Zero retention: suppression is hash+date only (keyed + unkeyed derivations),
+// never a plain suppression_list row with reason/source.
+function suppressionCount(email: string): number {
+  const unkeyed = createHash('sha256').update(`leadjin-suppression:${email.trim().toLowerCase()}`).digest('hex');
+  return count('SELECT COUNT(*) c FROM suppression_hashes WHERE email_hash IN (?, ?)', suppressionHash(email), unkeyed);
+}
+function plainSuppressionCount(email: string): number {
+  return count('SELECT COUNT(*) c FROM suppression_list WHERE email = ?', email);
 }
 
 function queueRows(email: string): Array<Record<string, any>> {
@@ -99,6 +116,10 @@ async function registerUser(): Promise<{ token: string; email: string }> {
   const res = await request(app).post('/api/auth/register').send({ email, password });
   expect(res.status, `register -> ${res.status} ${JSON.stringify(res.body)}`).toBe(200);
   expect(res.body?.token).toBeTruthy();
+  // Signup is free/no-trial; queue is subscription-gated before PDPL. Seed an
+  // active plan so this suite exercises webhook idempotency, not the paywall.
+  const db = new Database(DB_PATH);
+  try { db.prepare("UPDATE users SET subscription_plan='pro', plan='pro' WHERE email=?").run(email); } finally { db.close(); }
   return { token: res.body.token as string, email };
 }
 
@@ -161,7 +182,7 @@ describe('L2.10 webhook idempotency and replay protection', () => {
     copyFixture(DB_PATH);
     // Import after the env is set: server.ts opens its database at import time.
     ({ app } = await import('../server.ts'));
-  });
+  }, 90000);
 
   afterAll(() => {
     rmSync(DIR, { recursive: true, force: true });
@@ -183,7 +204,8 @@ describe('L2.10 webhook idempotency and replay protection', () => {
 
     // The defect: the replay must not increment the counter again. Base: 2.
     expect(bounceCount(email).count).toBe(1);
-    expect(count('SELECT COUNT(*) c FROM suppression_list WHERE email = ?', email)).toBe(0);
+    expect(suppressionCount(email)).toBe(0);
+    expect(plainSuppressionCount(email)).toBe(0);
     // No second cancellation: still one PENDING row.
     expect(queueRows(email)).toHaveLength(1);
     expect(queueRows(email)[0].status).toBe('PENDING');
@@ -214,7 +236,8 @@ describe('L2.10 webhook idempotency and replay protection', () => {
     expect(first.status).toBe(200);
     expect(first.body).toMatchObject({ suppressed: true, reason: 'hard_bounce' });
     expect(queueRows(email).every((row) => row.status === 'CANCELLED')).toBe(true);
-    expect(count('SELECT COUNT(*) c FROM suppression_list WHERE email = ?', email)).toBe(1);
+    expect(suppressionCount(email)).toBeGreaterThan(0);
+    expect(plainSuppressionCount(email)).toBe(0);
 
     // A row that arrives after the first delivery (a later campaign for the
     // same address) must not be cancelled by the replay.
@@ -234,7 +257,8 @@ describe('L2.10 webhook idempotency and replay protection', () => {
     expect(rows).toHaveLength(3);
     expect(rows.filter((row) => row.status === 'PENDING')).toHaveLength(1);
     expect(rows.filter((row) => row.status === 'CANCELLED')).toHaveLength(2);
-    expect(count('SELECT COUNT(*) c FROM suppression_list WHERE email = ?', email)).toBe(1);
+    expect(suppressionCount(email)).toBeGreaterThan(0);
+    expect(plainSuppressionCount(email)).toBe(0);
 
     // The new contract: the replay is answered as already processed.
     expect(replay.body).toMatchObject({ deduplicated: true, already_processed: true });
@@ -267,10 +291,9 @@ describe('L2.10 webhook idempotency and replay protection', () => {
     // The anti-over-collapse control: three distinct events, three distinct
     // keys, counter 3. Base (no dedupe): no keys / no table, so this is red.
     expect(bounceCount(email).count).toBe(3);
-    expect(count('SELECT COUNT(*) c FROM suppression_list WHERE email = ?', email)).toBe(1);
-    expect(query('SELECT reason FROM suppression_list WHERE email = ?', email).reason).toBe(
-      'soft_bounce_exhausted',
-    );
+    expect(suppressionCount(email)).toBeGreaterThan(0);
+    expect(plainSuppressionCount(email)).toBe(0);
+    expect(suppressionCount(email)).toBeGreaterThan(0);
     const keys = [
       'evt:msg-b-1|soft_bounce|2026-12-12T11:01:00Z',
       'evt:msg-b-2|soft_bounce|2026-12-12T11:02:00Z',
@@ -293,13 +316,11 @@ describe('L2.10 webhook idempotency and replay protection', () => {
       expect(res.status).toBe(200);
       expect(res.body).toMatchObject({ count: i });
     }
-    expect(query('SELECT reason FROM suppression_list WHERE email = ?', email).reason).toBe(
-      'soft_bounce_exhausted',
-    );
+    expect(suppressionCount(email)).toBeGreaterThan(0);
 
     const before = {
       count: bounceCount(email).count,
-      suppressions: count('SELECT COUNT(*) c FROM suppression_list WHERE email = ?', email),
+      suppressions: suppressionCount(email),
       queue: queueRows(email).length,
       cancelled: queueRows(email).filter((row) => row.status === 'CANCELLED').length,
     };
@@ -313,13 +334,12 @@ describe('L2.10 webhook idempotency and replay protection', () => {
     // The defect: replays must not increment the counter or rewrite suppression.
     // Base: count 4 after the third replay.
     expect(bounceCount(email).count).toBe(3);
-    expect(count('SELECT COUNT(*) c FROM suppression_list WHERE email = ?', email)).toBe(1);
-    expect(query('SELECT reason FROM suppression_list WHERE email = ?', email).reason).toBe(
-      'soft_bounce_exhausted',
-    );
+    expect(suppressionCount(email)).toBeGreaterThan(0);
+    expect(plainSuppressionCount(email)).toBe(0);
+    expect(suppressionCount(email)).toBeGreaterThan(0);
     const after = {
       count: bounceCount(email).count,
-      suppressions: count('SELECT COUNT(*) c FROM suppression_list WHERE email = ?', email),
+      suppressions: suppressionCount(email),
       queue: queueRows(email).length,
       cancelled: queueRows(email).filter((row) => row.status === 'CANCELLED').length,
     };
@@ -375,7 +395,8 @@ describe('L2.10 webhook idempotency and replay protection', () => {
       expect(serialized).not.toContain(SECRET);
       // Nothing was processed: no counter, no suppression, no event record.
       expect(count('SELECT COUNT(*) c FROM bounce_counts WHERE email = ?', victim)).toBe(0);
-      expect(count('SELECT COUNT(*) c FROM suppression_list WHERE email = ?', victim)).toBe(0);
+      expect(suppressionCount(victim)).toBe(0);
+      expect(plainSuppressionCount(victim)).toBe(0);
       expect(count('SELECT COUNT(*) c FROM webhook_events WHERE email = ?', victim)).toBe(0);
     } finally {
       spy.mockRestore();
@@ -415,7 +436,8 @@ describe('L2.10 webhook idempotency and replay protection', () => {
     const replayed = await sendEvent({ event_id: 'provider-evt-9', type: 'complaint', email: byProviderId });
     expect(replayed.status).toBe(200);
     expect(replayed.body).toMatchObject({ deduplicated: true });
-    expect(count('SELECT COUNT(*) c FROM suppression_list WHERE email = ?', byProviderId)).toBe(1);
+    expect(suppressionCount(byProviderId)).toBeGreaterThan(0);
+    expect(plainSuppressionCount(byProviderId)).toBe(0);
   });
 
   it('e2) a missing secret is refused the same way, audited once, and writes nothing', async () => {
@@ -467,7 +489,8 @@ describe('L2.10 webhook idempotency and replay protection', () => {
         in_flight: true,
       });
       expect(bounceCount(email).count).toBe(0);
-      expect(count('SELECT COUNT(*) c FROM suppression_list WHERE email = ?', email)).toBe(0);
+      expect(suppressionCount(email)).toBe(0);
+    expect(plainSuppressionCount(email)).toBe(0);
       expect(queueRows(email)[0].status).toBe('PENDING');
 
       // Once the claim is older than the in-flight grace it is abandoned, so

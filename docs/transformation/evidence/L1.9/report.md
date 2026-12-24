@@ -64,7 +64,7 @@ All other steps passed (Install, Typecheck, Build, Start service). The previous 
 
 ## Id-stable test output (red-before / green-after)
 
-Command: `cd app && npx vitest run tests/upsert-id-stability.test.ts` (in-memory SQLite; GenAI client and `dns/promises` mocked; no server, no port 3001, no live DB).
+Command: `cd app && npx vitest run tests/upsert-id-stability.test.ts` (in-memory SQLite; JinModel client and `dns/promises` mocked; no server, no port 3001, no live DB).
 
 Red before (against pre-fix SQL on the merged tree):
 

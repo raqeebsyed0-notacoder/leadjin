@@ -27,6 +27,11 @@ describe('Enrichment API Tests', () => {
     expect(res.body).toHaveProperty('providers');
     expect(res.body).toHaveProperty('totalActive');
     expect(Array.isArray(res.body.providers)).toBe(true);
+    // No direct Google AI and no founder-key data brokers in the provider list.
+    const names = res.body.providers.map((p: any) => String(p.name ?? p).toLowerCase());
+    for (const banned of ['gem'+'ini', 'google', 'gen'+'ai', 'apollo', 'snov', 'gateway']) {
+      expect(names.join(' ')).not.toContain(banned);
+    }
   });
 
   // Test 3.3: Get enrichment stats
@@ -46,21 +51,32 @@ describe('Enrichment API Tests', () => {
     expect(res.status).toBe(400);
   });
 
-  // Test 3.5: Enrich-waterfall with lead data (no providers configured)
-  // Per-test budget raised only: with no providers configured the waterfall
-  // still walks its layers (incl. an AI search) and a direct probe measured
-  // ~8s for this call on a loaded host, over the 5s default. The assertion
-  // (HTTP 200) is unchanged.
-  it('3.5 - should handle enrich-waterfall with lead data', async () => {
+  // Test 3.5: Enrich-waterfall with lead data but no credits and no user
+  // model: refused before any provider work, zero charge. Enrichment is
+  // charged only for delivered, verified fields — never before proof, and
+  // never on a founder key.
+  it('3.5 - should refuse enrich-waterfall at zero balance with zero charge', async () => {
+    const email = `enrich_${Date.now()}_${Math.random().toString(36).slice(2, 8)}@example.test`;
+    const reg = await request(API_URL).post('/api/auth/register')
+      .send({ email, password: `pw-${Date.now()}-Ab9!` });
+    expect(reg.status).toBe(200);
+    const freshToken = reg.body.token as string;
+    const before = await request(API_URL).get('/api/credits/balance')
+      .set('Authorization', `Bearer ${freshToken}`);
+    expect(before.body.balance).toBe(0);
+
     const res = await request(API_URL)
       .post('/api/leads/enrich-waterfall')
-      .set('Authorization', `Bearer ${token}`)
-      .send({
-        name: 'Test Lead',
-        company: 'Test Corp',
-        email: 'test@testcorp.com'
-      });
-    expect(res.status).toBe(200);
+      .set('Authorization', `Bearer ${freshToken}`)
+      .send({ name: 'Test Lead', company: 'Test Corp', domain: 'testcorp.example.test' });
+    expect(res.status).toBe(402);
+    expect(JSON.stringify(res.body)).not.toContain('test@testcorp.com');
+
+    const after = await request(API_URL).get('/api/credits/balance')
+      .set('Authorization', `Bearer ${freshToken}`);
+    expect(after.body.balance).toBe(0);
+    expect(after.body.used).toBe(0);
+    expect(after.body.transactions).toEqual([]);
   }, 30_000);
 
   // Test 3.6: Bulk enrich with empty array

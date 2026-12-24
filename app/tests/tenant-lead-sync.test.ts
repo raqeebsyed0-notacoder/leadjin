@@ -20,7 +20,7 @@ async function registerUser(): Promise<string> {
 const findLead = (leads: any[], leadId: string) => leads.find((l: any) => l.lead_id === leadId);
 
 describe('R-01 cross-tenant lead sync', () => {
-  it('rejects user B syncing user A lead_id and leaves A row untouched (owner and fields)', async () => {
+  it('user B syncing user A lead_id creates only B-tenant row and leaves A row untouched', async () => {
     const tokenA = await registerUser();
     const tokenB = await registerUser();
 
@@ -68,7 +68,10 @@ describe('R-01 cross-tenant lead sync', () => {
           email_source: 'test'
         }]
       });
-    expect([403, 404]).toContain(attack.status);
+    // Composite (tenant_id, lead_id): same client id in another tenant is
+    // that tenant's own row, never a write into A's row. A 500 (global PK
+    // collision) or a silent takeover both fail the assertions below.
+    expect(attack.status, JSON.stringify(attack.body)).toBe(200);
 
     const after = findLead((await request(API_URL).get('/api/leads').set('Authorization', `Bearer ${tokenA}`)).body, leadId);
     expect(after).toBeTruthy();
@@ -81,9 +84,11 @@ describe('R-01 cross-tenant lead sync', () => {
       status: after.status
     }).toEqual(beforeSnapshot);
 
-    // If B had taken the row, A's GET would no longer return it.
+    // B sees only its own tenant copy (its own fields), A kept the original.
     const bSeesIt = findLead((await request(API_URL).get('/api/leads').set('Authorization', `Bearer ${tokenB}`)).body, leadId);
-    expect(bSeesIt).toBeUndefined();
+    expect(bSeesIt).toBeTruthy();
+    expect(bSeesIt.name).toBe('Bob Attacker');
+    expect(bSeesIt.email).toBe('bob@evil.example');
   });
 
   it('lets the owner update their own lead without wiping server-owned fields', async () => {

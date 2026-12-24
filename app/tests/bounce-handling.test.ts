@@ -9,7 +9,8 @@ import {
   softBounceAllowsRetry,
   SOFT_BOUNCE_BOUND,
 } from '../src/services/bounceHandling.js';
-import { assertSendable, ensureSuppressionSchema } from '../src/services/suppressionGate.js';
+import { assertSendable, ensureSuppressionSchema, suppressionHash } from '../src/services/suppressionGate.js';
+import { createHash } from 'node:crypto';
 
 function freshDb(): Database.Database {
   const db = new Database(':memory:');
@@ -46,8 +47,13 @@ function rowOf(db: Database.Database, email: string): any {
   return db.prepare('SELECT status, last_error FROM email_queue WHERE to_email = ? ORDER BY id DESC LIMIT 1').get(email);
 }
 
+// Zero retention: suppression is hash+date only. Reason/source are returned
+// to the caller, never retained; no plain address row may exist.
 function suppressionOf(db: Database.Database, email: string): any {
-  return db.prepare('SELECT reason, source FROM suppression_list WHERE email = ? COLLATE NOCASE').get(email);
+  const unkeyed = createHash('sha256').update(`leadjin-suppression:${email.trim().toLowerCase()}`).digest('hex');
+  const hash = db.prepare('SELECT email_hash, created_at FROM suppression_hashes WHERE email_hash IN (?, ?)').get(suppressionHash(email), unkeyed);
+  const plain = db.prepare('SELECT email FROM suppression_list WHERE email = ? COLLATE NOCASE').get(email);
+  return hash ? { ...hash, plain } : undefined;
 }
 
 describe('L2.7 bounce and complaint routing into the existing suppression list', () => {
@@ -67,8 +73,7 @@ describe('L2.7 bounce and complaint routing into the existing suppression list',
 
     const suppression = suppressionOf(db, email);
     expect(suppression).toBeDefined();
-    expect(suppression.reason).toBe('hard_bounce');
-    expect(suppression.source).toBe('provider_bounce');
+    expect(suppression.plain).toBeUndefined();
 
     // The existing send gate refuses the address; no second list is consulted.
     const gate = assertSendable(db, email);
@@ -93,8 +98,8 @@ describe('L2.7 bounce and complaint routing into the existing suppression list',
     expect(result.reason).toBe('complaint');
 
     const suppression = suppressionOf(db, email);
-    expect(suppression.reason).toBe('complaint');
-    expect(suppression.source).toBe('provider_complaint');
+    expect(suppression).toBeDefined();
+    expect(suppression.plain).toBeUndefined();
     expect(assertSendable(db, email)).toEqual({ ok: false, reason: 'suppressed' });
     expect(rowOf(db, email).status).toBe('CANCELLED');
   });

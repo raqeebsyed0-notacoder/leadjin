@@ -12,8 +12,8 @@ import request from 'supertest';
 import Database from 'better-sqlite3';
 import { resolve } from 'path';
 
-const API_URL = process.env.API_URL || 'http://localhost:3231';
-const DB_PATH = process.env.TEST_DB_PATH || process.env.DATABASE_PATH || resolve(__dirname, '../data/test-gate1.db');
+const API_URL = process.env.LEADJIN_TEST_API_URL || process.env.API_URL || 'http://localhost:3231';
+const DB_PATH = process.env.LEADJIN_TEST_DB_PATH || process.env.TEST_DB_PATH || process.env.DATABASE_PATH || resolve(__dirname, '../data/test-gate1.db');
 
 const unique = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const auth = (t: string) => ({ Authorization: `Bearer ${t}` });

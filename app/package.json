@@ -58,7 +58,6 @@
     "@dnd-kit/utilities": "^3.2.2",
     "@fontsource/ibm-plex-sans-arabic": "^5.2.9",
     "@fontsource/inter": "^5.2.8",
-    "@google/genai": "^1.29.0",
     "@types/bcryptjs": "^2.4.6",
     "@types/cors": "^2.8.19",
     "@types/nodemailer": "^7.0.11",

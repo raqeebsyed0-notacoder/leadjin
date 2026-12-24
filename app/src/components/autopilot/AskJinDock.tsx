@@ -28,6 +28,14 @@ export interface AskJinDockProps {
   onSend: (text: string) => void;
   onToggle: () => void;
   busy: boolean;
+  onConnectModel?: () => void;
+}
+
+export function formatJinTime(at?: string): string {
+  if (!at) return '';
+  const d = new Date(at);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.toLocaleString('en-GB', { timeZone: 'Asia/Riyadh', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} Asia/Riyadh`;
 }
 
 export const AskJinDock: React.FC<AskJinDockProps> = ({
@@ -36,6 +44,7 @@ export const AskJinDock: React.FC<AskJinDockProps> = ({
   onSend,
   onToggle,
   busy,
+  onConnectModel,
 }) => {
   const t = i18n.t;
   const [value, setValue] = useState('');
@@ -55,18 +64,18 @@ export const AskJinDock: React.FC<AskJinDockProps> = ({
           type="button"
           onClick={onToggle}
           aria-label={t('askjin.title')}
-          className="fixed bottom-4 end-4 z-50 flex items-center gap-2 rounded-full bg-app-accent px-4 py-3 text-xs font-bold text-app-on-accent shadow-lg transition-transform hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-accent"
+          className="fixed bottom-20 md:bottom-4 end-4 z-40 flex items-center gap-2 rounded-full bg-app-accent px-4 py-3 text-xs font-bold text-app-on-accent shadow-lg transition-transform hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-accent"
         >
           <Bot size={16} aria-hidden="true" />
           <span>{t('askjin.title')}</span>
         </button>
       )}
     <div
-      className={`fixed bottom-4 end-4 z-50 flex flex-col gap-3 ${
+      className={`fixed bottom-20 md:bottom-4 end-4 z-40 flex flex-col gap-3 w-[min(92vw,28rem)] ${
         open ? 'flex' : 'hidden'
       }`}
     >
-      <div className="glass flex flex-col gap-2 rounded-3xl p-4 max-w-md">
+      <div className="glass flex flex-col gap-2 rounded-3xl p-4 w-full max-w-full overflow-hidden">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 font-bold">
             <Bot size={16} aria-hidden="true" />
@@ -105,9 +114,14 @@ export const AskJinDock: React.FC<AskJinDockProps> = ({
                       : 'bg-app-surface text-app-text'
                   }`}
                 >
-                  <p className="leading-relaxed">{message.text}</p>
+                  <p className="leading-relaxed break-words">{message.text}</p>
+                  {message.text.includes('model_not_configured') && onConnectModel ? (
+                    <button type="button" onClick={onConnectModel} className="mt-2 px-3 py-2 rounded-xl bg-app-accent text-app-on-accent text-xs font-bold">
+                      Connect your model
+                    </button>
+                  ) : null}
                   {message.at ? (
-                    <p className="mt-0.5 type-caption opacity-40">{message.at}</p>
+                    <p className="mt-0.5 type-caption opacity-40">{formatJinTime(message.at)}</p>
                   ) : null}
                 </div>
               </div>

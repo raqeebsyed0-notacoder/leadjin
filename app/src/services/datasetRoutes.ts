@@ -62,7 +62,7 @@ export function createDatasetRouter(options: DatasetRouterOptions): Router {
       };
 
       const result = searchCompanies(params);
-      res.json({ hits: result.hits, reason: result.reason });
+      res.status(410).json({ hits: [], reason: result.reason, error: 'dataset_disabled_zero_retention' });
     }
   );
 
@@ -74,14 +74,7 @@ export function createDatasetRouter(options: DatasetRouterOptions): Router {
       if (!user) return;
 
       const result = getCompany(req.params.id);
-      if (result.record) {
-        res.json({ company: result.record, reason: result.reason });
-      } else {
-        res.status(404).json({
-          error: 'Company not found',
-          reason: result.reason,
-        });
-      }
+      res.status(410).json({ error: 'dataset_disabled_zero_retention', reason: result.reason });
     }
   );
 

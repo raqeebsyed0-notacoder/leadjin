@@ -2,7 +2,7 @@
  * crmSync.ts — push deals to our own CRM (F19).
  *
  * Two adapters, both real:
- *   • attio   — Attio's REST API v2 (our CRM). Needs ATTIO_API_KEY.
+ *   • internal — LeadJin's own CRM pipeline.
  *   • webhook — any CRM or Zapier endpoint the customer owns, signed with HMAC.
  *
  * A push is idempotent per (lead, stage, adapter): the same deal never lands
@@ -22,7 +22,7 @@ import {
 
 type Db = Database.Database;
 
-export type CrmAdapter = 'internal' | 'attio' | 'webhook';
+export type CrmAdapter = 'internal' | 'webhook';
 
 export interface CrmStatus {
   adapter: CrmAdapter;
@@ -31,18 +31,12 @@ export interface CrmStatus {
 }
 
 export function crmStatus(db: Database.Database, tenantId: number): CrmStatus[] {
-  const attio = hasCredential(db, tenantId, 'crmSync', 'attio');
   const webhook = hasCredential(db, tenantId, 'crmSync', 'webhook');
   return [
     {
       adapter: 'internal',
       status: 'ready',
       reason: 'built_in_pipeline: LeadJin\'s own CRM needs no outside account',
-    },
-    {
-      adapter: 'attio',
-      status: attio ? 'ready' : 'unconfigured',
-      reason: attio ? 'credential_present' : 'missing:crmSync/attio for this tenant',
     },
     {
       adapter: 'webhook',
@@ -184,34 +178,6 @@ export async function pushDeal(
       }
       status = 'pushed';
       externalId = `internal:${options.leadId}:${payload.stage}`;
-    } else if (adapter === 'attio') {
-      // The credential is this lead owner's, resolved per call — never a
-      // process-wide key and never a value read from the environment.
-      const credential = resolveCredential(db, Number(lead.user_id), 'crmSync', { provider: 'attio' });
-      const res = await fetchImpl('https://api.attio.com/v2/objects/companies/records', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${credential.secret}` },
-        body: JSON.stringify({
-          data: {
-            values: {
-              name: payload.company ?? payload.lead_id,
-              description: `LeadJin ${payload.stage}${payload.website ? ` · ${payload.website}` : ''}`,
-            },
-          },
-        }),
-      });
-      const body = (await res.json().catch(() => ({}))) as Record<string, any>;
-      if (!res.ok) {
-        status = 'failed';
-        reason = `attio_http_${res.status}`;
-      } else {
-        status = 'pushed';
-        externalId = String(body?.data?.id?.record_id ?? body?.data?.id ?? '') || undefined;
-        if (!externalId) {
-          status = 'failed';
-          reason = 'attio_no_record_id';
-        }
-      }
     } else {
       const credential = resolveCredential(db, Number(lead.user_id), 'crmSync', { provider: 'webhook' });
       const url = String(credential.meta.webhookUrl ?? '');

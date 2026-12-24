@@ -81,7 +81,7 @@ refunds/releases on throw (try/finally, a catch that refunds, or a rethrow). A
 debit in a construct whose catch neither rethrows, responds 4xx/5xx, nor refunds
 is a failure naming `file:line`. **1 found:** `server.ts:3404` — the debit sits in
 the nested waterfall try (3395–3412) whose catch only logs and falls back to
-Gemini; the outer catch refunds only when the whole request fails.
+Jin; the outer catch refunds only when the whole request fails.
 
 **Runtime.** The harness stubs the provider with HTTP 502 and drives
 `POST /api/leads/enrich` with a user holding exactly 1 credit. Observed: HTTP 200

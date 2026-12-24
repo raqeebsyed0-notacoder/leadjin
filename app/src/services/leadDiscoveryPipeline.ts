@@ -9,20 +9,19 @@
  * Ordered waterfall; every stage is skipped cleanly when its credential is
  * absent, and the model-driven stage is mandatory and always runs last:
  *
- *   a. pre-crawl cache                    -> getCachedLeadsForHarvest (server.ts)
+ *   (zero retention: no pre-crawl cache/dataset pool tier)
  *   b. Places discovery                  -> discoverCompaniesViaPlaces (only when GOOGLE_PLACES_API_KEY)
  *   c. Wathq enrichment                  -> fetchWathqLead (only when WATHQ_CONSUMER_KEY + known CRs)
- *   d. model-driven discovery            -> geminiService.generateLeadjinLeads (mandatory; local ollama gemma4:e4b is the always-available path)
+ *   d. model-driven discovery            -> leadGeneration.generateLeadjinLeads (mandatory; local ollama gemma4:e4b is the always-available path)
  *   e. assemble                          -> normalise every stage to one lead shape, dedupe,
  *                                            verify, and tag source_engine / provenance_url /
  *                                            verified_real / confidence / discovered_at
  */
 import Database from "better-sqlite3";
 import { resolveMx } from "dns/promises";
-import { getCachedLeadsForHarvest } from "../../server.js";
 import { discoverCompaniesViaPlaces } from "./huntOrchestrator.js";
 import { fetchWathqLead } from "./wathqService.js";
-import { generateLeadjinLeads } from "./geminiService.js";
+import { generateLeadjinLeads } from "./leadGeneration.js";
 import { engineAvailability, runLegacyEngine, type LegacyEngine } from "./legacyEngines.js";
 import { harvestContactsForCompany, type HarvestedContact } from "./contactHarvest.js";
 import { evaluateLeadProvenance,
@@ -69,6 +68,9 @@ export interface LeadDiscoveryInput {
   crs?: string[];
   /** Ignored provider hint — the local writer (gemma4:e4b via ollama) is always used. */
   engine?: string;
+  tenantId?: number | null;
+  userId?: number | null;
+  onStage?: (stage: string) => void;
 }
 
 export interface NormalizedLead {
@@ -91,6 +93,7 @@ export interface NormalizedLead {
   discovered_at: string;
   raw: unknown;
   /** Majlis-mode cultural tips from the discovery model, per lead row. */
+  is_demo?: number | boolean;
   majlis_tips?: string[];
   /** Vision 2030 alignment from the discovery model, per lead row. */
   vision_2030_alignment?: {
@@ -202,6 +205,10 @@ export function sameSite(a: string, b: string): boolean {
 export class LiveFetchRegistry {
   private readonly urls = new Set<string>();
   private readonly byOrigin = new Map<string, Set<string>>();
+  private readonly texts = new Map<string, string>();
+  pageText(url: string): string | null {
+    return this.texts.get(canonicalUrl(String(url))) ?? null;
+  }
 
   mark(url: string | null | undefined): void {
     if (!url) return;
@@ -237,12 +244,17 @@ export class LiveFetchRegistry {
     return this.urls.size;
   }
 
-  async fetch(url: string, init?: RequestInit, opts: { timeoutMs?: number } = {}): Promise<Response> {
-    this.mark(url);
-    // Every page the harvest fetches goes through the outbound guard: a
-    // discovered site that resolves to loopback/private/link-local is refused
-    // with a named error instead of being crawled.
-    return await safeFetch(url, init, { timeoutMs: opts.timeoutMs ?? 10_000 });
+  async fetch(url: string, init?: RequestInit, opts: { timeoutMs?: number; lookup?: any; fetchImpl?: typeof fetch } = {}): Promise<Response> {
+    // Provenance is marked only AFTER a successful (2xx) fetch, through the
+    // SSRF guard. A failed/blocked/404 fetch is not evidence.
+    const res = await safeFetch(url, init, { timeoutMs: opts.timeoutMs ?? 10_000, lookup: opts.lookup, fetchImpl: opts.fetchImpl });
+    if (res.ok) {
+      const text = await res.clone().text().catch(() => '');
+      this.mark(url);
+      this.texts.set(canonicalUrl(url), text);
+      return new Response(text, { status: res.status, headers: res.headers });
+    }
+    return res;
   }
 }
 
@@ -465,17 +477,7 @@ async function runLeadDiscoveryInner(
 
   const mapped = mapInput(input);
 
-  // --------------------------------------------------------------------------
-  // a. Pre-crawl cache — first tier of the harvest.
-  // --------------------------------------------------------------------------
-  try {
-    const cacheRows = getCachedLeadsForHarvest(db, mapped.cacheParams);
-    rows.push(...normaliseCacheRows(cacheRows, mapped.params.targetIndustry));
-    engines_used.push(STAGE_CACHE);
-  } catch (e: any) {
-    errors.push(`cache: pre-crawl cache query failed: ${e?.message ?? String(e)}`);
-  }
-
+  input.onStage?.('discovery');
   // --------------------------------------------------------------------------
   // b. Places discovery (key-gated, with a stage budget).
   // --------------------------------------------------------------------------
@@ -605,6 +607,7 @@ async function runLeadDiscoveryInner(
   //    LinkedIn harvest, appended as extra lead rows. Each fetch is recorded
   //    in the live-fetch registry so the row's provenance is provable.
   // --------------------------------------------------------------------------
+  input.onStage?.('contact-harvest');
   const contactLimit = Math.max(Number(process.env.CONTACT_HARVEST_LIMIT || "3"), 0);
   const seenDomains = new Set<string>();
   const contactCompanies: Array<{ company: string; domain: string; industry: string; city: string }> = [];
@@ -737,6 +740,7 @@ async function runLeadDiscoveryInner(
       // only thing that can turn the email half of the rule on.
       if (contact.email_verified && contact.email && evidence) {
         const recorded = recordVerifiedEmail(db, {
+          tenant_id: input.tenantId ?? null,
           lead_id: contactRow.lead_id,
           email: contact.email,
           source_url: evidence,
@@ -754,9 +758,11 @@ async function runLeadDiscoveryInner(
   // ------------------------------------------------------------------------
   // The provenance rule — one place, every row, no exceptions.
   // ------------------------------------------------------------------------
+  input.onStage?.('verification');
   const provenanceCtx: LeadProvenanceContext = {
     fetched: (url) => registry.has(url),
-    verification: (email) => lookupVerificationRecord(db, email),
+    pageText: (url) => registry.pageText(url),
+    verification: (email) => lookupVerificationRecord(db, email, { tenantId: input.tenantId ?? null }),
   };
 
   for (const row of leadRows) {
@@ -791,39 +797,12 @@ async function runLeadDiscoveryInner(
    * Technology" and company names are not people; a presence-only gate would
    * pass them and the field would be garbage.
    */
-  const NON_PERSON_WORDS = new Set([
-    "group", "chief", "manager", "director", "head", "lead", "development",
-    "placemaker", "information", "technology", "press", "office", "team", "at",
-    "the", "red", "saudi", "investment", "company", "holdings", "solutions",
-    "services", "partner", "partners", "consultant", "consultants", "vice",
-    "president", "chairman", "chairperson", "secretary", "finance", "marketing",
-    "human", "resources", "legal", "compliance", "business", "operations",
-    "projects", "procurement", "logistics", "supply", "quality", "safety",
-    "engineering", "sales", "customer", "support", "admin", "assistant", "ceo",
-    "cfo", "cto", "coo", "address", "research", "external", "internal",
-    "general", "associate", "associates",
-  ]);
-
-  function personLikeName(name: string): boolean {
-    const trimmed = (name || "").trim();
-    const words = trimmed.split(/\s+/).filter(Boolean);
-    if (words.length < 2 || words.length > 4) return false;
-    if (/^(at|the|and|or|of)\b/i.test(trimmed)) return false;
-    const cleaned = words.map((w) => w.toLowerCase().replace(/[^a-z0-9]/g, ""));
-    if (cleaned.some((w) => !w)) return false;
-    if (cleaned.some((w) => NON_PERSON_WORDS.has(w))) return false;
-    return true;
-  }
-
   const blockedRows: Array<NormalizedLead & { block_reasons: string[] }> = [];
   const shippedRows: NormalizedLead[] = [];
 
   for (const row of leadRows) {
     const blockReasons: string[] = [];
-    if (!(row.email || "").trim()) blockReasons.push("no_email");
-    if (!personLikeName(row.name)) blockReasons.push("name_not_a_person");
-    const missing = row.missing_provenance ?? [];
-    if (missing.length > 0) blockReasons.push(`missing_field_sources:${missing.join("+")}`);
+    blockReasons.push(...shippingBlockReasons(row));
     if (blockReasons.length === 0) shippedRows.push(row);
     else blockedRows.push({ ...row, block_reasons: blockReasons });
   }
@@ -914,7 +893,7 @@ interface MappedInput {
     crs: string[];
     engine: string;
   };
-  /** Fields for the model-driven stage (geminiService.generateLeadjinLeads). */
+  /** Fields for the model-driven stage (leadGeneration.generateLeadjinLeads). */
   modelInput: {
     userIndustry: string;
     userServices: string;
@@ -962,7 +941,7 @@ function mapInput(input: LeadDiscoveryInput): MappedInput {
       geography: geographyArray,
       job_titles: jobTitles.length > 0 ? jobTitles : ["CEO", "CTO", "Director"],
       company_size: (input.company_size || "10-200").trim(),
-      limit: Math.max(Number(input.limit) || 10, 1),
+      limit: Math.min(Math.max(Number(input.limit) || 10, 1), 50),
       userApiKey: input.userApiKey,
       majlisMode: Boolean(input.majlisMode),
       vision2030: Boolean(input.vision2030),
@@ -981,7 +960,7 @@ function mapInput(input: LeadDiscoveryInput): MappedInput {
       company_size: input.company_size || "10-200",
       geography: geographyArray,
       job_titles: jobTitles,
-      limit: Math.max(Number(input.limit) || 10, 1),
+      limit: Math.min(Math.max(Number(input.limit) || 10, 1), 50),
       model: "flash",
       userApiKey: input.userApiKey,
       majlisMode: Boolean(input.majlisMode),
@@ -990,7 +969,7 @@ function mapInput(input: LeadDiscoveryInput): MappedInput {
     },
     cacheParams: {
       targetIndustry: input.targetIndustry || "Technology",
-      limit: Math.max(Number(input.limit) || 10, 1),
+      limit: Math.min(Math.max(Number(input.limit) || 10, 1), 50),
       targetCity: input.geo?.trim() || (Array.isArray(input.geography) ? input.geography[0] : undefined),
       geography: input.geography,
     },
@@ -1011,39 +990,6 @@ function bool(v: unknown): boolean {
   if (typeof v === "string") return v.trim() !== "";
   if (typeof v === "number") return v !== 0;
   return Boolean(v);
-}
-
-function normaliseCacheRows(raw: unknown[], industry: string): NormalizedLead[] {
-  const out: NormalizedLead[] = [];
-  for (const r of raw) {
-    if (!r || typeof r !== "object") continue;
-    const row = r as Record<string, unknown>;
-    const domain = typeof row.domain === "string" ? row.domain : "";
-    const website = domain ? `https://${domain}` : "";
-    const email = typeof row.email === "string" ? row.email : "";
-    const emailVerified = bool(row.email_verified);
-    out.push({
-      source_engine: STAGE_CACHE,
-      lead_id: typeof row.lead_id === "string" ? row.lead_id : "",
-      twitter: typeof row.twitter === "string" ? row.twitter : (typeof row.company_x === "string" ? row.company_x : ""),
-      email_source: typeof row.email_source === "string" ? row.email_source : (typeof row.company_x === "string" ? "precrawl" : ""),
-      company: typeof row.c_company === "string" ? row.c_company : typeof row.company_name === "string" ? row.company_name : typeof row.company === "string" ? row.company : "",
-      website: website || (typeof row.website === "string" ? row.website : ""),
-      name: typeof row.name === "string" ? row.name : "",
-      title: typeof row.title === "string" ? row.title : "",
-      email,
-      phone: typeof row.c_phone === "string" ? row.c_phone : typeof row.phone === "string" ? row.phone : "",
-      linkedin: typeof row.linkedin_url === "string" ? row.linkedin_url : "",
-      industry: typeof row.c_industry === "string" ? row.c_industry : typeof row.industry === "string" ? row.industry : industry,
-      lead_score: num(row.lead_score),
-      confidence: emailVerified ? "high" : email ? "medium" : "low",
-      verified_real: emailVerified ? 1 : 0,
-      provenance_url: null,
-      discovered_at: new Date().toISOString(),
-      raw,
-    });
-  }
-  return out;
 }
 
 function normalisePlacesRows(raw: unknown[]): NormalizedLead[] {
@@ -1186,31 +1132,6 @@ function dedupeRows(rows: NormalizedLead[]): NormalizedLead[] {
   return out;
 }
 
-/**
- * Independent verifier for the model leg: the local writer has no grounding,
- * so every model-derived row is checked against the live DNS/MX of its
- * website. A resolving MX record is the only free, independent evidence we
- * can collect offline — without a paid API key. Rows with no website, or a
- * non-resolving domain, stay at verified_real = 0.
- */
-async function verifyModelRows(rows: NormalizedLead[]): Promise<void> {
-  for (const row of rows) {
-    if (row.source_engine !== STAGE_MODEL) continue;
-    const website = row.website;
-    if (!website) {
-      row.verified_real = 0;
-      continue;
-    }
-    const domain = website.replace(/^https?:\/\//, "").replace(/^www\./, "");
-    try {
-      const mx = await resolveMx(domain);
-      row.verified_real = mx.length > 0 ? 1 : 0;
-    } catch {
-      row.verified_real = 0;
-    }
-  }
-}
-
 function uniqueEngines(rows: NormalizedLead[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -1221,6 +1142,44 @@ function uniqueEngines(rows: NormalizedLead[]): string[] {
     }
   }
   return out;
+}
+
+
+// ---------------------------------------------------------------------------
+// Shipping gate (exported for tests + dashboard truth)
+// ---------------------------------------------------------------------------
+const NON_PERSON_WORDS = new Set([
+  "group","chief","manager","director","head","lead","development","placemaker",
+  "information","technology","press","office","team","at","the","red","saudi",
+  "investment","company","holdings","solutions","services","partner","partners",
+  "consultant","consultants","vice","president","chairman","chairperson","secretary",
+  "finance","marketing","human","resources","legal","compliance","business",
+  "operations","projects","procurement","logistics","supply","quality","safety",
+  "engineering","sales","customer","support","admin","assistant","ceo","cfo","cto",
+  "coo","address","research","external","internal","general","associate","associates",
+  "إدارة","قسم","فريق","مكتب","شركة","مدير","رئيس","تسويق","مبيعات","موارد","بشرية",
+  "مالية","قانونية","عمليات","مشتريات","جودة","سلامة","هندسة","دعم","عملاء",
+]);
+export function personLikeName(name: string): boolean {
+  const trimmed = (name || "").trim();
+  const words = trimmed.split(/\s+/).filter(Boolean);
+  if (words.length < 2 || words.length > 4) return false;
+  if (/^(at|the|and|or|of)\b/i.test(trimmed)) return false;
+  const cleaned = words.map((w) => w.toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]/g, ""));
+  if (cleaned.some((w) => !w)) return false;
+  if (cleaned.some((w) => NON_PERSON_WORDS.has(w))) return false;
+  return true;
+}
+/** A row ships only verified_real=1 (fetched value-on-page sources + fresh
+ * tenant verification record), with email and a person-shaped name. */
+export function shippingBlockReasons(row: Pick<NormalizedLead, 'email' | 'name' | 'verified_real' | 'missing_provenance'>): string[] {
+  const reasons: string[] = [];
+  if (!(row.email || "").trim()) reasons.push("no_email");
+  if (!personLikeName(row.name)) reasons.push("name_not_a_person");
+  const missing = row.missing_provenance ?? [];
+  if (missing.length > 0) reasons.push(`missing_field_sources:${missing.join("+")}`);
+  if (row.verified_real !== 1) reasons.push("email_not_verified");
+  return reasons;
 }
 
 // ---------------------------------------------------------------------------

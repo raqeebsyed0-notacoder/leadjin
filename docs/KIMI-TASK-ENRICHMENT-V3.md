@@ -15,7 +15,7 @@ The enrichment engine v2 is deployed and working. A perpetual crawl is running 2
 - `company_cache` table: growing (companies with phone, email pattern, social handles)
 - `person_cache` table: growing (people with email, LinkedIn, title)
 - `enrichment_cache.ts`: SQLite persistence layer (you built this — Task 6 from V2)
-- Enrichment takes 30-60s because it always calls Gemini. Target: 3-7 seconds.
+- Enrichment takes 30-60s because it always calls Jin. Target: 3-7 seconds.
 
 **The goal:** Wire the pre-built database into the enrichment flow so lookups are instant, and build the frontend UI to show enriched data.
 
@@ -23,7 +23,7 @@ The enrichment engine v2 is deployed and working. A perpetual crawl is running 2
 
 ## RULES — READ BEFORE TOUCHING ANY CODE
 
-1. **DO NOT modify the Gemini prompts** in `socialIntelligence.ts` or `enrichmentEngine.ts`.
+1. **DO NOT modify the Jin prompts** in `socialIntelligence.ts` or `enrichmentEngine.ts`.
 2. **DO NOT modify `preCrawler.ts`** — the perpetual crawl is running. Don't break it.
 3. **DO NOT add new npm dependencies.**
 4. **DO NOT change API endpoint signatures** — only add new behavior to existing endpoints.
@@ -37,7 +37,7 @@ The enrichment engine v2 is deployed and working. A perpetual crawl is running 2
 ```
 src/services/enrichmentEngine.ts      — Wire pre-built DB lookups (TASK 1)
 src/services/enrichmentCache.ts       — You built this. Wire into enrichmentEngine (TASK 2)
-src/services/geminiService.ts         — Add enrichment fields to harvest JSON (TASK 3)
+src/services/leadGeneration.ts         — Add enrichment fields to harvest JSON (TASK 3)
 server.ts                             — Add post-harvest verification step (TASK 4)
 src/App.tsx                           — Frontend enrichment card UI (TASK 5, 6, 7)
 ```
@@ -55,7 +55,7 @@ src/services/transliterationEngine.ts — Working fine.
 
 **File:** `src/services/enrichmentEngine.ts`
 
-**Problem:** `enrichLead()` always calls Gemini (30-60s). The pre-crawl database (`company_cache` + `person_cache`) has data that should be checked FIRST.
+**Problem:** `enrichLead()` always calls Jin (30-60s). The pre-crawl database (`company_cache` + `person_cache`) has data that should be checked FIRST.
 
 **What to do:**
 
@@ -174,7 +174,7 @@ if (input.leadId && _db) {
 
 ## TASK 3: Bake Enrichment Into Harvest Prompt
 
-**File:** `src/services/geminiService.ts`
+**File:** `src/services/leadGeneration.ts`
 
 **Problem:** Harvest finds companies + people but NOT their contact info. Then we call enrichment separately (30-60s each). If the harvest prompt included contact fields, we'd get enrichment for free.
 
@@ -426,7 +426,7 @@ time curl -s http://localhost:3001/api/leads/enrich-v2 \
 curl -s http://localhost:3001/api/leads/harvest \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
-  -d '{"searchParams":{"targetIndustry":"IT & Software","userServices":"AI automation","company_size":"50+","geography":["Saudi Arabia"],"job_titles":["CTO"],"limit":5,"model":"gemini-2.5-flash"}}' | python3 -c "
+  -d '{"searchParams":{"targetIndustry":"IT & Software","userServices":"AI automation","company_size":"50+","geography":["Saudi Arabia"],"job_titles":["CTO"],"limit":5,"model":"jin-2.5-flash"}}' | python3 -c "
 import json,sys
 leads=json.load(sys.stdin)
 if isinstance(leads,list):
@@ -438,5 +438,5 @@ if isinstance(leads,list):
 **Speed targets:**
 - Cached lead: <100ms
 - Known company, new person: <5s
-- Cold lead: <30s (Gemini fallback)
+- Cold lead: <30s (Jin fallback)
 - Harvest with enrichment: same time as current harvest (~25s)

@@ -62,7 +62,7 @@ function cleanJsonResponse(text: string): string {
 }
 
 
-import { getGenAI } from './genaiClient.js';
+import { getJinModel } from './userBrainClient.js';
 
 export interface OutreachTemplate {
   id: string;
@@ -196,7 +196,7 @@ export async function generateStrategicOutreach(
   },
   apiKey: string
 ): Promise<GeneratedOutreach> {
-  const ai = getGenAI(apiKey);
+  const ai = getJinModel(apiKey);
 
   // Determine relevant Vision 2030 programs
   const relevantPrograms = VISION_2030_PROGRAMS.filter(program =>
@@ -354,7 +354,7 @@ export async function analyzeReply(
     return basicReplyAnalysis(emailContent, subject);
   }
 
-  const ai = getGenAI(apiKey);
+  const ai = getJinModel(apiKey);
 
   const prompt = `You are Jin, analyzing an email response in a Saudi business context.
 
@@ -497,7 +497,7 @@ export async function generateFollowUp(
     return generateBasicFollowUp(replyAnalysis, sender);
   }
 
-  const ai = getGenAI(apiKey);
+  const ai = getJinModel(apiKey);
 
   const prompt = `Generate a follow-up email based on the prospect's reply analysis.
 

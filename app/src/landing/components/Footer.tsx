@@ -9,7 +9,7 @@
  * legal/company links whose pages are delivered by other lanes render as text
  * until those lanes land — no invented URLs.
  */
-export const Footer: React.FC<{ t: any }> = ({ t }) => {
+export const Footer: React.FC<{ t: any; darkMode?: boolean }> = ({ t, darkMode = true }) => {
   const contactEmail: string = t.footer.contact || '';
 
   // Positional targets for footer.columns[].links (column index → per-link href).
@@ -32,7 +32,7 @@ export const Footer: React.FC<{ t: any }> = ({ t }) => {
         <div className="grid grid-cols-1 md:grid-cols-4 gap-10">
           {/* Brand + Hermes credit */}
           <div>
-            <div className="leadjin-logo text-sm text-app-text mb-4">LEADJIN</div>
+            <img src={darkMode ? '/leadjin-logo-white.png' : '/leadjin-logo-black.png'} alt="LeadJin" className="h-8 w-auto max-w-[180px] object-contain mb-4" />
             <p className="type-caption opacity-50 leading-relaxed text-app-text">{t.footer.tagline}</p>
             <p className="type-caption leading-relaxed opacity-60 mt-6 text-app-text">
               {t.footer.acknowledgement}
@@ -46,13 +46,12 @@ export const Footer: React.FC<{ t: any }> = ({ t }) => {
           </div>
 
           {/* Link columns */}
-          {t.footer.columns.map((column: any, idx: number) => (
+          {t.footer.columns.map((column: any, idx: number) => ({ column, idx, links: column.links.map((link: string, lidx: number) => ({ link, href: linkTargets[idx]?.[lidx] ?? null })).filter((x: any) => x.href) })).filter((c: any) => c.links.length > 0).map(({ column, idx, links }: any) => (
             <div key={idx}>
               <p className="type-caption font-semibold tracking-[0.22em] uppercase opacity-40 mb-5 text-app-text">
                 {column.title}
               </p>
-              {column.links.map((link: string, lidx: number) => {
-                const href: string | null = linkTargets[idx]?.[lidx] ?? null;
+              {links.map(({ link, href }: any, lidx: number) => {
                 return href ? (
                   <a
                     key={lidx}
@@ -61,11 +60,7 @@ export const Footer: React.FC<{ t: any }> = ({ t }) => {
                   >
                     {link}
                   </a>
-                ) : (
-                  <p key={lidx} className="type-caption opacity-50 mb-[10px] text-app-text">
-                    {link}
-                  </p>
-                );
+                ) : null;
               })}
             </div>
           ))}

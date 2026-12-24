@@ -30,7 +30,7 @@ socket timeouts.
 | 8 | `emailVerifier.ts` old `smtpProbe` (~`:200-260`) | SMTP conversation | `socket.setTimeout(5000)` only |
 | 9 | `jinHandsVerifier.ts:136` | MX lookup (`verifyEmailSMTP`) | none |
 | 10 | `jinHandsVerifier.ts:157-165` | SMTP handshake (`verifyEmailSMTP`) | 10 s socket timeout only |
-| 11 | `genaiClient.ts:191/551/588/732` | LLM/gateway/OpenRouter/fetch | `AbortSignal.timeout(300_000)` (5 min) per call |
+| 11 | `userBrainClient.ts:191/551/588/732` | LLM/gateway/OpenRouter/fetch | `AbortSignal.timeout(300_000)` (5 min) per call |
 | 12 | `socialIntelligence.ts:151` | `mineSocialProfiles` LLM | 60 s controller + 2 retries (2 s backoff) → worst ~126 s |
 | 13 | `socialIntelligence.ts:185` | DuckDuckGo LinkedIn fallback | 5 s |
 | 14 | `phoneDiscovery.ts:202-210` | phone fetch | per-call `timeoutMs` supplied by caller |
@@ -79,7 +79,7 @@ could hold a worker for minutes.
   (`mx_lookup`, `smtp_connect`) with the remaining budget as the socket timeout;
   the socket is tracked for the hard timer. `smtpSession` takes an optional port
   (default 25) and is exported for the hermetic test.
-- `genaiClient` passes `currentItemSignal() ?? AbortSignal.timeout(300_000)`, so
+- `userBrainClient` passes `currentItemSignal() ?? AbortSignal.timeout(300_000)`, so
   the 5-min cap is only the outside fallback; inside an item the item signal wins.
 - `waterfallEnrichment` (legacy `/api/leads/enrich-bulk`): `mxCheck`, `smtpProbe`
   and the SMTP session are step-bounded; `enrichContact` opens the item deadline.
@@ -184,7 +184,7 @@ Modified:
 - `app/src/services/jinHandsVerifier.ts` — MX/SMTP inside steps.
 - `app/src/services/waterfallEnrichment.ts` — MX/SMTP inside steps; `enrichContact`
   item boundary; `FullEnrichmentResult.status`.
-- `app/src/services/genaiClient.ts` — item signal honored.
+- `app/src/services/userBrainClient.ts` — item signal honored.
 - `app/src/services/bulkEnrichment.ts` — `isTimedOut` outcome (summary unchanged).
 - `app/server.ts` — `isTimedOut` on bulk; single route skips persist/charge.
 

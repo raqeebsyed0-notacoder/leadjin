@@ -6,7 +6,7 @@
  * on a throwaway DB), not a stubbed router:
  *
  *   (a) after PUT /api/settings/model with a key, the server-side lead-score AI
- *       call (a getGenAI() path with no explicit key) is issued to the user's
+ *       call (a getJinModel() path with no explicit key) is issued to the user's
  *       provider with that key in the Authorization header. The stub records a
  *       redacted label per request; the key itself is never logged or printed.
  *   (b) two concurrent requests from two users each carry their own key, and a
@@ -25,7 +25,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
-import { getUserAiPreferences, runWithUserAiPreferences } from '../src/services/genaiClient.js';
+import { getUserAiPreferences, runWithUserAiPreferences } from '../src/services/userBrainClient.js';
 
 const PORT = 3761; // runbook: every test server above 3760
 const FIXTURE_DB = fileURLToPath(new URL('../data/test-gate1.db', import.meta.url));
@@ -41,7 +41,7 @@ const LABELS = new Map<string, string>([
   [KEY_B, 'B'],
 ]);
 
-// The provider base URLs are hardcoded in genaiClient, so the only way to assert
+// The provider base URLs are hardcoded in userBrainClient, so the only way to assert
 // the exact Authorization header is to stub fetch in this process (the server
 // runs in-process). Only the label is recorded; the key is never printed.
 const realFetch = globalThis.fetch;
@@ -138,8 +138,8 @@ function insertLead(userId: number): string {
   try {
     const leadId = `lane-a-lead-${userId}-${Date.now()}`;
     db.prepare(
-      `INSERT INTO leads (lead_id, user_id, company, status, created_at) VALUES (?, ?, 'Lane A Test', 'NEW', CURRENT_TIMESTAMP)`,
-    ).run(leadId, userId);
+      `INSERT INTO leads (lead_id, user_id, tenant_id, company, status, created_at) VALUES (?, ?, ?, 'Lane A Test', 'NEW', CURRENT_TIMESTAMP)`,
+    ).run(leadId, userId, userId);
     return leadId;
   } finally {
     db.close();
@@ -158,7 +158,13 @@ beforeAll(async () => {
   process.env.DATABASE_PATH = DB_PATH;
   process.env.NODE_ENV = 'production'; // no Vite dev server before the HTTP listen
   process.env.LEADJIN_ADMIN_SECRET = ADMIN_SECRET;
-  process.env.LEADJIN_PROVIDER = 'ollama'; // process default; the caller's provider must win in BYOK
+  process.env.MAIL_CRED_KEY = 'mock-mail-cred-key-for-tests';
+  // Scratch copy of the fixture DB only: allow tenant backfill on it.
+  process.env.LEADJIN_ALLOW_TENANT_BACKFILL = '1';
+  // Founder/host env present: it must never run Jin; caller key wins.
+  process.env.LEADJIN_PROVIDER = 'gateway';
+  process.env.API_SERVER_KEY = 'founder-env-key-must-not-run';
+  process.env.LEADJIN_GATEWAY_API_KEY = 'founder-env-key-must-not-run';
   // This file starts the real server in-process, so there is no child process
   // to read: the server's own boot output is the only evidence of why it did
   // not come up. Capture stdout/stderr around the import, because server.ts
@@ -323,6 +329,13 @@ describe('saved model credential wiring', () => {
     expect(Array.isArray(body)).toBe(true);
     expect(body.length).toBeGreaterThan(0);
     expect(body.map((p) => p.provider)).toContain('openrouter');
+    expect(body.map((p) => p.provider)).toContain('nous');
+    for (const banned of ['gem'+'ini', 'google', 'gen'+'ai', 'gateway', 'anthropic']) {
+      expect(body.map((p) => String(p.provider).toLowerCase())).not.toContain(banned);
+    }
+    const nous = body.find((p) => p.provider === 'nous') as any;
+    expect(nous.model).toBe('upstage/solar-mini4:free');
+    expect(nous.payer).toBe('user');
     for (const entry of body) {
       expect(typeof entry.provider).toBe('string');
       expect(typeof entry.model).toBe('string');

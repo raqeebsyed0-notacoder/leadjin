@@ -3,7 +3,26 @@
  * Handles follow-up reminders and backend sync with Bearer token auth.
  */
 
-const API_BASE = 'http://localhost:3001';
+
+const DEFAULT_API_BASE = 'http://localhost:3001';
+
+/** P6-11: API base is user-configured (chrome.storage leadjinApiBase),
+ * never a hardcoded production origin. https anywhere, http only for
+ * localhost dev. Credentials, query and fragment are rejected. */
+function validateApiBase(raw) {
+  try {
+    const url = new URL(String(raw || '').trim());
+    const isLocal = ['localhost', '127.0.0.1'].includes(url.hostname);
+    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLocal)) return null;
+    if (url.username || url.password || url.search || url.hash) return null;
+    return url.origin + url.pathname.replace(/\/+$/, '');
+  } catch { return null; }
+}
+
+async function resolveApiBase() {
+  const { leadjinApiBase } = await chrome.storage.local.get('leadjinApiBase');
+  return validateApiBase(leadjinApiBase) || DEFAULT_API_BASE;
+}
 
 async function getToken() {
   const { leadjinToken } = await chrome.storage.local.get('leadjinToken');
@@ -12,7 +31,8 @@ async function getToken() {
 
 async function apiFetch(path, options = {}) {
   const token = await getToken();
-  return fetch(`${API_BASE}${path}`, {
+  const apiBase = await resolveApiBase();
+  return fetch(`${apiBase}${path}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
@@ -99,6 +119,11 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 });
 
 async function addLeadToBackend(lead) {
+  // P6-11: provenance is mandatory; a capture without it never syncs.
+  const prov = lead && lead.capture_provenance;
+  if (!prov || !prov.source_url || !prov.captured_at || !prov.capture_method) {
+    throw new Error('Capture provenance missing');
+  }
   const res = await apiFetch('/api/leads/sync', {
     method: 'POST',
     body: JSON.stringify({ leads: [lead] }),

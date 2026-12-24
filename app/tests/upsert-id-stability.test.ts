@@ -5,7 +5,7 @@
  * AUTOINCREMENT ids change on every re-crawl / re-save and break references
  * to those rows. ON CONFLICT ... DO UPDATE updates in place and keeps the id.
  *
- * Exercises the real entry points (crawlCityIndustry with the GenAI client
+ * Exercises the real entry points (crawlCityIndustry with the JinModel client
  * and DNS mocked, and saveStakeholder) against in-memory SQLite only:
  * no network, no server, no shared/live database.
  */
@@ -14,8 +14,8 @@ import Database from 'better-sqlite3';
 
 const hoisted = vi.hoisted(() => ({ payload: [] as unknown[] }));
 
-vi.mock('../src/services/genaiClient.js', () => ({
-  getGenAI: () => ({
+vi.mock('../src/services/userBrainClient.js', () => ({
+  getJinModel: () => ({
     models: {
       generateContent: async () => ({ text: JSON.stringify(hoisted.payload) }),
     },
@@ -28,7 +28,7 @@ vi.mock('dns/promises', () => ({
   },
 }));
 
-import { crawlCityIndustry, initPreCrawlTables } from '../src/services/preCrawler.js';
+import { crawlCityIndustry, initPreCrawlTables, lookupCompany, lookupPerson, purgeDiscoveredPool } from '../src/services/preCrawler.js';
 import { initJinTables, saveStakeholder } from '../src/services/jinLedger.js';
 
 let db: Database.Database;
@@ -63,36 +63,26 @@ function entry(overrides: Record<string, unknown> = {}) {
 }
 
 describe('LJ-021 id-stable upserts', () => {
-  it('keeps crawl_jobs, person_cache and company_cache rowids stable on re-crawl', async () => {
+  it('zero retention: pre-crawl pool is disabled, no person/company cache is retained', async () => {
     hoisted.payload = [entry()];
-    await crawlCityIndustry(db, 'Riyadh', 'Oil & Gas', 'test-key');
-
-    const job1 = db.prepare(`SELECT id, status FROM crawl_jobs WHERE city=? AND industry=?`).get('Riyadh', 'Oil & Gas') as any;
-    const person1 = db.prepare(`SELECT id, title FROM person_cache WHERE name=? AND domain=?`).get('Jane Doe', 'acme.example.com') as any;
-    const company1 = db.prepare(`SELECT rowid AS rowid, phone, description FROM company_cache WHERE domain=?`).get('acme.example.com') as any;
-    expect(job1?.id).toBeDefined();
-    expect(person1?.id).toBeDefined();
-    expect(company1?.rowid).toBeDefined();
-
-    hoisted.payload = [entry({
-      company_phone: '+966199999999',
-      description: 'second crawl',
-      person_title: 'Chair',
-    })];
-    await crawlCityIndustry(db, 'Riyadh', 'Oil & Gas', 'test-key');
-
-    const job2 = db.prepare(`SELECT id FROM crawl_jobs WHERE city=? AND industry=?`).get('Riyadh', 'Oil & Gas') as any;
-    const person2 = db.prepare(`SELECT id, title FROM person_cache WHERE name=? AND domain=?`).get('Jane Doe', 'acme.example.com') as any;
-    const company2 = db.prepare(`SELECT rowid AS rowid, phone, description FROM company_cache WHERE domain=?`).get('acme.example.com') as any;
-
-    expect(job2.id).toBe(job1.id);
-    expect(person2.id).toBe(person1.id);
-    expect(person2.title).toBe('Chair');
-    expect(company2.rowid).toBe(company1.rowid);
-    expect(company2.phone).toBe('+966199999999');
-    expect(company2.description).toBe('second crawl');
-    expect(db.prepare(`SELECT COUNT(*) AS n FROM crawl_jobs`).get()).toEqual({ n: 1 });
-    expect(db.prepare(`SELECT COUNT(*) AS n FROM person_cache`).get()).toEqual({ n: 1 });
+    const first = await crawlCityIndustry(db, 'Riyadh', 'Oil & Gas', 'test-key');
+    expect(first.companies).toEqual([]);
+    expect(first.people).toEqual([]);
+    hoisted.payload = [entry({ description: 'second crawl' })];
+    const second = await crawlCityIndustry(db, 'Riyadh', 'Oil & Gas', 'test-key');
+    expect(second.companies).toEqual([]);
+    // No discovered-business/person pool tables exist or are recreated.
+    const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as any[]).map((r) => r.name);
+    expect(tables).not.toContain('person_cache');
+    expect(tables).not.toContain('company_cache');
+    expect(lookupCompany(db, 'acme.example.com')).toBeNull();
+    expect(lookupPerson(db, 'Jane Doe', 'acme.example.com')).toBeNull();
+    // Legacy pool tables, if present from an old deployment, are purged.
+    db.exec('CREATE TABLE person_cache (id INTEGER); CREATE TABLE company_cache (id INTEGER);');
+    purgeDiscoveredPool(db);
+    const after = (db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as any[]).map((r) => r.name);
+    expect(after).not.toContain('person_cache');
+    expect(after).not.toContain('company_cache');
   });
 
   it('keeps jin_stakeholder_cache id stable on re-save', () => {

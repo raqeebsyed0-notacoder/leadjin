@@ -11,7 +11,7 @@ flag (`LEADJIN_TESTING_MODE`) with a per-day API call cap (`LEADJIN_TESTING_CAP`
 default 20). The dead `hunter` reference in `verifyEmail` was removed — SMTP
 built-in is the sole email verifier in both prod and testing paths.
 
-Production runs on the model key (GEMINI_API_KEY) + SMTP verify alone. No
+Production runs on the model key (USER_MODEL_API_KEY) + SMTP verify alone. No
 Apollo/Snov/Hunter required.
 
 ## Files Changed
@@ -28,27 +28,27 @@ Apollo/Snov/Hunter required.
 **Before:**
 ```
  * Providers:
- *   1. Gemini Grounding  (GEMINI_API_KEY)
+ *   1. Jin Grounding  (USER_MODEL_API_KEY)
  *   2. Apollo.io          (APOLLO_API_KEY)
  *   3. Snov.io            (SNOV_API_KEY + SNOV_API_SECRET)
  *   4. SMTP MX verifier
- * Hunter.io has been replaced by Gemini Grounding (2026-06-02).
+ * Hunter.io has been replaced by Jin Grounding (2026-06-02).
 ```
 
 **After:**
 ```
  * Providers:
- *   1. Gemini Grounding  (GEMINI_API_KEY)
+ *   1. Jin Grounding  (USER_MODEL_API_KEY)
  *   2. Apollo.io          (APOLLO_API_KEY)    [testing-only, behind LEADJIN_TESTING_MODE]
  *   3. Snov.io            (SNOV_API_KEY + SNOV_API_SECRET)  [testing-only, behind LEADJIN_TESTING_MODE]
  *   4. SMTP MX verifier
- * Hunter.io has been replaced by Gemini Grounding (2026-06-02). Hunter is never
+ * Hunter.io has been replaced by Jin Grounding (2026-06-02). Hunter is never
  * used as a verification leg — SMTP built-in is the sole verifier.
  *
  * D3 (2026-10-20): Apollo and Snov are testing-only legs. They are instantiated
  * only when LEADJIN_TESTING_MODE is set. Each testing-provider API call is counted
  * against a per-day cap (LEADJIN_TESTING_CAP, default 20). Production runs on the
- * model key (GEMINI_API_KEY) + SMTP verify alone — no Apollo/Snov/Hunter required.
+ * model key (USER_MODEL_API_KEY) + SMTP verify alone — no Apollo/Snov/Hunter required.
 ```
 
 ### 2. Testing-only gate section (lines ~130–190)
@@ -75,8 +75,8 @@ export function getTestingLedger(): { day, calls, cap, remaining }  // debug/adm
 **Before:**
 ```typescript
 constructor() {
-  const gemini = new GeminiProvider();
-  this.providers = [gemini, new SmtpBuiltinProvider()]
+  const jin = new UserBrainProvider();
+  this.providers = [jin, new SmtpBuiltinProvider()]
     .sort((a, b) => a.priority - b.priority);
 }
 ```
@@ -84,8 +84,8 @@ constructor() {
 **After:**
 ```typescript
 constructor() {
-  const gemini = new GeminiProvider();
-  const providers: EnrichmentProvider[] = [gemini];
+  const jin = new UserBrainProvider();
+  const providers: EnrichmentProvider[] = [jin];
 
   if (TESTING_MODE) {
     // Only when LEADJIN_TESTING_MODE=1
@@ -128,7 +128,7 @@ const result = await verifier.verifyEmail(email);
 
 **After:**
 ```typescript
-// Step 3: SMTP built-in verification (sole verifier — Hunter replaced by Gemini)
+// Step 3: SMTP built-in verification (sole verifier — Hunter replaced by Jin)
 const smtpProvider = this.providers.find(p => p.name === 'smtp_builtin')!;
 const result = await smtpProvider.verifyEmail(email);
 console.log(`[Waterfall] verifyEmail — ${smtpProvider.name}: deliverable=${result.deliverable}`);
@@ -138,7 +138,7 @@ console.log(`[Waterfall] verifyEmail — ${smtpProvider.name}: deliverable=${res
 
 | Scenario | Before | After |
 |----------|--------|-------|
-| No testing env vars | Gemini + SMTP only (Apollo/Snov never instantiated) | Same — Gemini + SMTP only |
+| No testing env vars | Jin + SMTP only (Apollo/Snov never instantiated) | Same — Jin + SMTP only |
 | `LEADJIN_TESTING_MODE=1` | Apollo/Snov not available | Apollo + Snov instantiated (if keys configured), each call capped at `LEADJIN_TESTING_CAP` (default 20) |
 | `LEADJIN_TESTING_MODE=1`, cap reached | N/A | Apollo/Snov calls return `null` (skip), SMTP verify still works |
 | `LEADJIN_TESTING_CAP=10` | N/A | Per-day cap overridden to 10 |

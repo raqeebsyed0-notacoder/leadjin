@@ -33,6 +33,7 @@ interface JinDashboardProps {
   companyProfile?: { name?: string; tagline?: string };
   targetIndustry?: string;
   majlisModeEnabled?: boolean;
+  onConnectModel?: () => void;
 }
 
 type Message = {
@@ -129,6 +130,7 @@ const JinEmployeeDashboard: React.FC<JinDashboardProps> = ({
   isOpen,
   onToggle,
   language = 'en',
+  onConnectModel,
 }) => {
   const lang: Language = language === 'ar' ? 'ar' : 'en';
   const copy = COPY[lang];
@@ -169,8 +171,10 @@ const JinEmployeeDashboard: React.FC<JinDashboardProps> = ({
           role: 'assistant',
           content: cleanProse(data?.reply ?? copy.errorTitle, lang),
         });
-      } catch {
-        append({ role: 'assistant', content: copy.errorTitle, tone: 'error' });
+      } catch (err: any) {
+        const code = err?.body?.code || err?.code;
+        const notConfigured = code === 'model_not_configured' || /model_not_configured/.test(String(err?.message || ''));
+        append({ role: 'assistant', content: notConfigured ? 'model_not_configured: connect Nous, your API key, or a local model first.' : copy.errorTitle, tone: 'error' });
       } finally {
         setSending(false);
         inputRef.current?.focus();
@@ -353,6 +357,9 @@ const JinEmployeeDashboard: React.FC<JinDashboardProps> = ({
             >
               <div className={message.tone === 'error' ? 'jin-bubble is-error' : 'jin-bubble'}>
                 <div className="jin-prose">{renderJinContent(message.content)}</div>
+                {message.content.includes('model_not_configured') && onConnectModel ? (
+                  <button type="button" onClick={onConnectModel} className="jin-retry">Connect your model</button>
+                ) : null}
               </div>
             </div>
           ))

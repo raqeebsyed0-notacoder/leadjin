@@ -61,7 +61,7 @@ Every direct runtime dependency declared in `app/package.json`, with the licence
 | 6 | @dnd-kit/utilities | 3.2.2 | MIT | Copyright (c) 2021, Claudéric Demers | LICENSE |
 | 7 | @fontsource/ibm-plex-sans-arabic | 5.2.9 | OFL-1.1 | Copyright 2019 IBM Corp. All rights reserved. IBMPlexSansArabic-ExtraLight.ttf: Copyright 2019 IBM Corp. All rights reserved. IBMPlexSansArabic-Lig… | LICENSE |
 | 8 | @fontsource/inter | 5.2.8 | OFL-1.1 | Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter) Inter-Italic[opsz,wght].ttf: Copyright 2016 The Inter Project Authors (htt… | LICENSE |
-| 9 | @google/genai | 1.46.0 | Apache-2.0 | — | LICENSE |
+| 9 | @google/jinmodel | 1.46.0 | Apache-2.0 | — | LICENSE |
 | 10 | @types/bcryptjs | 2.4.6 | MIT | Copyright (c) Microsoft Corporation. | LICENSE |
 | 11 | @types/cors | 2.8.19 | MIT | Copyright (c) Microsoft Corporation. | LICENSE |
 | 12 | @types/nodemailer | 7.0.11 | MIT | Copyright (c) Microsoft Corporation. | LICENSE |
@@ -460,7 +460,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
-### @google/genai@1.46.0 — Apache-2.0
+### @google/jinmodel@1.46.0 — Apache-2.0
 
 ```
 Apache License

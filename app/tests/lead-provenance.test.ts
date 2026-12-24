@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest';
 import request from 'supertest';
 import Database from 'better-sqlite3';
 import { resolve } from 'path';
-import { dispatchJinCommand } from '../src/services/jinTools.js';
-import { discoverySectionLabel } from '../src/services/geminiService.js';
+import { dispatchJinCommand, executeJinTool } from '../src/services/jinTools.js';
+import { discoverySectionLabel } from '../src/services/leadGeneration.js';
 
 /**
  * R-05 — model output and provenance treated as verified facts.
@@ -19,9 +19,9 @@ import { discoverySectionLabel } from '../src/services/geminiService.js';
  * private scratch path.
  */
 
-const API_URL = process.env.API_URL || 'http://localhost:3261';
+const API_URL = process.env.LEADJIN_TEST_API_URL || process.env.API_URL || 'http://localhost:3261';
 const DB_PATH =
-  process.env.TEST_DB_PATH ||
+  process.env.LEADJIN_TEST_DB_PATH || process.env.TEST_DB_PATH ||
   process.env.DATABASE_PATH ||
   resolve(__dirname, '../data/test-gate1.db');
 
@@ -96,54 +96,45 @@ async function createLead(token: string, leadId: string, marker: string): Promis
 }
 
 describe('R-05 lead provenance', () => {
-  it('(a) save_crm with no email/website writes no fabricated contact and records provenance', async () => {
+  it('(a) save_crm without verified provenance is held: no fabricated contact, no row', async () => {
     const db = makeToolDb();
     try {
-      const result = await dispatchJinCommand('Save Acme Corp leads to CRM', { db, userId: 7 });
-      expect(result?.tool, 'the save command must route to save_crm').toBe('save_crm');
-      const leadId = (result as any)?.data?.leadId;
-      expect(leadId, 'save_crm must return the persisted lead_id').toBeTruthy();
-
-      const row = db.prepare('SELECT * FROM leads WHERE lead_id = ?').get(leadId) as Record<string, any>;
-      expect(row, 'the tool must either refuse or persist a row').toBeTruthy();
-
-      // No invented contact details survive as if they were real.
-      expect(row.email === null || row.email === '', 'save_crm must not invent an email').toBe(true);
-      expect(row.website === null || row.website === '', 'save_crm must not invent a website').toBe(true);
-      expect(row.title === null || row.title === '', 'save_crm must not invent a title').toBe(true);
-      expect(row.title).not.toBe('Decision Maker');
-      expect(row.lead_score === null || row.lead_score === undefined, 'save_crm must not persist a hardcoded score').toBe(true);
-      expect(String(row.email || '')).not.toMatch(/@example\.com$/);
-
-      // Provenance: the tool source is explicit, and the row is not claimed verified.
-      expect(row.email_source).toBe('jin_tool_unverified');
-      expect(row.provenance_url ?? null).toBeNull();
-      expect(row.email_verified).toBe(0);
-      expect(row.verified_real).toBe(0);
+      // Plain chat text never keyword-hijacks into a tool (Jin is not a router).
+      expect(await dispatchJinCommand('Save Acme Corp leads to CRM', { db, userId: 7 })).toBeNull();
+      const result = await executeJinTool('save_crm', { lead: { company: 'Acme Corp' } }, { db, userId: 7, tenantId: 7 });
+      expect(result?.tool).toBe('save_crm');
+      expect(result.ok, 'unverified model row must be held, never saved').toBe(false);
+      expect(String(result.error)).toContain('unverified_provenance');
+      const n = db.prepare('SELECT COUNT(*) AS n FROM leads').get() as any;
+      expect(n.n, 'no lead row may be persisted without verified provenance').toBe(0);
     } finally {
       db.close();
     }
   });
 
-  it('(b) a persisted lead from the model path is never marked verified', async () => {
+  it('(b) verified-provenance save records provenance and is never marked verified', async () => {
     const db = makeToolDb();
     try {
-      const result = await dispatchJinCommand('Save jane.doe@acme.test at Acme Corp to CRM', { db, userId: 8 });
+      const result = await executeJinTool('save_crm', {
+        lead: { company: 'Acme Corp', email: 'jane.doe@acme.test' },
+        provenance: { sourceUrl: 'https://acme.test/team', verified: true, verificationId: 'ver-test-1' },
+      }, { db, userId: 8, tenantId: 8 });
       expect(result?.tool).toBe('save_crm');
+      expect(result.ok, JSON.stringify(result)).toBe(true);
       const leadId = (result as any)?.data?.leadId;
       expect(leadId).toBeTruthy();
       const row = db.prepare('SELECT * FROM leads WHERE lead_id = ?').get(leadId) as Record<string, any>;
       expect(row).toBeTruthy();
-
-      // A supplied address is stored as supplied, but nothing marks it verified:
-      // no fetch/MX check ran, so provenance must say so explicitly.
       expect(String(row.email || '')).toBe('jane.doe@acme.test');
+      // Provenance recorded; verification flags are not claimed by the tool.
+      expect(row.email_source).toBe('verified_provenance:ver-test-1');
+      expect(row.provenance_url).toBe('https://acme.test/team');
       expect(row.email_verified).toBe(0);
       expect(row.verified_real).toBe(0);
-      expect(row.email_source).toBe('jin_tool_unverified');
-      expect(row.provenance_url ?? null).toBeNull();
-      // The tool never invents a score to make the row look qualified.
+      expect(row.title === null || row.title === '').toBe(true);
+      expect(row.website === null || row.website === '').toBe(true);
       expect(row.lead_score === null || row.lead_score === undefined).toBe(true);
+      expect(row.tenant_id).toBe(8);
     } finally {
       db.close();
     }
@@ -185,7 +176,7 @@ describe('R-05 lead provenance', () => {
   });
 });
 
-describe('R-05 Gemini discovery prompt', () => {
+describe('R-05 Jin discovery prompt', () => {
   it('never labels ungrounded model knowledge as VERIFIED COMPANIES (from Google Search)', () => {
     const ungrounded = discoverySectionLabel(false);
     expect(ungrounded).not.toContain('VERIFIED COMPANIES (from Google Search)');

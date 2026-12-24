@@ -9,8 +9,8 @@ import Database from 'better-sqlite3';
  * failed migration never leaves a partial schema behind. Re-running is a
  * no-op: already-applied versions are skipped and reported as zero pending.
  *
- * This module is deliberately not wired into server.ts yet — the boot-time
- * DDL stays in place until a later lane removes it (scope of this lane).
+ * Wired into server.ts boot (P1-10): migrations run before the schema
+ * version is stamped; failure stops production boot, version unchanged.
  */
 
 export interface Migration {

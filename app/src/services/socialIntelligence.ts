@@ -19,7 +19,7 @@
  */
 
 
-import { getGenAI } from "./genaiClient.js";
+import { getJinModel } from "./userBrainClient.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -99,7 +99,7 @@ export async function mineSocialProfiles(
 ): Promise<SocialIntelligenceResult> {
   const emptyResult: SocialIntelligenceResult = { sources: [] };
 
-  const ai = getGenAI();
+  const ai = getJinModel();
 
   const domainHint = domain ? `Their website is ${domain}.` : "";
 
@@ -176,7 +176,7 @@ COMPANY_TIKTOK: [@handle or NOT_FOUND]`;
         return emptyResult;
       }
 
-      const parsed = parseGeminiResponse(text);
+      const parsed = parseJinResponse(text);
 
       // LinkedIn fallback via DuckDuckGo if the model didn't find one
       if (!parsed.linkedinUrl && name && company) {
@@ -221,7 +221,7 @@ COMPANY_TIKTOK: [@handle or NOT_FOUND]`;
 // Response parser
 // ---------------------------------------------------------------------------
 
-function parseGeminiResponse(text: string): SocialIntelligenceResult {
+function parseJinResponse(text: string): SocialIntelligenceResult {
   const sources: string[] = [];
   const result: SocialIntelligenceResult = { sources };
 

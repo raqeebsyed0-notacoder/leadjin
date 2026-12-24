@@ -13,6 +13,37 @@
  * scope for this lane.
  */
 
+/**
+ * Per-user storage namespace. User data keys are leadjin:u:<userId>:<key>
+ * so a second account on a shared browser never reads the first account's
+ * leads, profile or templates. Theme/language are device preferences and
+ * stay un-namespaced. NOTE (server follow-up): the session token still
+ * lives in localStorage because the API returns it in the body; moving it
+ * to an httpOnly cookie needs a server change and is not faked here.
+ */
+export function userStorageKey(userId: string | number, key: string): string {
+  return `leadjin:u:${userId}:${key}`;
+}
+
+const LEGACY_USER_KEYS = [
+  'leadjin_token', 'leadjin_user_id', 'leadjin_leads', 'leadjin_contacted',
+  'leadjin_company_profile', 'leadjin_gmail_email', 'leadjin_gmail_name',
+  'leadjin_autonomous', 'leadjin_selected_template', 'leadjin_onboarded',
+  'leadjin_hunt_job',
+];
+
+/** Logout/account-switch clear: every namespaced and legacy user key. */
+export function clearUserStorage(): void {
+  try {
+    const doomed: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && (k.startsWith('leadjin:u:') || LEGACY_USER_KEYS.includes(k))) doomed.push(k);
+    }
+    doomed.forEach((k) => localStorage.removeItem(k));
+  } catch { /* storage unavailable */ }
+}
+
 export class LeadJinApiError extends Error {
   readonly status: number;
   readonly code?: string;
@@ -90,7 +121,7 @@ export async function apiRequest<T = any>(
     body = JSON.stringify(body);
   }
 
-  const res = await fetch(url, { ...init, headers, body });
+  const res = await fetch(url, { ...init, headers, body, credentials: init.credentials ?? 'same-origin' });
   const parsed = await parseJson(res);
 
   if (!res.ok) {

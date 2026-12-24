@@ -5,7 +5,7 @@ process.env.LEADJIN_MONTHLY_CAP_USD = cap;
 process.env.LEADJIN_PROVIDER = mode === 'overbudget' ? 'gateway' : 'ollama';
 
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
-const { getGenAI } = await import('./src/services/genaiClient.js');
+const { getJinModel } = await import('./src/services/userBrainClient.js');
 
 const LEDGER = '/home/euphoria/euphoria-v2/work/leadjin/app/.leadjin/provider-ledger.json';
 if (mode === 'overbudget') {
@@ -26,8 +26,8 @@ if (mode === 'overbudget') {
   console.log('[overbudget] pre-charged ledger totalCostUsd=0.0199 (cap 0.02)');
 }
 
-const r = await getGenAI().models.generateContent({
-  model: 'gemini-2.5-flash',
+const r = await getJinModel().models.generateContent({
+  model: 'jin-2.5-flash',
   contents: 'Reply with a single word: VERIFIED',
 });
 

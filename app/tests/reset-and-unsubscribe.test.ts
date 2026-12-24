@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import request from 'supertest';
 import Database from 'better-sqlite3';
-import { createHmac } from 'crypto';
+import { createHash, createHmac } from 'crypto';
 import { resolve } from 'path';
 import { ADMIN_SECRET } from './admin-secret';
 // keyDerivation reads LEADJIN_ADMIN_SECRET when it is first loaded, so the
@@ -19,8 +19,8 @@ async function tokenLinks(): Promise<TokenLinks> {
  *
  * (a) POST /api/auth/forgot must hand back a reset URL whose path is the reset
  *     handler, and GET of that path must not be the SPA shell.
- * (b) The public GET /unsubscribe with a valid HMAC token must withdraw consent
- *     through the same suppression the token-gated /api/unsubscribe uses.
+ * (b) GET /unsubscribe must not mutate (prefetch-safe); POST confirmation
+ *     withdraws consent as hash-only suppression (zero retention).
  * (c) The same URL with a bad token must not suppress anything.
  * (d) After unsubscribe, queueing mail to that address must be refused, not
  *     accepted into a queue that would deliver it anyway.
@@ -30,12 +30,12 @@ async function tokenLinks(): Promise<TokenLinks> {
  * queued and the refused branches.
  */
 
-const API_URL = process.env.API_URL || 'http://localhost:3191';
+const API_URL = process.env.LEADJIN_TEST_API_URL || process.env.API_URL || 'http://localhost:3191';
 // The harness (tests/global-setup.ts) starts the throwaway server with
 // DATABASE_PATH=<app>/data/test-gate1.db. Open THAT database, never a path
 // private to the author.
 const DB_PATH =
-  process.env.TEST_DB_PATH ||
+  process.env.LEADJIN_TEST_DB_PATH || process.env.TEST_DB_PATH ||
   process.env.DATABASE_PATH ||
   resolve(__dirname, '../data/test-gate1.db');
 
@@ -71,6 +71,27 @@ function queueRows(toEmail: string): Array<Record<string, any>> {
   }
 }
 
+async function decryptQueueBody(body: string): Promise<string> {
+  // P1-03: system-mail bodies are ciphertext at rest (enc:v1:...); the raw
+  // reset token must not be readable from the queue row. Decrypt in memory
+  // with the same admin-secret derivation the worker uses.
+  expect(body.startsWith('enc:v1:'), 'queued reset body must be encrypted at rest').toBe(true);
+  expect(body).not.toContain('reset=');
+  const { createDecipheriv, scryptSync } = await import('crypto');
+  const [ivHex, tagHex, cipherHex] = body.slice('enc:v1:'.length).split(':');
+  const decipher = createDecipheriv('aes-256-gcm', scryptSync(ADMIN_SECRET, 'salt', 32), Buffer.from(ivHex, 'hex'));
+  decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
+  return decipher.update(cipherHex, 'hex', 'utf8') + decipher.final('utf8');
+}
+
+function suppressionHashRow(db: Database.Database, email: string): any {
+  // Zero retention: suppression is hash+date only, never a plain address row.
+  const hash = createHash('sha256').update(`leadjin-suppression:${email.trim().toLowerCase()}`).digest('hex');
+  const plain = db.prepare('SELECT 1 FROM suppression_list WHERE email = ?').get(email);
+  expect(plain, 'plain suppression_list row must never be written').toBeUndefined();
+  return db.prepare('SELECT email_hash FROM suppression_hashes WHERE email_hash = ?').get(hash);
+}
+
 function resetUrlFromBody(body: string): URL {
   const match = body.match(/href="([^"]*?reset=[^"]*)"/);
   expect(match, `queued body carries no reset link: ${body}`).not.toBeNull();
@@ -99,7 +120,7 @@ describe('R-03 reset link and unsubscribe', () => {
     expect(rows.length, 'forgot must leave a queue row').toBeGreaterThan(0);
     const row = rows[0];
 
-    const resetUrl = resetUrlFromBody(String(row.body));
+    const resetUrl = resetUrlFromBody(await decryptQueueBody(String(row.body)));
     expect(resetUrl.pathname, `reset URL pointed at ${resetUrl.pathname}`).toBe('/api/auth/reset');
     expect(resetUrl.searchParams.get('reset'), 'reset URL must carry the token').toBeTruthy();
 
@@ -136,7 +157,12 @@ describe('R-03 reset link and unsubscribe', () => {
     // cannot send. Both branches are pinned: queued-and-sendable, or refused
     // with a FAILED row and a transport error.
     if (res.status === 200) {
-      expect(row.status).toBe('PENDING');
+      // Queued, or already attempted by the worker and explicitly FAILED
+      // with a transport error (harness has no SMTP/AgentMail transport).
+      expect(['PENDING', 'FAILED']).toContain(row.status);
+      if (row.status === 'FAILED') {
+        expect(String(row.last_error || '')).toMatch(/SMTP|transport|AgentMail|mail/i);
+      }
     } else {
       expect(res.status).toBe(503);
       expect(String(res.body?.error || res.body?.message)).toMatch(/transport|deliver/i);
@@ -145,131 +171,85 @@ describe('R-03 reset link and unsubscribe', () => {
     }
   });
 
-  it('b) GET /unsubscribe with a valid HMAC token returns 200 and suppresses the address', async () => {
+  it('b) GET /unsubscribe does not mutate; POST confirmation suppresses (hash only)', async () => {
     const user = await registerUser();
-    // Create a lead for the address through the real write path so the
-    // do_not_contact assertion is about a real lead row, not a bare string.
     const sync = await request(API_URL)
       .post('/api/leads/sync')
       .set(auth(user.token))
-      .send({
-        leads: [
-          {
-            lead_id: `r03-lead-${unique()}`,
-            name: 'R03 Lead',
-            title: 'CTO',
-            company: 'Acme R03',
-            email: user.email,
-            lead_score: 70,
-          },
-        ],
-      });
+      .send({ leads: [{ lead_id: `r03-lead-${unique()}`, name: 'R03 Lead', title: 'CTO', company: 'Acme R03', email: user.email, lead_score: 70 }] });
     expect(sync.status, `lead sync -> ${sync.status} ${JSON.stringify(sync.body)}`).toBe(200);
-
     const email = user.email;
-    const res = await request(API_URL)
-      .get('/unsubscribe')
-      .query({ email, token: await validUnsubscribeToken(email) });
-
-    expect(res.status, `GET /unsubscribe -> ${res.status} ${JSON.stringify(res.body)}`).toBe(200);
-    expect(String(res.headers['content-type'])).toContain('text/html');
-    expect(String(res.text)).toMatch(/unsubscrib/i);
-
-    const db = openDb();
+    const token = await validUnsubscribeToken(email);
+    // Prefetch/scanner GET must never withdraw consent.
+    const got = await request(API_URL).get('/unsubscribe').query({ email, token });
+    expect(got.status, `GET /unsubscribe -> ${got.status}`).toBe(200);
+    expect(String(got.headers['content-type'])).toContain('text/html');
+    let db = openDb();
     try {
       const lead = db.prepare('SELECT do_not_contact FROM leads WHERE email = ?').get(email) as any;
-      expect(Number(lead?.do_not_contact), `do_not_contact for ${email} = ${lead?.do_not_contact}`).toBe(1);
-      const suppression = db
-        .prepare('SELECT reason, source FROM suppression_list WHERE email = ?')
-        .get(email) as any;
-      expect(suppression, `suppression_list has no row for ${email}`).toBeTruthy();
-      expect(suppression.reason).toBe('unsubscribed');
-    } finally {
-      db.close();
-    }
+      expect(Number(lead?.do_not_contact ?? 0), 'GET must not set do_not_contact').toBe(0);
+      expect(suppressionHashRow(db, email), 'GET must not suppress').toBeUndefined();
+    } finally { db.close(); }
+    const posted = await request(API_URL).post('/api/unsubscribe').send({ email, token });
+    expect(posted.status, `POST /api/unsubscribe -> ${posted.status} ${JSON.stringify(posted.body)}`).toBe(200);
+    db = openDb();
+    try {
+      const lead = db.prepare('SELECT do_not_contact FROM leads WHERE email = ?').get(email) as any;
+      expect(Number(lead?.do_not_contact)).toBe(1);
+      expect(suppressionHashRow(db, email), 'POST must write hash-only suppression').toBeTruthy();
+    } finally { db.close(); }
   });
 
-  it('c) the same unsubscribe URL with a bad token does not suppress', async () => {
+  it('c) a bad token does not suppress on GET or POST', async () => {
     const user = await registerUser();
     const email = user.email;
-    const res = await request(API_URL)
-      .get('/unsubscribe')
-      .query({ email, token: '0'.repeat(16) });
-
-    expect(res.status, `bad token -> ${res.status} ${JSON.stringify(res.body)}`).toBe(400);
-
+    const got = await request(API_URL).get('/unsubscribe').query({ email, token: '0'.repeat(16) });
+    expect(got.status).toBe(400);
+    const posted = await request(API_URL).post('/api/unsubscribe').send({ email, token: '0'.repeat(16) });
+    expect(posted.status).toBe(400);
     const db = openDb();
     try {
-      const suppression = db.prepare('SELECT 1 FROM suppression_list WHERE email = ?').get(email);
-      expect(suppression, 'a bad token must not add a suppression row').toBeUndefined();
-      const lead = db.prepare('SELECT do_not_contact FROM leads WHERE email = ?').get(email) as any;
-      expect(Number(lead?.do_not_contact ?? 0)).toBe(0);
-    } finally {
-      db.close();
-    }
+      expect(suppressionHashRow(db, email)).toBeUndefined();
+    } finally { db.close(); }
   });
 
-  it('d) after unsubscribe, queueing mail to that address is refused', async () => {
+  it('d) after unsubscribe, queueing mail to that address is refused 409', async () => {
     const user = await registerUser();
     const email = user.email;
-    const unsub = await request(API_URL)
-      .get('/unsubscribe')
-      .query({ email, token: await validUnsubscribeToken(email) });
+    const unsub = await request(API_URL).post('/api/unsubscribe')
+      .send({ email, token: await validUnsubscribeToken(email) });
     expect(unsub.status).toBe(200);
-
     const before = queueRows(email).length;
     const res = await request(API_URL)
       .post('/api/email/queue')
       .set(auth(user.token))
-      .send({
-        to_email: email,
-        subject: 'R-03 must not be queued',
-        body: '<p>this address unsubscribed</p>',
-      });
-
+      .send({ to_email: email, subject: 'R-03 must not be queued', body: '<p>this address unsubscribed</p>' });
     expect(res.status, `queue to an unsubscribed address -> ${res.status} ${JSON.stringify(res.body)}`).toBe(409);
     expect(queueRows(email).length, 'no queue row may be created for a suppressed address').toBe(before);
   });
 
-  it('e) a production-minted unsubscribe link unsubscribes its own address and not another (D1/D2 over HTTP)', async () => {
+  it('e) a production-minted link unsubscribes its own address and not another (POST)', async () => {
     const user = await registerUser();
     const email = user.email;
     const other = `r03-other-${unique()}@example.test`;
-
-    // The same helper the email footer uses to build its link (unsubscribeUrl
-    // -> mintUnsubscribeToken). The footer itself is applied by the email
-    // worker at send time, so an offline queued row does not carry it; the
-    // builder is unit-tested in l1-4b-token-and-key-fix.test.ts and this test
-    // proves the route accepts that token and binds it to the address.
     const ownToken = await validUnsubscribeToken(email);
     const otherToken = await validUnsubscribeToken(other);
-
-    expect(ownToken, 'the token must be the full 64-hex MAC, not the retired 16-hex truncated key').toMatch(/^[0-9a-f]{64}$/);
-    expect(ownToken, 'tokens must differ across addresses').not.toBe(otherToken);
-
-    const own = await request(API_URL).get('/unsubscribe').query({ email, token: ownToken });
-    expect(own.status, `GET /unsubscribe with the minted link -> ${own.status} ${JSON.stringify(own.body)}`).toBe(200);
-
-    const swapped = await request(API_URL).get('/unsubscribe').query({ email: other, token: ownToken });
+    expect(ownToken).toMatch(/^[0-9a-f]{64}$/);
+    expect(ownToken).not.toBe(otherToken);
+    const own = await request(API_URL).post('/api/unsubscribe').send({ email, token: ownToken });
+    expect(own.status).toBe(200);
+    const swapped = await request(API_URL).post('/api/unsubscribe').send({ email: other, token: ownToken });
     expect(swapped.status, "a link minted for A must not unsubscribe B").toBe(400);
-
-    const db = openDb();
+    let db = openDb();
     try {
-      expect(db.prepare('SELECT 1 FROM suppression_list WHERE email = ?').get(email), 'A must be suppressed by its own link').toBeTruthy();
-      expect(db.prepare('SELECT 1 FROM suppression_list WHERE email = ?').get(other), 'B must not be suppressed by A\'s link').toBeUndefined();
-    } finally {
-      db.close();
-    }
-
-    // B's own token still works for B.
-    const bOwn = await request(API_URL).get('/unsubscribe').query({ email: other, token: otherToken });
-    expect(bOwn.status, `GET /unsubscribe with B's own link -> ${bOwn.status} ${JSON.stringify(bOwn.body)}`).toBe(200);
-
-    const db2 = openDb();
+      expect(suppressionHashRow(db, email), 'A must be suppressed by its own link').toBeTruthy();
+      expect(suppressionHashRow(db, other), "B must not be suppressed by A's link").toBeUndefined();
+    } finally { db.close(); }
+    const bOwn = await request(API_URL).post('/api/unsubscribe').send({ email: other, token: otherToken });
+    expect(bOwn.status).toBe(200);
+    db = openDb();
     try {
-      expect(db2.prepare('SELECT 1 FROM suppression_list WHERE email = ?').get(other), 'B must be suppressed by its own link').toBeTruthy();
-    } finally {
-      db2.close();
-    }
+      expect(suppressionHashRow(db, other), 'B must be suppressed by its own link').toBeTruthy();
+    } finally { db.close(); }
   });
 });

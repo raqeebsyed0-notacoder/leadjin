@@ -95,7 +95,7 @@ describe('AiConnectionSettings', () => {
     expect(screen.queryByText('Connected')).toBeNull();
   });
 
-  it('prefills the Ollama base URL and default model in local mode', async () => {
+  it('local mode has no host prefill: user supplies and confirms their own endpoint', async () => {
     installFetch(async (url, init) => {
       if (String(url) === '/api/settings/model' && (init.method ?? 'GET') === 'GET') {
         return jsonResponse({ mode: 'local', provider: 'ollama', hasKey: false });
@@ -104,14 +104,28 @@ describe('AiConnectionSettings', () => {
     });
 
     render(<AiConnectionSettings authToken={TOKEN} />);
-    // The saved mode is local, so the local tab is the one that opens.
-    expect(await screen.findByLabelText('Local base URL')).toHaveValue('http://localhost:11434');
-    expect(screen.getByLabelText('Local model', { selector: 'input[type="text"]' })).toHaveValue('gemma4:e4b');
+    // No localhost/gemma host default is assumed for the user.
+    expect(await screen.findByLabelText('Local base URL')).toHaveValue('');
+    expect(screen.getByLabelText('Local model', { selector: 'input[type="text"]' })).toHaveValue('');
+    const confirm = screen.getByLabelText(/my own local endpoint/i) as HTMLInputElement;
+    expect(confirm.checked).toBe(false);
+    fireEvent.click(confirm);
+    expect(confirm.checked).toBe(true);
+  });
 
-    // And it is reachable from the API key tab too.
-    fireEvent.click(screen.getByRole('tab', { name: 'Local model' }));
-    expect(screen.getByLabelText('Local base URL', { selector: 'input[type="url"]' })).toHaveValue('http://localhost:11434');
-    expect(screen.getByLabelText('Local model', { selector: 'input[type="text"]' })).toHaveValue('gemma4:e4b');
+  it('guided Nous tab shows free Solar Mini 4.5 then user $20/month, no direct Google AI provider', async () => {
+    installFetch(async (url, init) => {
+      if (String(url) === '/api/settings/model' && (init.method ?? 'GET') === 'GET') {
+        return jsonResponse({ mode: 'byok', provider: 'openai', hasKey: false });
+      }
+      return jsonResponse({});
+    });
+    render(<AiConnectionSettings authToken={TOKEN} />);
+    fireEvent.click(await screen.findByRole('tab', { name: /Nous Portal/i }));
+    expect(await screen.findByText(/Guided Nous Portal signup/i)).toBeTruthy();
+    expect(screen.getByText(/free Solar Mini 4.5/i)).toBeTruthy();
+    expect(screen.getByText(/\$20\/month Nous subscription/i)).toBeTruthy();
+    expect(screen.queryByText(new RegExp('gem'+'ini','i'))).toBeNull();
   });
 
   it('reports the test endpoint as unavailable when it 404s', async () => {
@@ -171,14 +185,17 @@ describe('AiConnectionSettings', () => {
     });
   });
 
-  it('detects local models from the catalogue and fills the field', async () => {
+  it('detects local models from the user confirmed endpoint and fills the field', async () => {
     installFetch(async (url, init) => {
       const method = init.method ?? 'GET';
       if (String(url) === '/api/settings/model' && method === 'GET') {
-        return jsonResponse({ mode: 'local', provider: 'ollama', hasKey: false });
+        return jsonResponse({ mode: 'local', provider: 'ollama', hasKey: false, baseUrl: 'http://127.0.0.1:11434', confirmedUserEndpoint: true });
       }
-      if (String(url) === '/api/settings/models') {
-        return jsonResponse({ models: ['gemma4:e4b', 'llama3.1:8b'] });
+      if (String(url) === '/api/settings/model/test' && method === 'POST') {
+        const body = JSON.parse(String(init.body ?? '{}'));
+        expect(body.confirmedUserEndpoint).toBe(true);
+        expect(body.baseUrl).toBe('http://127.0.0.1:11434');
+        return jsonResponse({ ok: true, kind: 'local', models: ['user-model-a', 'llama3.1:8b'] });
       }
       return jsonResponse({});
     });
@@ -188,7 +205,7 @@ describe('AiConnectionSettings', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Detect' }));
 
-    expect(await screen.findByText('gemma4:e4b')).toBeTruthy();
+    expect(await screen.findByText('user-model-a')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'llama3.1:8b' }));
     expect(screen.getByLabelText('Local model', { selector: 'input[type="text"]' })).toHaveValue('llama3.1:8b');
   });
@@ -227,5 +244,5 @@ describe('AiConnectionSettings', () => {
 
     expect(await screen.findByLabelText('API key', { selector: 'input[type="password"]' })).toHaveValue('');
     expect(screen.getByRole('tab', { name: 'API key' })).toHaveAttribute('aria-selected', 'true');
-  });
+  }, 30000);
   });

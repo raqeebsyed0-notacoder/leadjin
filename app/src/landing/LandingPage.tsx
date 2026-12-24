@@ -133,7 +133,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterApp }) => {
         <CTASection t={t} onCtaClick={onEnterApp} />
       </main>
 
-      <Footer t={t} />
+      <Footer t={t} darkMode={darkMode} />
     </div>
   );
 };

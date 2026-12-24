@@ -4,7 +4,7 @@ import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { Clock, Mail, Linkedin, GripVertical, Zap } from 'lucide-react';
 import { toArabicNumerals } from '../utils/format';
-import type { LeadjinLead } from '../services/geminiService';
+import type { LeadjinLead } from '../services/leadGeneration';
 
 interface SortableLeadCardProps {
   lead: LeadjinLead;

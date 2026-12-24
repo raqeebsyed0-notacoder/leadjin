@@ -24,24 +24,24 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, KeyRound, Loader2, Save, Search, Server } from 'lucide-react';
 import { i18n } from '../services/i18n';
-import { ProviderHealthPanel } from './ProviderHealth';
 import { EmptyState } from './EmptyState';
 import { api } from '@/src/api/client';
 
-export type ModelMode = 'byok' | 'local';
+export type ModelMode = 'nous' | 'byok' | 'local';
 
 export type Provider =
   | 'nous'
   | 'openai'
   | 'openrouter'
-  | 'anthropic'
   | 'together'
   | 'nvidia'
   | 'custom';
 
 export interface ModelSettingsStatus {
-  mode: ModelMode;
+  mode: ModelMode | string;
   provider?: string;
+  baseUrl?: string;
+  model?: string;
   hasKey?: boolean;
   updatedAt?: string;
 }
@@ -57,8 +57,10 @@ export interface AiConnectionSettingsProps {
   authToken: string;
 }
 
-const LOCAL_BASE_URL = 'http://localhost:11434';
-const LOCAL_MODEL = 'gemma4:e4b';
+const LOCAL_BASE_URL = ''; // user supplies + confirms their own endpoint; no host default
+const LOCAL_MODEL = '';
+const NOUS_BASE_URL = 'https://inference-api.nousresearch.com/v1';
+const NOUS_FREE_MODEL = 'Solar Mini 4.5';
 
 interface ProviderOption {
   value: Provider;
@@ -67,20 +69,23 @@ interface ProviderOption {
   defaultBaseUrl: string;
 }
 
+// Canonical caller providers only (mirrors userBrainClient PROVIDER_DEFAULTS).
+// No direct Google AI, no gateway, no founder provider.
 const PROVIDERS: ProviderOption[] = [
-  { value: 'nous', labelKey: 'aiProviderNous', defaultBaseUrl: 'https://inference-api.nousresearch.com/v1' },
-  { value: 'openai', labelKey: 'aiProviderOpenai', defaultBaseUrl: 'https://api.openai.com/v1' },
   { value: 'openrouter', labelKey: 'aiProviderOpenrouter', defaultBaseUrl: 'https://openrouter.ai/api/v1' },
-  { value: 'anthropic', labelKey: 'aiProviderAnthropic', defaultBaseUrl: 'https://api.anthropic.com/v1' },
   { value: 'together', labelKey: 'aiProviderTogether', defaultBaseUrl: 'https://api.together.xyz/v1' },
   { value: 'nvidia', labelKey: 'aiProviderNvidia', defaultBaseUrl: 'https://integrate.api.nvidia.com/v1' },
+  { value: 'openai', labelKey: 'aiProviderOpenai', defaultBaseUrl: 'https://api.openai.com/v1' },
   { value: 'custom', labelKey: 'aiProviderCustom', defaultBaseUrl: '' },
 ];
 
 const providerOption = (value: Provider): ProviderOption =>
   PROVIDERS.find((option) => option.value === value) ?? PROVIDERS[PROVIDERS.length - 1];
 
-const providerLabel = (value: Provider): string => i18n.t(providerOption(value).labelKey);
+const providerLabel = (value: Provider): string => {
+  const label = i18n.t(providerOption(value).labelKey);
+  return label === providerOption(value).labelKey ? String(value) : label;
+};
 
 /** Accepts the catalogue's several plausible shapes and returns model ids. */
 function extractModelIds(data: unknown): string[] {
@@ -122,15 +127,18 @@ const inputClass =
 const labelClass = 'type-caption font-bold uppercase tracking-widest opacity-40 block mb-2';
 
 export default function AiConnectionSettings({ authToken }: AiConnectionSettingsProps) {
-  const [mode, setMode] = useState<ModelMode>('byok');
+  const [mode, setMode] = useState<ModelMode>('nous');
   const [provider, setProvider] = useState<Provider>('openai');
   const [baseUrl, setBaseUrl] = useState(providerOption('openai').defaultBaseUrl);
   const [model, setModel] = useState('');
+  const [nousModel, setNousModel] = useState(NOUS_FREE_MODEL);
+  const [savedStatus, setSavedStatus] = useState<ModelSettingsStatus | null>(null);
   const [apiKey, setApiKey] = useState('');
   const [keySaved, setKeySaved] = useState(false);
 
   const [localBaseUrl, setLocalBaseUrl] = useState(LOCAL_BASE_URL);
   const [localModel, setLocalModel] = useState(LOCAL_MODEL);
+  const [confirmedUserEndpoint, setConfirmedUserEndpoint] = useState(false);
   const [detectedModels, setDetectedModels] = useState<string[] | null>(null);
   const [detectError, setDetectError] = useState<string | null>(null);
   const [detecting, setDetecting] = useState(false);
@@ -150,26 +158,31 @@ export default function AiConnectionSettings({ authToken }: AiConnectionSettings
     (async () => {
       try {
         const data = (await api.get('/api/settings/model')) as ModelSettingsStatus | null;
-        if (cancelled || !data || typeof data !== 'object') return;
-
-        const nextMode: ModelMode = data.mode === 'local' ? 'local' : 'byok';
-        setMode(nextMode);
-
-        if (nextMode === 'byok') {
-          const savedProvider = typeof data.provider === 'string' && data.provider
-            ? (data.provider as Provider)
-            : 'openai';
+        if (cancelled || !data || typeof data !== 'object') { if (!cancelled) setMode('nous'); return; }
+        setSavedStatus(data);
+        if (data.provider === 'nous' || data.mode === 'nous') {
+          setMode('nous');
+          if (data.model) setNousModel(data.model);
+          setKeySaved(data.hasKey === true);
+        } else if (data.mode === 'local') {
+          setMode('local');
+          setKeySaved(false);
+          if (data.baseUrl) setLocalBaseUrl(data.baseUrl);
+          if (data.model) setLocalModel(data.model);
+          if ((data as any).confirmedUserEndpoint) setConfirmedUserEndpoint(true);
+        } else if (data.hasKey || data.provider) {
+          setMode('byok');
+          const savedProvider = (data.provider || 'openai') as Provider;
           const known = PROVIDERS.some((option) => option.value === savedProvider);
           setProvider(known ? savedProvider : 'custom');
-          setBaseUrl(known ? providerOption(savedProvider).defaultBaseUrl : '');
+          setBaseUrl(data.baseUrl || (known ? providerOption(savedProvider).defaultBaseUrl : ''));
+          if (data.model) setModel(data.model);
           setKeySaved(data.hasKey === true);
         } else {
-          setKeySaved(false);
-          setLocalBaseUrl(LOCAL_BASE_URL);
-          setLocalModel(LOCAL_MODEL);
+          setMode('nous');
         }
       } catch {
-        // Unreachable on first run: stay on the defaults rather than block the screen.
+        if (!cancelled) setMode('nous');
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -182,17 +195,22 @@ export default function AiConnectionSettings({ authToken }: AiConnectionSettings
 
   const buildBody = useCallback(
     () =>
-      mode === 'byok'
-        ? { mode: 'byok' as const, provider, baseUrl, model: model.trim() }
-        : { mode: 'local' as const, baseUrl: localBaseUrl.trim(), model: localModel.trim() },
-    [mode, provider, baseUrl, model, localBaseUrl, localModel],
+      mode === 'nous'
+        ? { mode: 'byok' as const, provider: 'nous', baseUrl: NOUS_BASE_URL, model: nousModel.trim() }
+        : mode === 'byok'
+          ? { mode: 'byok' as const, provider, baseUrl, model: model.trim() }
+          : { mode: 'local' as const, baseUrl: localBaseUrl.trim(), model: localModel.trim(), confirmedUserEndpoint },
+    [mode, provider, baseUrl, model, nousModel, localBaseUrl, localModel, confirmedUserEndpoint],
   );
 
   const save = async () => {
     setError(null);
     setNotice(null);
 
-    if (mode === 'byok') {
+    if (mode === 'nous') {
+      if (!nousModel.trim()) { setError(i18n.t('aiModelRequired')); return; }
+      if (!apiKey.trim() && !keySaved) { setError(i18n.t('aiKeyRequired')); return; }
+    } else if (mode === 'byok') {
       if (!model.trim()) {
         setError(i18n.t('aiModelRequired'));
         return;
@@ -203,6 +221,9 @@ export default function AiConnectionSettings({ authToken }: AiConnectionSettings
         setError(i18n.t('aiKeyRequired'));
         return;
       }
+    } else if (!localBaseUrl.trim() || !confirmedUserEndpoint) {
+      setError('Supply your own local endpoint and confirm it is yours. Host models are never used.');
+      return;
     } else if (!localModel.trim()) {
       setError(i18n.t('aiModelRequired'));
       return;
@@ -210,11 +231,12 @@ export default function AiConnectionSettings({ authToken }: AiConnectionSettings
 
     setSaving(true);
     try {
-      const body = mode === 'byok'
-        ? { ...buildBody(), apiKey: apiKey.trim() }
-        : buildBody();
+      const body = mode === 'local'
+        ? buildBody()
+        : { ...buildBody(), ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}) };
       await api.put('/api/settings/model', body);
-      setKeySaved(true);
+      setSavedStatus({ ...buildBody(), hasKey: mode !== 'local' });
+      setKeySaved(mode !== 'local');
       setApiKey(''); // The key stays on the server; never keep it in the field.
       setNotice(i18n.t('aiSaveSuccess'));
     } catch (err: any) {
@@ -234,7 +256,7 @@ export default function AiConnectionSettings({ authToken }: AiConnectionSettings
     try {
       let data: ModelTestResult | null = null;
       try {
-        data = await api.post('/api/settings/model/test', buildBody());
+        data = await api.post('/api/settings/model/test', { ...buildBody(), ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}) });
       } catch (err: any) {
         if (err.status === 404 || err.status === 405) {
           setTestUnavailable(true);
@@ -266,7 +288,12 @@ export default function AiConnectionSettings({ authToken }: AiConnectionSettings
     setDetectError(null);
     setDetectedModels(null);
     try {
-      const data: unknown = await api.get('/api/settings/models');
+      // Detect probes the user's own confirmed endpoint through the test
+      // route, which returns its model list. The provider catalogue is not
+      // a local model list and is never used as one.
+      const data: unknown = await api.post('/api/settings/model/test', {
+        mode: 'local', baseUrl: localBaseUrl.trim(), model: localModel.trim(), confirmedUserEndpoint,
+      });
       const ids = extractModelIds(data);
       if (ids.length === 0) {
         setDetectedModels([]);
@@ -427,6 +454,33 @@ export default function AiConnectionSettings({ authToken }: AiConnectionSettings
     </div>
   );
 
+  const isAr = (i18n as any).locale === 'ar';
+  const nousPanel = (
+    <div className="glass p-6 md:p-8 rounded-[24px] space-y-6">
+      <div className="space-y-2">
+        <h4 className="text-base font-bold">{isAr ? 'التسجيل الموجّه في Nous Portal' : 'Guided Nous Portal signup'}</h4>
+        <ol className="list-decimal ms-5 space-y-2 text-sm opacity-80 leading-relaxed">
+          <li>{isAr ? 'أنشئ حسابك الخاص في Nous Portal.' : 'Create your own Nous Portal account.'} <a className="text-app-accent underline" href="https://portal.nousresearch.com" target="_blank" rel="noopener noreferrer">{isAr ? 'افتح Nous Portal' : 'Open Nous Portal'}</a></li>
+          <li>{isAr ? 'ابدأ على نموذج Solar Mini 4.5 المجاني وجرّب Jin بعميل محتمل مجاني.' : 'Start on the free Solar Mini 4.5 model and prove Jin with a free lead.'}</li>
+          <li>{isAr ? 'عندما تقتنع، اشترك بنفسك في Nous مقابل $20 شهرياً لنموذج أقوى. يعمل Jin على اشتراكك أنت.' : 'When satisfied, take your own $20/month Nous subscription for a stronger model. Jin runs on your subscription, never the founder\'s.'}</li>
+          <li>{isAr ? 'الصق مفتاح Nous الخاص بك هنا، ثم اختبر واحفظ.' : 'Paste your own Nous key here, then test and save.'}</li>
+        </ol>
+        {keySaved && mode === 'nous' && <p className="type-caption u-text-success font-bold uppercase tracking-widest">{i18n.t('aiKeySaved')}</p>}
+      </div>
+      <div className="space-y-2">
+        <label className={labelClass} htmlFor="ai-nous-model">{i18n.t('aiModelLabel')}</label>
+        <input id="ai-nous-model" type="text" value={nousModel} onChange={(e) => { setNousModel(e.target.value); setTestResult(null); }} className={`${inputClass} font-mono`} />
+        <p className="type-caption opacity-40">{isAr ? 'النموذج المجاني للبداية: Solar Mini 4.5. عدّله إلى معرف النموذج الدقيق في حسابك إن اختلف.' : 'Free starting model: Solar Mini 4.5. Edit to the exact model id in your Nous account if it differs.'}</p>
+      </div>
+      <div className="space-y-2">
+        <label className={labelClass} htmlFor="ai-nous-key">{i18n.t('aiApiKeyFieldLabel')}</label>
+        <input id="ai-nous-key" type="password" autoComplete="new-password" value={apiKey} onChange={(e) => { setApiKey(e.target.value); setTestResult(null); }} placeholder={i18n.t('aiApiKeyPlaceholder')} className={`${inputClass} font-mono`} />
+      </div>
+      {testPanel}
+      {actions}
+    </div>
+  );
+
   const localPanel = (
     <div className="glass p-6 md:p-8 rounded-[24px] space-y-6">
       <div className="space-y-2">
@@ -440,6 +494,11 @@ export default function AiConnectionSettings({ authToken }: AiConnectionSettings
           className={`${inputClass} font-mono`}
         />
         <p className="type-caption opacity-40 leading-relaxed">{i18n.t('aiLocalHint')}</p>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" checked={confirmedUserEndpoint}
+            onChange={(event) => { setConfirmedUserEndpoint(event.target.checked); setTestResult(null); }} />
+          <span>This is my own local endpoint</span>
+        </label>
       </div>
 
       <div className="space-y-2">
@@ -524,9 +583,26 @@ export default function AiConnectionSettings({ authToken }: AiConnectionSettings
         <p className="type-caption opacity-40 leading-relaxed max-w-2xl">{i18n.t('aiSectionSubtitle')}</p>
       </div>
 
-      <ProviderHealthPanel />
+      <div role="status" className="glass p-4 rounded-2xl text-sm">
+        {savedStatus && (savedStatus.hasKey || savedStatus.mode === 'local')
+          ? `${isAr ? 'متصل عبر' : 'Connected via'} ${savedStatus.provider || savedStatus.mode}${savedStatus.model ? ` · ${savedStatus.model}` : ''}`
+          : (isAr ? 'غير متصل بعد. اربط Nous أو مفتاح API أو نموذجاً محلياً لتشغيل Jin.' : 'Not connected yet. Connect Nous, an API key, or a local model to run Jin.')}
+      </div>
 
-      <div role="tablist" aria-label={i18n.t('aiTabsLabel')} className="grid grid-cols-1 sm:grid-cols-2 gap-1 p-1 glass rounded-2xl">
+      <div role="tablist" aria-label={i18n.t('aiTabsLabel')} className="grid grid-cols-1 sm:grid-cols-3 gap-1 p-1 glass rounded-2xl">
+        <button
+          type="button"
+          role="tab"
+          id="ai-tab-nous"
+          aria-selected={mode === 'nous'}
+          aria-controls="ai-panel-nous"
+          onClick={() => { setMode('nous'); setTestResult(null); }}
+          className={`px-4 py-3 rounded-xl text-sm font-bold transition-all flex items-center justify-center gap-2 ${
+            mode === 'nous' ? 'bg-app-accent text-app-bg shadow-sm' : 'opacity-60 hover:opacity-100'
+          }`}
+        >
+          <KeyRound size={16} /> Nous Portal
+        </button>
         <button
           type="button"
           role="tab"
@@ -555,7 +631,11 @@ export default function AiConnectionSettings({ authToken }: AiConnectionSettings
         </button>
       </div>
 
-      {mode === 'byok' ? (
+      {mode === 'nous' ? (
+        <div role="tabpanel" id="ai-panel-nous" aria-labelledby="ai-tab-nous" tabIndex={0} className="focus:outline-none">
+          {nousPanel}
+        </div>
+      ) : mode === 'byok' ? (
         <div
           role="tabpanel"
           id="ai-panel-byok"

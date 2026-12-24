@@ -139,7 +139,7 @@ function buildTestDb(): Database.Database {
       vision_2030_program TEXT,
       vision_2030_alignment TEXT,
       email_verified INTEGER DEFAULT 0,
-      email_source TEXT DEFAULT 'gemini',
+      email_source TEXT DEFAULT 'jin',
       do_not_contact INTEGER DEFAULT 0,
       stage_entered_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,

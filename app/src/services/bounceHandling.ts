@@ -3,10 +3,10 @@
  * suppression list (suppressionGate.ts), plus the bounded soft-bounce retry
  * counter.
  *
- * Routing rule: there is exactly one suppression list — suppression_list —
- * and every hard bounce, complaint and exhausted soft bounce is written to it
- * through suppress(). This module never opens a second list and never adds an
- * address to any other blocklist.
+ * Routing rule: there is exactly one suppression store — suppression_hashes
+ * (hash+date only, zero retention) — and every hard bounce, complaint and
+ * exhausted soft bounce is written to it through suppress(). Reason/source
+ * are returned to the caller, never retained with the address.
  *
  *   hard bounce  -> suppressed, reason 'hard_bounce', immediately
  *   complaint    -> suppressed, reason 'complaint', immediately

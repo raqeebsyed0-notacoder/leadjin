@@ -30,12 +30,23 @@ describe('Credits API Tests', () => {
     expect(res.body).toHaveProperty('transactions');
   });
 
-  // Test 4.3: New user should have 50 credits
-  it('4.3 - should have at least 50 credits for new user', async () => {
+  // Test 4.3: locked ideology — no founder-funded credit grant at signup.
+  // The free lead is the hunt proof before the paywall, not a credit wall
+  // grant; the exact free allowance is founder-held and not asserted here.
+  it('4.3 - new user starts at zero credits with no trial grant', async () => {
+    const email = `credits_${Date.now()}_${Math.random().toString(36).slice(2, 8)}@example.test`;
+    const reg = await request(API_URL).post('/api/auth/register')
+      .send({ email, password: `pw-${Date.now()}-Ab9!` });
+    expect(reg.status).toBe(200);
+    expect(reg.body?.token).toBeTruthy();
     const res = await request(API_URL)
       .get('/api/credits/balance')
-      .set('Authorization', `Bearer ${token}`);
+      .set('Authorization', `Bearer ${reg.body.token}`);
     expect(res.status).toBe(200);
-    expect(res.body.balance).toBeGreaterThanOrEqual(50);
+    expect(res.body.balance).toBe(0);
+    expect(res.body.used).toBe(0);
+    expect(res.body.total).toBe(0);
+    const types = (res.body.transactions ?? []).map((t: any) => t.type);
+    expect(types).not.toContain('trial_grant');
   });
 });

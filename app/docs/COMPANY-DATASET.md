@@ -1,3 +1,4 @@
+> RETIRED 2026-12-24 zero retention locked: no 6,700 companies database in LeadJin, no discovered business/personal data saved, only subscription data, user-space data, suppression hash exception. This document is historical and must not be used as product truth or claim.
 # LeadJin Company Dataset — Retrieval Contract
 
 ## What this dataset is

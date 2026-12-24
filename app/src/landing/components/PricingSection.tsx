@@ -32,13 +32,13 @@ export const PricingSection: React.FC<{ t: any; onCtaClick?: () => void }> = ({
               <div className="text-base font-semibold mb-1 text-app-text">{plan.name}</div>
               <div className="type-caption opacity-50 mb-4 text-app-text">{plan.tagline}</div>
 
-              <div className="flex items-baseline gap-1.5">
+              <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 min-w-0">
                 <span className="type-caption font-medium opacity-60">SAR</span>
                 <span className="text-[34px] font-light leading-none text-app-text">{plan.price}</span>
                 <span className="type-caption opacity-60">{t.common.perMonth}</span>
               </div>
               {plan.price !== '0' && plan.yearlyPrice !== plan.price && (
-                <div className="type-caption opacity-50 mt-1.5 text-app-text">
+                <div className="type-caption opacity-50 mt-1.5 text-app-text break-words">
                   {plan.yearlyPrice} {t.common.perMonth} · {t.common.billedYearly}
                 </div>
               )}

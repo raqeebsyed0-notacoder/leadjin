@@ -7,7 +7,7 @@
  * Design rules:
  *  - All external dependencies are injectable so unit tests can stub WATHQ
  *    while running the real enrich/signal/DB path.
- *  - WATHQ discovery (sector→CR numbers) is a BEST-EFFORT Gemini-grounded step;
+ *  - WATHQ discovery (sector→CR numbers) is a BEST-EFFORT Jin-grounded step;
  *    when WATHQ_ENABLED is not 'true' or WATHQ_CONSUMER_KEY is absent, the
  *    whole chain degrades gracefully and returns a clear "WATHQ key not set"
  *    error (never crashes).
@@ -21,7 +21,7 @@ import { randomUUID } from 'crypto';
 import { execFile } from 'child_process';
 import { resolveTinyfishBin } from './appPaths.js';
 import type Database from 'better-sqlite3';
-import { getGenAI } from './genaiClient.js';
+import { getJinModel } from './userBrainClient.js';
 import { tenantIdForUser } from './tenantContext.js';
 import { searchPlaces, getPlaceDetails } from './placesDiscovery.js';
 import { enrichContact, type ContactResult } from './contactEnrichment.js';
@@ -90,7 +90,7 @@ export interface CorroborationEntry {
   field: FieldKey | 'query';
 }
 
-/** One candidate company proposed by Gemini (no web access) */
+/** One candidate company proposed by Jin (no web access) */
 export interface Candidate {
   name: string;
   domain: string;
@@ -687,7 +687,7 @@ export interface OrchestratorDeps {
 // Step A: Discover candidate companies (NAME/DOMAIN) — never CR numbers,
 // never googleSearch (IMPL-SPEC Gap 1)
 //
-// Gemini has no web access: it proposes names and domains only. No URLs are
+// Jin has no web access: it proposes names and domains only. No URLs are
 // emitted here; the real evidence URLs come from the injectable fetch leg.
 // ---------------------------------------------------------------------------
 
@@ -758,7 +758,7 @@ async function discoverCompanies(
     console.warn(`[HuntOrchestrator] Places path unusable (${places.error}); falling back to model discovery`);
   }
   try {
-    const ai = getGenAI();
+    const ai = getJinModel();
     const prompt = `List ${count} real Saudi Arabian companies in the "${sector}" sector located in or near ${geo}.
 For each company, propose a company name and a primary domain (example.com).
 Do NOT emit any URLs — you have no web access and URLs would be manufactured.
@@ -784,7 +784,7 @@ NAME: <company name> | DOMAIN: <example.com>`;
     if (companies.length === 0) {
       return {
         companies: [],
-        error: `Gemini discovery returned no parseable company candidates. Response: ${text.slice(0, 200)}`,
+        error: `Jin discovery returned no parseable company candidates. Response: ${text.slice(0, 200)}`,
       };
     }
 
@@ -808,7 +808,7 @@ async function generateBuyingSignal(
   context?: Record<string, unknown>,
 ): Promise<BuyingSignal | null> {
   try {
-    const ai = getGenAI();
+    const ai = getJinModel();
     const ctxBlock = context && Object.keys(context).length
       ? `\n[CONTEXT]\n${JSON.stringify(context, null, 2)}\n[/CONTEXT]\n`
       : '';
@@ -1069,7 +1069,7 @@ export async function huntOrchestrate(
 
       // ── Assemble lead (Edit 2) ─────────────────────────────────────────────
       // Company name, domain, city, linkedin and email come ONLY from the
-      // public-source corroboration leg: candidates were proposed by Gemini
+      // public-source corroboration leg: candidates were proposed by Jin
       // (no web access), the real evidence URLs were fetched by
       // deps.corroboratePublicSources. Wathq is optional enrichment only and
       // never supplies a missing field (with no key, fetchWathqLead returns
@@ -1109,7 +1109,7 @@ export async function huntOrchestrate(
 
       // ── Assemble lead (Edit 2) ─────────────────────────────────────────────
       // Company name, domain, city, linkedin and email come ONLY from the
-      // public-source corroboration leg: candidates were proposed by Gemini
+      // public-source corroboration leg: candidates were proposed by Jin
       // (no web access), the real evidence URLs were fetched by
       // deps.corroboratePublicSources. Wathq is optional enrichment only and
       // never supplies a missing field (with no key, fetchWathqLead returns

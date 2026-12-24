@@ -4,7 +4,7 @@
 
 Lead Search (`POST /api/leads/harvest`) used to call a stub
 (`generateLeadjinLeads` in `src/services/leadService.js` returning `[]`) while
-the real implementation lived in `src/services/geminiService.ts:100`. The stub
+the real implementation lived in `src/services/leadGeneration.ts:100`. The stub
 was shadowing the real implementation, so the UI harvested nothing.
 
 One pipeline now owns the entire harvest. The entry point is
@@ -27,7 +27,7 @@ export async function generateLeadjinLeads(params) {
 | **a. pre-crawl cache** | `getCachedLeadsForHarvest(db, params)` — SMPT-verified, unverified-crawled, pattern-guessed, company-only rows from `person_cache`/`company_cache`, geo-filtered, deduped | none | Runs and returns whatever the pre-crawl crawl stored. It is the cheapest tier and is never an error. |
 | **b. Places** | `discoverCompaniesViaPlaces(sector, geo, count)` → `searchPlaces` (Google Places legacy text search) → `getPlaceDetails` → `{ name, domain }` candidates | `GOOGLE_PLACES_API_KEY` | Skipped cleanly: `places: skipped (GOOGLE_PLACES_API_KEY not set)`. |
 | **c. Wathq** | `fetchWathqLead(cr)` per known CR → company + decision makers + contact enrichment | `WATHQ_CONSUMER_KEY` and known CRs | Skipped cleanly: `wathq: skipped (WATHQ_CONSUMER_KEY not set)` or `wathq: skipped (no CRs supplied ...)`. |
-| **d. model-driven discovery** | `geminiService.generateLeadjinLeads(mapped)` — Phase 1 grounding attempt → fallback to model knowledge → structured JSON → quality filter → GSSE metadata | none (mandatory) | Always runs. With `LEADJIN_PROVIDER=ollama` the local `gemma4:e4b` writer is the always-available path — no paid API, no hosted model. |
+| **d. model-driven discovery** | `leadGeneration.generateLeadjinLeads(mapped)` — Phase 1 grounding attempt → fallback to model knowledge → structured JSON → quality filter → GSSE metadata | none (mandatory) | Always runs. With `LEADJIN_PROVIDER=ollama` the local `gemma4:e4b` writer is the always-available path — no paid API, no hosted model. |
 | **e. assemble** | dedupe by domain → email → (name+company); tag each lead with `source_engine`, `provenance_url`, `verified_real`, `confidence`, `discovered_at` | none | Rows that carry no independent evidence get `verified_real: 0` and are surfaced as a typed `model:` error instead of being shipped as leads. |
 
 ### Assembly rules
@@ -50,7 +50,7 @@ export async function generateLeadjinLeads(params) {
 
 The design rule: **basic discovery must work with no paid API and no hosted
 model.** The local Ollama writer is the always-available path; the paid legs
-(Google Places, Wathq, cloud Gemini) are optional enrichments that degrade
+(Google Places, Wathq, cloud Jin) are optional enrichments that degrade
 gracefully.
 
 ## 3. Why cache / Places / Wathq / model are one pipeline

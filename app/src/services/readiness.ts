@@ -199,3 +199,68 @@ export function createLivenessHandler(info: LivenessInfo = {}): RequestHandler {
     });
   };
 }
+/** P6-04: graceful shutdown. Structural deps so server.ts wires its real
+ * http server, job drain and DB close without this module importing them. */
+export interface GracefulShutdownDeps {
+  closeServer?: () => Promise<void> | void;
+  /** Drain/checkpoint in-flight jobs. Must resolve when safe to close DB. */
+  drain?: () => Promise<void> | void;
+  closeDb?: () => Promise<void> | void;
+  timeoutMs?: number;
+  log?: (line: string) => void;
+}
+export interface GracefulShutdownResult {
+  signal: string;
+  drained: boolean;
+  timedOut: boolean;
+  errors: string[];
+}
+
+/**
+ * Returns an idempotent signal handler: stop accepting (closeServer),
+ * drain jobs with a hard timeout, then close DB even on timeout/error.
+ * Second signal returns the first result, never double-closes.
+ * Wiring (server.ts, other team): process.on('SIGTERM', handler) etc.,
+ * and process.exit(result.timedOut ? 1 : 0) after it resolves.
+ */
+export function createGracefulShutdown(deps: GracefulShutdownDeps) {
+  let pending: Promise<GracefulShutdownResult> | null = null;
+  let settled: GracefulShutdownResult | null = null;
+  return (signal: string): Promise<GracefulShutdownResult> => {
+    if (settled) return Promise.resolve(settled);
+    if (pending) return pending;
+    pending = (async () => {
+      const errors: string[] = [];
+      let drained = false;
+      let timedOut = false;
+      const step = async (name: string, fn?: () => Promise<void> | void) => {
+        if (!fn) return;
+        try { await fn(); } catch (e) { errors.push(`${name}: ${(e as Error).message}`); }
+      };
+      deps.log?.(`shutdown started signal=${signal}`);
+      await step('closeServer', deps.closeServer);
+      if (deps.drain) {
+        const timeoutMs = deps.timeoutMs ?? 10_000;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const timeout = new Promise<'timeout'>((resolve) => {
+          timer = setTimeout(() => resolve('timeout'), timeoutMs);
+        });
+        const outcome = await Promise.race([
+          Promise.resolve().then(deps.drain).then(() => 'drained' as const)
+            .catch((e) => { errors.push(`drain: ${(e as Error).message}`); return 'error' as const; }),
+          timeout,
+        ]);
+        if (timer) clearTimeout(timer);
+        timedOut = outcome === 'timeout';
+        drained = outcome === 'drained';
+      } else {
+        drained = true;
+      }
+      await step('closeDb', deps.closeDb);
+      settled = { signal, drained, timedOut, errors };
+      deps.log?.(`shutdown complete drained=${drained} timedOut=${timedOut} errors=${errors.length}`);
+      return settled;
+    })();
+    return pending;
+  };
+}

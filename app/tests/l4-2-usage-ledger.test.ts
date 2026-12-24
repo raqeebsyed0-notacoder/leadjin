@@ -10,7 +10,7 @@
  * (a2) 50 concurrent reservations against a cap that admits 10 admit exactly
  *      10 and never overspend (the conditional UPDATE is race-safe).
  * (b)  Over-budget call → BudgetExceededError (typed), nothing dispatched, no
- *      usage row written (tracker level and genaiClient level).
+ *      usage row written (tracker level and userBrainClient level).
  * (c)  Call with no caller context → UnattributedCallError, never attributed to
  *      a default user (outside a request context and in the anonymous context
  *      server.ts publishes); a real call is attributed to the calling user.
@@ -30,7 +30,7 @@ import {
   dayKey,
   monthKey,
 } from '../src/services/modelUsage.js';
-import { getGenAI, runWithCallerContext, requireCallerIdentity } from '../src/services/genaiClient.js';
+import { getJinModel, runWithCallerContext, requireCallerIdentity } from '../src/services/userBrainClient.js';
 
 const TRACKER_DB = join(__dirname, '..', '.leadjin');
 
@@ -224,7 +224,7 @@ describe('L4.2 usage ledger — offline proofs', () => {
     expect(budgetRow(db, 'daily', dayKey(new Date()))).toBeUndefined();
   });
 
-  it('(b2) an over-budget model call is denied before dispatch and writes no usage row (genaiClient level)', async () => {
+  it('(b2) an over-budget model call is denied before dispatch and writes no usage row (userBrainClient level)', async () => {
     harness = makeHarness({ dailyCapMicroUsd: 1000 });
     const { db } = harness;
 
@@ -233,7 +233,7 @@ describe('L4.2 usage ledger — offline proofs', () => {
       throw new Error('fetch must not be called when the plan cap is exceeded');
     });
 
-    const client = getGenAI();
+    const client = getJinModel();
     await expect(
       runWithCallerContext(IDENTITY, () =>
         client.models.generateContent({ model: 'stub:free', contents: 'hello', config: { maxTokens: 9000 } }),
@@ -251,7 +251,7 @@ describe('L4.2 usage ledger — offline proofs', () => {
     const { db } = harness;
 
     // Outside any request context.
-    const anonymousClient = getGenAI();
+    const anonymousClient = getJinModel();
     await expect(
       anonymousClient.models.generateContent({ model: 'stub:free', contents: 'x', config: { maxTokens: 100 } }),
     ).rejects.toMatchObject({ code: 'unattributed_call' });
@@ -286,7 +286,7 @@ describe('L4.2 usage ledger — offline proofs', () => {
 
     fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => stubProviderResponse(20, 5));
 
-    const client = getGenAI();
+    const client = getJinModel();
     await runWithCallerContext({ userId: 1, tenantId: 'ws-1' }, () =>
       client.models.generateContent({ model: 'stub:free', contents: 'hello', config: { maxTokens: 100 } }),
     );
@@ -352,7 +352,7 @@ describe('L4.2 usage ledger — offline proofs', () => {
 
     fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => stubProviderResponse(11, 7));
 
-    const client = getGenAI();
+    const client = getJinModel();
     const result = await runWithCallerContext({ userId: 7, tenantId: 'ws-7' }, () => {
       // The ALS the client reads must expose this request's identity.
       expect(requireCallerIdentity()).toEqual({ userId: 7, tenantId: 'ws-7' });

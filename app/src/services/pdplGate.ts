@@ -38,12 +38,14 @@ export type SendChannel = string;
  * pack instead of falling back to a default.
  */
 export interface SendGateSubject {
+  tenantId?: number | null;
   tenantJurisdiction?: string | null;
   prospectCountry?: string | null;
   env?: JurisdictionEnv;
 }
 
 export interface RecordBasisInput {
+  tenant_id?: number | null;
   contact_id: string;
   basis: Basis;
   evidence_ref: string;
@@ -67,6 +69,7 @@ export interface RecordBasisInput {
 }
 
 export interface BasisRow {
+  tenant_id?: number | null;
   contact_id: string;
   basis: string;
   consent_at: string | null;
@@ -100,7 +103,8 @@ export type RecordBasisReason =
   | 'basis_not_permitted'
   | 'channel_not_permitted'
   | 'consent_withdrawn'
-  | 'purpose_inconsistent';
+  | 'purpose_inconsistent'
+  | 'not_found';
 
 export type SendBlockReason =
   | 'no_basis'
@@ -208,7 +212,8 @@ const parsePermittedChannels = (value: string | null | undefined): string[] => {
 export function ensureConsentSchema(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS outreach_basis (
-      contact_id TEXT PRIMARY KEY,
+      tenant_id INTEGER NOT NULL DEFAULT 0,
+      contact_id TEXT NOT NULL,
       basis TEXT NOT NULL,
       consent_at TEXT,
       discovered_at TEXT,
@@ -221,7 +226,8 @@ export function ensureConsentSchema(db: Database.Database): void {
       withdrawn_at TEXT,
       withdrawn_action TEXT,
       reach_used_at TEXT,
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (tenant_id, contact_id)
     );
     CREATE TABLE IF NOT EXISTS outreach_basis_audit (
       contact_id TEXT NOT NULL,
@@ -255,6 +261,29 @@ export function ensureConsentSchema(db: Database.Database): void {
   ensureColumn(db, 'outreach_basis_audit', `permitted_channels TEXT NOT NULL DEFAULT '["email"]'`);
   ensureColumn(db, 'outreach_basis_audit', `jurisdiction TEXT NOT NULL DEFAULT ''`);
   ensureColumn(db, 'outreach_basis_audit', `consent_key TEXT NOT NULL DEFAULT ''`);
+  ensureColumn(db, 'outreach_basis', 'tenant_id INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'outreach_basis_audit', 'tenant_id INTEGER NOT NULL DEFAULT 0');
+  try {
+    const info = db.prepare('PRAGMA table_info(outreach_basis)').all() as Array<{name:string;pk:number}>;
+    const pk = info.filter(c=>c.pk>0).sort((a,b)=>a.pk-b.pk).map(c=>c.name);
+    if (!(pk.length===2 && pk[0]==='tenant_id' && pk[1]==='contact_id')) {
+      const cols = info.map(c=>c.name);
+      const wanted = ['tenant_id','contact_id','basis','consent_at','discovered_at','evidence_ref','sender_identity','arabic_notice','purpose','permitted_channels','jurisdiction','consent_key','withdrawn_at','withdrawn_action','reach_used_at','created_at'];
+      const present = wanted.filter(c=>cols.includes(c));
+      db.transaction(()=>{
+        db.exec(`CREATE TABLE outreach_basis_tenant (
+          tenant_id INTEGER NOT NULL DEFAULT 0, contact_id TEXT NOT NULL, basis TEXT NOT NULL,
+          consent_at TEXT, discovered_at TEXT, evidence_ref TEXT NOT NULL, sender_identity TEXT NOT NULL,
+          arabic_notice TEXT NOT NULL, purpose TEXT NOT NULL, permitted_channels TEXT NOT NULL,
+          jurisdiction TEXT NOT NULL, consent_key TEXT NOT NULL DEFAULT '', withdrawn_at TEXT,
+          withdrawn_action TEXT, reach_used_at TEXT, created_at TEXT NOT NULL,
+          PRIMARY KEY (tenant_id, contact_id))`);
+        db.exec(`INSERT OR IGNORE INTO outreach_basis_tenant (${present.join(',')}) SELECT ${present.join(',')} FROM outreach_basis`);
+        db.exec('DROP TABLE outreach_basis');
+        db.exec('ALTER TABLE outreach_basis_tenant RENAME TO outreach_basis');
+      })();
+    }
+  } catch { /* keep legacy table; tenant filters still apply */ }
 }
 
 const ensureColumn = (
@@ -276,6 +305,7 @@ function auditRow(
   db: Database.Database,
   row: Pick<
     BasisRow,
+    | 'tenant_id'
     | 'contact_id'
     | 'basis'
     | 'consent_at'
@@ -296,10 +326,11 @@ function auditRow(
 ): void {
   db.prepare(
     `INSERT INTO outreach_basis_audit
-       (contact_id, basis, consent_at, discovered_at, evidence_ref, sender_identity, arabic_notice,
+       (tenant_id, contact_id, basis, consent_at, discovered_at, evidence_ref, sender_identity, arabic_notice,
         purpose, permitted_channels, jurisdiction, consent_key, withdrawn_at, withdrawn_action, created_at, event, at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
+    row.tenant_id ?? 0,
     row.contact_id,
     row.basis,
     row.consent_at,
@@ -457,12 +488,14 @@ export function recordBasis(db: Database.Database, input: RecordBasisInput): Rec
   const consentKey = pack.consentWordingKeys.consent;
 
   const at = nowIso();
+  const tenantId = input?.tenant_id != null && Number(input.tenant_id) > 0 ? Number(input.tenant_id) : 0;
   const existing = db
-    .prepare('SELECT withdrawn_at FROM outreach_basis WHERE contact_id = ?')
-    .get(contactId) as { withdrawn_at: string | null } | undefined;
+    .prepare('SELECT withdrawn_at FROM outreach_basis WHERE contact_id = ? AND tenant_id = ?')
+    .get(contactId, tenantId) as { withdrawn_at: string | null } | undefined;
   if (existing?.withdrawn_at) return { ok: false, reason: 'consent_withdrawn' };
 
   const row: BasisRow = {
+    tenant_id: tenantId,
     contact_id: contactId,
     basis,
     consent_at: consentAt,
@@ -480,16 +513,16 @@ export function recordBasis(db: Database.Database, input: RecordBasisInput): Rec
     reach_used_at: null,
     created_at:
       existing?.withdrawn_at === null
-        ? (db.prepare('SELECT created_at FROM outreach_basis WHERE contact_id = ?').get(contactId) as { created_at: string }).created_at
+        ? (db.prepare('SELECT created_at FROM outreach_basis WHERE contact_id = ? AND tenant_id = ?').get(contactId, tenantId) as { created_at: string }).created_at
         : at,
   };
 
   db.prepare(
     `INSERT INTO outreach_basis
-       (contact_id, basis, consent_at, discovered_at, evidence_ref, sender_identity, arabic_notice,
+       (tenant_id, contact_id, basis, consent_at, discovered_at, evidence_ref, sender_identity, arabic_notice,
         purpose, permitted_channels, jurisdiction, consent_key, withdrawn_at, withdrawn_action, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(contact_id) DO UPDATE SET
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(tenant_id, contact_id) DO UPDATE SET
        basis = excluded.basis,
        consent_at = excluded.consent_at,
        discovered_at = excluded.discovered_at,
@@ -503,6 +536,7 @@ export function recordBasis(db: Database.Database, input: RecordBasisInput): Rec
        withdrawn_at = excluded.withdrawn_at,
        withdrawn_action = excluded.withdrawn_action`,
   ).run(
+    row.tenant_id ?? 0,
     row.contact_id,
     row.basis,
     row.consent_at,
@@ -548,9 +582,12 @@ export function checkSendAllowed(
 ): SendAllowedResult {
   ensureConsentSchema(db);
   const id = text(contactId);
-  const row = db
-    .prepare('SELECT * FROM outreach_basis WHERE contact_id = ?')
-    .get(id) as BasisRow | undefined;
+  const tenantId = subject?.tenantId != null && Number(subject.tenantId) > 0 ? Number(subject.tenantId) : null;
+  // Tenant row first; legacy unbound (tenant 0) rows remain readable until
+  // server wiring backfills tenant_id, but another tenant's row never is.
+  const row = (tenantId !== null
+    ? db.prepare('SELECT * FROM outreach_basis WHERE contact_id = ? AND tenant_id IN (?, 0) ORDER BY tenant_id DESC LIMIT 1').get(id, tenantId)
+    : db.prepare('SELECT * FROM outreach_basis WHERE contact_id = ?').get(id)) as BasisRow | undefined;
 
   // Resolve before evaluating anything else: an unsupported country is a
   // refusal, never a reason to fall back to the process default.
@@ -664,13 +701,14 @@ export function assertSendAllowed(
   const ch = text(channel).toLowerCase();
   const isReach = ch === 'reach' || ch === 'reach-email';
   if (isReach) {
-    const row = db
-      .prepare('SELECT basis FROM outreach_basis WHERE contact_id = ?')
-      .get(id) as { basis?: string } | undefined;
+    const tenantId = subject?.tenantId != null && Number(subject.tenantId) > 0 ? Number(subject.tenantId) : null;
+    const row = (tenantId !== null
+      ? db.prepare('SELECT basis FROM outreach_basis WHERE contact_id = ? AND tenant_id = ?').get(id, tenantId)
+      : db.prepare('SELECT basis FROM outreach_basis WHERE contact_id = ?').get(id)) as { basis?: string } | undefined;
     if (row?.basis === 'found') {
-      const reserved = db
-        .prepare('UPDATE outreach_basis SET reach_used_at = ? WHERE contact_id = ? AND reach_used_at IS NULL')
-        .run(nowIso(), id);
+      const reserved = tenantId !== null
+        ? db.prepare('UPDATE outreach_basis SET reach_used_at = ? WHERE contact_id = ? AND tenant_id = ? AND reach_used_at IS NULL').run(nowIso(), id, tenantId)
+        : db.prepare('UPDATE outreach_basis SET reach_used_at = ? WHERE contact_id = ? AND reach_used_at IS NULL').run(nowIso(), id);
       if (reserved.changes !== 1) return { allowed: false, reason: 'reach_already_used' };
     }
   }
@@ -696,9 +734,13 @@ const parseChannels = (raw: unknown): string[] => {
  * Gives the single `reach` back after a delivery the transport did not accept,
  * so a bridge outage does not consume a contact's one permitted first touch.
  */
-export function releaseReach(db: Database.Database, contactId: string): void {
+export function releaseReach(db: Database.Database, contactId: string, tenantId?: number | null): void {
   ensureConsentSchema(db);
-  db.prepare('UPDATE outreach_basis SET reach_used_at = NULL WHERE contact_id = ?').run(text(contactId));
+  if (tenantId != null && Number(tenantId) > 0) {
+    db.prepare('UPDATE outreach_basis SET reach_used_at = NULL WHERE contact_id = ? AND tenant_id = ?').run(text(contactId), Number(tenantId));
+  } else {
+    db.prepare('UPDATE outreach_basis SET reach_used_at = NULL WHERE contact_id = ?').run(text(contactId));
+  }
 }
 
 /**
@@ -726,6 +768,7 @@ export function withdrawConsent(
   contactId: string,
   action: string,
   userId?: number,
+  opts?: { tenantId?: number | null },
 ): WithdrawResult {
   ensureConsentSchema(db);
   const id = text(contactId);
@@ -738,16 +781,19 @@ export function withdrawConsent(
       .get(id, userId);
     if (!owned) return { ok: false, reason: 'not_found' };
   }
-  const row = db
-    .prepare('SELECT * FROM outreach_basis WHERE contact_id = ?')
-    .get(id) as BasisRow | undefined;
-  if (!row) return { ok: false, reason: 'no_basis' };
+  const tenantId = opts?.tenantId != null && Number(opts.tenantId) > 0 ? Number(opts.tenantId) : null;
+  // Tenant row first; legacy unbound (tenant 0) rows remain readable until
+  // server wiring backfills tenant_id, but another tenant's row never is.
+  const row = (tenantId !== null
+    ? db.prepare('SELECT * FROM outreach_basis WHERE contact_id = ? AND tenant_id IN (?, 0) ORDER BY tenant_id DESC LIMIT 1').get(id, tenantId)
+    : db.prepare('SELECT * FROM outreach_basis WHERE contact_id = ?').get(id)) as BasisRow | undefined;
+  if (!row) return { ok: false, reason: tenantId !== null ? 'not_found' : 'no_basis' };
 
   const at = nowIso();
   const withdrawnAction = text(action) || 'unspecified';
   db.prepare(
-    'UPDATE outreach_basis SET withdrawn_at = ?, withdrawn_action = ? WHERE contact_id = ?',
-  ).run(at, withdrawnAction, id);
+    'UPDATE outreach_basis SET withdrawn_at = ?, withdrawn_action = ? WHERE contact_id = ? AND tenant_id = ?',
+  ).run(at, withdrawnAction, id, row.tenant_id ?? 0);
 
   let deletedFields = 0;
   const hasLeads = db
@@ -766,9 +812,15 @@ export function withdrawConsent(
         .all() as Array<{ name: string }>;
       const settable = present.filter((field) => columns.some((column) => column.name === field));
       if (settable.length > 0) {
-        db.prepare(
-          `UPDATE leads SET ${settable.map((field) => `${field} = NULL`).join(', ')}, do_not_contact = 1 WHERE lead_id = ?`,
-        ).run(id);
+        if (tenantId !== null && columns.some((c) => c.name === 'tenant_id')) {
+          db.prepare(
+            `UPDATE leads SET ${settable.map((field) => `${field} = NULL`).join(', ')}, do_not_contact = 1 WHERE lead_id = ? AND tenant_id = ?`,
+          ).run(id, tenantId);
+        } else {
+          db.prepare(
+            `UPDATE leads SET ${settable.map((field) => `${field} = NULL`).join(', ')}, do_not_contact = 1 WHERE lead_id = ?`,
+          ).run(id);
+        }
         deletedFields = settable.length;
       }
     }

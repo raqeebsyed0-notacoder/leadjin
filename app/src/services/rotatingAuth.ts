@@ -240,6 +240,13 @@ export function rotateRefreshToken(db: Database.Database, raw: string): TokenBun
   return outcome;
 }
 
+/** P1-04: revoke every live refresh token for a user (main logout, password reset/change). */
+export function revokeAllRefreshTokens(db: Database.Database, userId: number): number {
+  ensureRotatingAuthSchema(db);
+  return db.prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL')
+    .run(iso(new Date()), userId).changes;
+}
+
 /** Revoke a refresh family (used by session logout). */
 export function revokeRefreshFamily(db: Database.Database, raw: string): boolean {
   if (typeof raw !== 'string' || !raw) return false;

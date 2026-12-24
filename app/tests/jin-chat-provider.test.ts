@@ -19,6 +19,7 @@ import express from 'express';
 import request from 'supertest';
 import Database from 'better-sqlite3';
 import { createCompleteJinRouter } from '../src/services/jinCompleteRoutes';
+import { runWithUserAiPreferences, type UserAiPreferences } from '../src/services/userBrainClient';
 
 const NOUS_BASE = 'https://inference-api.nousresearch.com/v1';
 const BYOK_KEY = 'byok-test-key-123';
@@ -34,10 +35,14 @@ const ENV_KEYS = [
 
 let savedEnv: Record<string, string | undefined> = {};
 
-function buildApp() {
+function buildApp(callerPrefs?: UserAiPreferences) {
   const db = new Database(':memory:');
   const app = express();
   app.use(express.json());
+  // Mirror the host middleware in server.ts: the signed-in caller's stored
+  // model preferences are published per request. Env/founder keys are never
+  // a route, so tests set them and still expect caller-only behaviour.
+  app.use((req, _res, next) => runWithUserAiPreferences(callerPrefs, () => next()));
   app.use(
     '/',
     createCompleteJinRouter(db, () => ({ id: 1, email: 'tester@leadjin.test' }))
@@ -45,13 +50,13 @@ function buildApp() {
   return app;
 }
 
-function setByokEnv(provider: string, key?: string) {
+function setFounderEnv() {
+  // Founder/host keys present in env must never run or pay for Jin.
   process.env.LEADJIN_AI_MODE = 'byok';
-  process.env.LEADJIN_AI_PROVIDER = provider;
-  if (key === undefined) delete process.env.LEADJIN_USER_API_KEY;
-  else process.env.LEADJIN_USER_API_KEY = key;
-  delete process.env.API_SERVER_KEY;
-  delete process.env.LEADJIN_GATEWAY_API_KEY;
+  process.env.LEADJIN_AI_PROVIDER = 'gateway';
+  process.env.LEADJIN_USER_API_KEY = 'founder-env-key-must-not-run';
+  process.env.API_SERVER_KEY = 'founder-env-key-must-not-run';
+  process.env.LEADJIN_GATEWAY_API_KEY = 'founder-env-key-must-not-run';
 }
 
 beforeEach(() => {
@@ -70,7 +75,7 @@ afterEach(() => {
 
 describe('POST /api/jin/chat (provider resolution)', () => {
   it('path A: a saved BYOK key reaches the configured provider with the caller credential and returns its real completion', async () => {
-    setByokEnv('nous', BYOK_KEY);
+    setFounderEnv();
 
     const calls: Array<{ url: string; init: RequestInit }> = [];
     const fetchMock = vi.fn(async (url: unknown, init?: RequestInit) => {
@@ -85,7 +90,7 @@ describe('POST /api/jin/chat (provider resolution)', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    const res = await request(buildApp())
+    const res = await request(buildApp({ mode: 'byok', provider: 'nous', apiKey: BYOK_KEY }))
       .post('/chat')
       .send({ message: 'hello Jin' });
 
@@ -99,6 +104,7 @@ describe('POST /api/jin/chat (provider resolution)', () => {
     expect(calls[0].url).toBe(`${NOUS_BASE}/chat/completions`);
     const headers = calls[0].init.headers as Record<string, string>;
     expect(headers.Authorization).toBe(`Bearer ${BYOK_KEY}`);
+    expect(JSON.stringify(calls)).not.toContain('founder-env-key-must-not-run');
     const body = JSON.parse(String(calls[0].init.body));
     expect(body.messages.some((m: { content: string }) => m.content.includes('hello Jin'))).toBe(true);
 
@@ -107,8 +113,8 @@ describe('POST /api/jin/chat (provider resolution)', () => {
   });
 
   it('path B: no usable model configured returns coded 409 model_not_configured, not the stub', async () => {
-    // BYOK gateway selected but no key anywhere → the caller has no usable model.
-    setByokEnv('gateway', undefined);
+    // Founder env keys exist, but the caller connected no model of their own.
+    setFounderEnv();
 
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
@@ -127,7 +133,7 @@ describe('POST /api/jin/chat (provider resolution)', () => {
   });
 
   it('path C: a provider failure becomes a coded JSON error — no hang, no unhandled rejection', async () => {
-    setByokEnv('nous', BYOK_KEY);
+    setFounderEnv();
 
     // Every provider leg (nous + the hermetic local fallback) rejects.
     const fetchMock = vi.fn(async () => {
@@ -135,7 +141,7 @@ describe('POST /api/jin/chat (provider resolution)', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    const res = await request(buildApp())
+    const res = await request(buildApp({ mode: 'byok', provider: 'nous', apiKey: BYOK_KEY }))
       .post('/chat')
       .send({ message: 'hello Jin' });
 

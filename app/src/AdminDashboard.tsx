@@ -17,7 +17,7 @@ interface DashboardData {
   email: { total: number; pending: number; scheduled: number; sent: number; failed: number };
   revenue: { paid: number; pipeline: number };
   recentActivity: { type: string; description: string; created_at: string }[];
-  env: { gemini: boolean; googleOAuth: boolean; smtp: boolean; adminSecret: boolean; appUrl: string };
+  env: { userModel: boolean; googleOAuth: boolean; smtp: boolean; adminSecret: boolean; appUrl: string };
   timestamp: string;
 }
 
@@ -250,7 +250,7 @@ export default function AdminDashboard() {
         <section className="space-y-3">
           <p className="type-caption uppercase tracking-widest opacity-40 font-bold">{t('adminEnvConfig')}</p>
           <div className="flex flex-wrap gap-2">
-            <Pill ok={data.env.gemini} label="GEMINI_API_KEY" />
+            <Pill ok={data.env.userModel} label="USER_MODEL_API_KEY" />
             <Pill ok={data.env.googleOAuth} label="GOOGLE_OAUTH" />
             <Pill ok={data.env.smtp} label="SMTP" />
             <Pill ok={data.env.adminSecret} label="ADMIN_SECRET" />

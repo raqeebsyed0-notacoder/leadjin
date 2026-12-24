@@ -25,6 +25,7 @@ import {
 } from '../src/services/readiness.js';
 import {
   createProviderHealthHandler,
+  evaluateCallerProviderHealth,
   type ProviderHealthInput,
   type ProviderProbeResult,
 } from '../src/services/providerHealth.js';
@@ -97,7 +98,7 @@ function providerApp(input: ProviderHealthInput, probeResult: ProviderProbeResul
 }
 
 const OLLAMA_ON: ProviderHealthInput = {
-  configuredProvider: 'ollama', provider: 'ollama', model: 'gemma4:e4b',
+  configuredProvider: 'ollama', provider: 'ollama', model: 'user-model',
   keyPresent: true, keyRequired: false, keyEnvName: null,
   localModelSetting: 'on', nodeEnv: 'production',
 };
@@ -137,7 +138,7 @@ describe('provider health three states (L10.6)', () => {
     expect(res.body.setting).toEqual({ name: 'LEADJIN_LOCAL_MODEL', value: null, requiredValue: 'on' });
   });
 
-  it('not configured (provider key missing): reason names the env var, never a secret value', async () => {
+  it('not configured (user key missing): reason names the user setting, never a host env var or secret', async () => {
     const res = await request(providerApp({
       configuredProvider: 'openrouter', provider: 'openrouter', model: 'openrouter/auto',
       keyPresent: false, keyRequired: true, keyEnvName: 'OPENROUTER_API_KEY',
@@ -146,8 +147,23 @@ describe('provider health three states (L10.6)', () => {
     expect(res.status).toBe(200);
     expect(res.body.state).toBe('not_configured');
     expect(res.body.ready).toBe(false);
-    expect(res.body.reason).toContain('OPENROUTER_API_KEY');
-    expect(res.body.setting.name).toBe('OPENROUTER_API_KEY');
+    expect(res.body.reason).toContain('your own API key');
+    expect(res.body.reason).not.toContain('OPENROUTER_API_KEY');
+    expect(res.body.setting.name).toBe('ai_connection_api_key');
+    expect(JSON.stringify(res.body)).not.toContain('OPENROUTER_API_KEY');
     expect(JSON.stringify(res.body)).not.toMatch(/sk-|Bearer\s+\S+/);
+  });
+
+  it('caller health: no caller settings is model_not_configured even if host env exists', () => {
+    const report = evaluateCallerProviderHealth(null, { ok: true });
+    expect(report.state).toBe('not_configured');
+    expect(report.ready).toBe(false);
+    expect(report.reason).toContain('model_not_configured');
+    expect(report.payer).toBe('user');
+    const nous = evaluateCallerProviderHealth(
+      { mode: 'byok', provider: 'nous', apiKey: 'mock-user-key' }, { ok: true });
+    expect(nous.state).toBe('configured_answering');
+    expect(nous.model).toBe('upstage/solar-mini4:free');
+    expect(JSON.stringify(nous)).not.toContain('mock-user-key');
   });
 });

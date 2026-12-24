@@ -1,6 +1,13 @@
 /**
  * localModelDetector.ts — local model engine detector for LeadJin.
  *
+ * Product path (P2-04/13) is detectUserLocalEndpoint: the subscribing
+ * user's own endpoint, SSRF-scoped (metadata always blocked, private/
+ * loopback only when the user confirmed that exact endpoint, fixed probe
+ * paths, redirects refused, hard timeout). detectLocalEngines below probes
+ * THIS host's loopback and is desktop/self-host diagnostics only — never a
+ * tenant's local model, never founder-server load for tenants.
+ *
  * Probes the well-known local engine endpoints on loopback. Every probe has a
  * hard per-probe timeout and the whole probe has a total budget below 3 s.
  * There are no retries: a failed or timed-out probe is reported as not
@@ -14,6 +21,8 @@
  * The Hermes endpoint is configuration, never a guessed port: when no endpoint
  * is configured Hermes is reported as not detected without being probed.
  */
+
+import { validateModelBaseUrl, type ValidateBaseUrlResult } from './userBrainClient.js';
 
 export type EngineKind = 'ollama' | 'lmstudio' | 'llamacpp' | 'hermes';
 
@@ -302,4 +311,54 @@ export function isEngineDetected(
   return detection.engines.some(
     (entry) => entry.engine === engine && entry.detected,
   );
+}
+
+// ---------------------------------------------------------------------------
+// User-endpoint topology (P2-04/13): SSRF-scoped probe of the user's own
+// local model endpoint. Only fixed paths are constructed from the validated
+// base; redirects are refused so a public name cannot bounce to private
+// space; metadata/link-local targets are blocked even when confirmed.
+// ---------------------------------------------------------------------------
+export function validateLocalUserEndpoint(
+  baseUrl: string,
+  opts: { confirmedUserEndpoint?: boolean } = {},
+): ValidateBaseUrlResult {
+  return validateModelBaseUrl(baseUrl, { local: true, confirmedUserEndpoint: opts.confirmedUserEndpoint });
+}
+
+export interface UserLocalDetection {
+  detected: boolean;
+  endpoint: string;
+  models: string[];
+  topology: 'user_endpoint';
+  reason?: string;
+}
+
+export async function detectUserLocalEndpoint(input: {
+  baseUrl: string;
+  confirmedUserEndpoint?: boolean;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+}): Promise<UserLocalDetection> {
+  const v = validateLocalUserEndpoint(input.baseUrl, input);
+  if (!v.ok) {
+    return { detected: false, endpoint: String(input.baseUrl || ''), models: [], topology: 'user_endpoint',
+      reason: v.error.includes('not_confirmed') ? 'user_endpoint_not_confirmed' : 'blocked_target' };
+  }
+  const fetchImpl = input.fetchImpl ?? fetch;
+  const timeoutMs = input.timeoutMs ?? 5000;
+  // Ollama-native tags first, then OpenAI-compatible model list. Fixed paths only.
+  for (const path of ['/api/tags', '/v1/models']) {
+    try {
+      const res = await fetchImpl(`${v.baseUrl}${path}`, {
+        method: 'GET', headers: { Accept: 'application/json' }, redirect: 'error',
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!res.ok) continue;
+      const body = await res.json().catch(() => null);
+      const models = parseOllamaModels(body) ?? parseOpenAiModels(body);
+      if (models) return { detected: true, endpoint: v.baseUrl, models, topology: 'user_endpoint' };
+    } catch { /* try next fixed path, then report unreachable */ }
+  }
+  return { detected: false, endpoint: v.baseUrl, models: [], topology: 'user_endpoint', reason: 'unreachable' };
 }

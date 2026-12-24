@@ -20,7 +20,7 @@ export function ensureOptOutSchema(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS opt_outs (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      tenant_id INTEGER NOT NULL REFERENCES client_workspaces(id) ON DELETE CASCADE,
+      tenant_id INTEGER NOT NULL,
       email_hash TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       UNIQUE (tenant_id, email_hash)
@@ -102,4 +102,15 @@ export function assertContactable(
 ): Contactability {
   if (isOptedOut(db, tenantId, email, key)) return { ok: false, reason: 'opted_out' };
   return { ok: true };
+}
+/** Env contract (P4-01): the one documented name, presence-only boot report. */
+export const OPT_OUT_ENV_KEY = 'LEADJIN_OPT_OUT_KEY';
+export function resolveOptOutKey(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const v = env[OPT_OUT_ENV_KEY];
+  return typeof v === 'string' && v.length >= MIN_KEY_LENGTH ? v : undefined;
+}
+export function optOutBootReport(env: NodeJS.ProcessEnv = process.env): { ok: boolean; key: string; present: boolean; valid: boolean; missing: string[] } {
+  const present = typeof env[OPT_OUT_ENV_KEY] === 'string' && env[OPT_OUT_ENV_KEY]!.length > 0;
+  const valid = Boolean(resolveOptOutKey(env));
+  return { ok: valid, key: OPT_OUT_ENV_KEY, present, valid, missing: valid ? [] : [OPT_OUT_ENV_KEY] };
 }

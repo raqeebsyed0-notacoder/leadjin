@@ -9,7 +9,7 @@
 
 import React, { createContext, useContext, useState, useCallback } from 'react';
 import { api } from '@/src/api/client';
-import type { LeadjinLead } from '../services/geminiService';
+import type { LeadjinLead } from '../services/leadGeneration';
 
 // Types
 export interface User {

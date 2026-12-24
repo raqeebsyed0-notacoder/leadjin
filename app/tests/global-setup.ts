@@ -66,6 +66,7 @@ async function spawnThrowaway(target: HarnessTarget): Promise<void> {
     // shared harness server must be able to send (HEAD global-setup, preserved
     // through the L9.16 union; see tests/test-utils.ts).
     LEADJIN_OPT_OUT_KEY: process.env.LEADJIN_OPT_OUT_KEY || 'ci-test-opt-out-key-not-real-0123456789',
+    LEADJIN_ALLOW_TENANT_BACKFILL: '1',
   };
   // `VITEST` is set by the runner and would be inherited by this child; it is
   // stripped so no runner-scoped flag can suppress the throwaway service's own

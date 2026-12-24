@@ -43,7 +43,8 @@ export const migration = {
     // --- Core CRM & email queue schema (from server.ts boot block) ---
     db.exec(`
       CREATE TABLE IF NOT EXISTS leads (
-        lead_id TEXT PRIMARY KEY,
+        lead_id TEXT NOT NULL,
+        tenant_id INTEGER NOT NULL,
         user_id INTEGER,
         name TEXT,
         title TEXT,
@@ -65,7 +66,8 @@ export const migration = {
         stage_entered_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         verified_real INTEGER DEFAULT 0, meeting_ready INTEGER DEFAULT 0,
-        provenance_url TEXT
+        provenance_url TEXT,
+        PRIMARY KEY (tenant_id, lead_id)
       );
 
       CREATE TABLE IF NOT EXISTS email_queue (

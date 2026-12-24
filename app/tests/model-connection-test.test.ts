@@ -137,17 +137,27 @@ describe('POST /api/settings/model/test', () => {
     expect(res.body.error).toContain('BLOCKED_ADDRESS');
   });
 
-  it('local: a loopback baseUrl is refused before any request', async () => {
+  it('local: an unconfirmed loopback baseUrl is refused before any request', async () => {
     const stub = await useStub((_req, res) => sendJson(res, 200, { models: [{ name: 'llama3' }] }));
     const app = makeApp({ id: 1 });
 
+    // User local model is allowed only as the user's own confirmed endpoint;
+    // an unconfirmed loopback target (host Ollama assumption) never dispatches.
     const res = await request(app)
       .post('/api/settings/model/test')
       .send({ mode: 'local', baseUrl: stub.url, model: 'llama3' });
 
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ ok: false, kind: 'local', reason: 'blocked_target' });
-    expect(res.body.error).toContain('outbound guard');
+    expect(res.body).toMatchObject({ ok: false, kind: 'local', reason: 'user_endpoint_not_confirmed' });
+    expect(res.body.error).toContain('confirm');
+    expect(stub.requests).toHaveLength(0);
+
+    // Metadata targets stay blocked even when the user confirms the endpoint.
+    const meta = await request(app)
+      .post('/api/settings/model/test')
+      .send({ mode: 'local', baseUrl: 'http://169.254.169.254', model: 'llama3', confirmedUserEndpoint: true });
+    expect(meta.body).toMatchObject({ ok: false, kind: 'local', reason: 'blocked_target' });
+    expect(meta.body.error).toContain('outbound guard');
     expect(stub.requests).toHaveLength(0);
   });
 

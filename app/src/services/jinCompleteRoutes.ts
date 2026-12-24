@@ -28,7 +28,7 @@ import {
   saveStakeholder,
   getStakeholdersByDomain
 } from './jinLedger.js';
-import { getGenAI, LEADJIN_PROVIDER, resolveCallerProvider, isCallerModelConfigured } from './genaiClient.js';
+import { getJinModel, LEADJIN_PROVIDER, resolveCallerProvider, isCallerModelConfigured } from './userBrainClient.js';
 import { dispatchJinCommand } from './jinTools.js';
 import {
   verifyEmailSMTP,
@@ -87,12 +87,12 @@ export function createCompleteJinRouter(
     return user;
   };
 
-  // Get Gemini API key helper
-  const getGeminiKey = (req: Request, user: any): string | null => {
-    let apiKey = process.env.GEMINI_API_KEY;
-    const userRecord = db.prepare('SELECT gemini_api_key FROM users WHERE id = ?').get(user.id) as any;
-    if (userRecord?.gemini_api_key) {
-      apiKey = userRecord.gemini_api_key;
+  // Get Jin API key helper
+  const getUserModelKey = (req: Request, user: any): string | null => {
+    let apiKey: string | undefined;
+    const userRecord = db.prepare('SELECT user_model_api_key FROM users WHERE id = ?').get(user.id) as any;
+    if (userRecord?.user_model_api_key) {
+      apiKey = userRecord.user_model_api_key;
     }
     return apiKey ?? null;
   };
@@ -108,10 +108,10 @@ export function createCompleteJinRouter(
     const { domain, companyName, verifyEmails = true } = req.body;
     if (!domain) return res.status(400).json({ error: 'Domain is required' });
 
-    const apiKey = getGeminiKey(req, user);
+    const apiKey = getUserModelKey(req, user);
 
     const config: JinExtractionConfig = {
-      geminiApiKey: apiKey ?? '',
+      userModelApiKey: apiKey ?? '',
       headless: true,
       maxStakeholders: 3,
       verifyEmails,
@@ -408,7 +408,7 @@ function modelUnavailable(res: Response, error: unknown) {
     const user = requireAuth(req, res);
     if (!user) return;
 
-    const apiKey = getGeminiKey(req, user);
+    const apiKey = getUserModelKey(req, user);
 
     const { sender, context } = req.body;
     const leadId = resolveSubjectId(req.body);
@@ -462,7 +462,7 @@ function modelUnavailable(res: Response, error: unknown) {
     const user = requireAuth(req, res);
     if (!user) return;
 
-    const apiKey = getGeminiKey(req, user);
+    const apiKey = getUserModelKey(req, user);
     const { emailContent, subject, originalContext } = req.body;
     const leadId = resolveSubjectId(req.body);
 
@@ -496,7 +496,7 @@ function modelUnavailable(res: Response, error: unknown) {
     const user = requireAuth(req, res);
     if (!user) return;
 
-    const apiKey = getGeminiKey(req, user);
+    const apiKey = getUserModelKey(req, user);
     const { originalOutreach, replyAnalysis, sender } = req.body;
     const leadId = resolveSubjectId(req.body);
 
@@ -688,7 +688,7 @@ function modelUnavailable(res: Response, error: unknown) {
     const user = requireAuth(req, res);
     if (!user) return;
 
-    const apiKey = getGeminiKey(req, user);
+    const apiKey = getUserModelKey(req, user);
     const leadId = resolveSubjectId(req.body);
     if (!leadId) {
       return res.status(400).json({
@@ -729,7 +729,7 @@ function modelUnavailable(res: Response, error: unknown) {
     const user = requireAuth(req, res);
     if (!user) return;
 
-    const apiKey = getGeminiKey(req, user);
+    const apiKey = getUserModelKey(req, user);
     const { context } = req.body;
     const leadId = resolveSubjectId(req.body);
     if (!leadId) {
@@ -756,7 +756,7 @@ function modelUnavailable(res: Response, error: unknown) {
     const user = requireAuth(req, res);
     if (!user) return;
 
-    const apiKey = getGeminiKey(req, user);
+    const apiKey = getUserModelKey(req, user);
     const leadId = resolveSubjectId(req.body);
     if (!leadId) {
       return res.status(400).json({
@@ -788,7 +788,7 @@ function modelUnavailable(res: Response, error: unknown) {
   //
   // The caller's resolved provider answers: a BYOK caller's credential is
   // published per request by the host middleware (AsyncLocalStorage) and
-  // genaiClient dispatches to that provider with that key; otherwise the
+  // userBrainClient dispatches to that provider with that key; otherwise the
   // process default applies. When no model is configured the endpoint returns
   // a coded 409 model_not_configured — never a stub string. Every await runs
   // inside try/catch so Express 4 never sees an unhandled rejection and the
@@ -819,7 +819,7 @@ function modelUnavailable(res: Response, error: unknown) {
         });
       }
 
-      const ai = getGenAI();
+      const ai = getJinModel();
 
       // --- Run the deterministic tool router FIRST ---
       // When a tool runs we report tool_calls: [result] and let the model

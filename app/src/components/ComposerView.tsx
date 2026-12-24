@@ -4,6 +4,7 @@
 // "queued" (the worker sends, this form never does).
 import React, { useMemo, useState } from 'react';
 import { Send, AlertTriangle, CheckCircle2, ArrowRight } from 'lucide-react';
+import { api, LeadJinApiError } from '@/src/api/client';
 
 interface LeadOption { lead_id: string; name?: string | null; company?: string | null; email?: string | null }
 
@@ -20,7 +21,7 @@ const NEXT_STEPS: Record<string, string> = {
   gate_opt_out_key_missing: 'The send gate is misconfigured on the server (opt-out key missing). Nothing was queued; ask the administrator to set the opt-out key, then try again.',
   do_not_contact: 'This contact is flagged do not contact. Next: choose another contact or have the flag reviewed by a compliance owner.',
   suppressed: 'This address is suppressed (opt-out or bounce). Next: choose another contact.',
-  trial_expired: 'The 14-day Pro trial has ended. Next: upgrade to continue sending outreach.',
+  trial_expired: 'Sending is paused on this plan. Your free lead proof is never walled. Next: talk to us about volume.',
   lead_not_found: 'That lead no longer exists or is not in your workspace. Next: refresh the lead list and choose it again.',
 };
 
@@ -55,26 +56,25 @@ export const ComposerView: React.FC<Props> = ({ authToken, leads }) => {
     setState('sending');
     setError(null);
     try {
-      const res = await fetch('/api/email/queue', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
-        body: JSON.stringify({ lead_id: leadId, to_email: to.trim(), subject: subject.trim(), body }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.queued) {
+      const data = await api.post('/api/email/queue', { lead_id: leadId, to_email: to.trim(), subject: subject.trim(), body });
+      if (data.queued) {
         setState('queued');
         setResult(data);
         return;
       }
       setState('denied');
       setResult(data);
-      if (res.status === 404) setError('That lead no longer exists or is not in your workspace.');
-      else if (res.status === 403) setError(data.message || 'Your subscription does not allow sending right now.');
-      else if (res.status === 429) setError('Rate limit exceeded (50 emails/hour). Wait an hour and try again.');
-      else setError(data.error || `Queue refused (HTTP ${res.status}).`);
-    } catch {
+      setError(data.message || data.error || 'Queue refused by the server. Nothing was queued.');
+    } catch (err) {
       setState('denied');
-      setError('Could not reach the server. Nothing was queued.');
+      if (err instanceof LeadJinApiError) {
+        setResult(err.body ?? { code: err.code });
+        if (err.status === 404) setError('That lead no longer exists or is not in your workspace.');
+        else if (err.status === 429) setError('Rate limit exceeded. Wait and try again.');
+        else setError(err.message || `Queue refused (HTTP ${err.status}).`);
+      } else {
+        setError('Could not reach the server. Nothing was queued.');
+      }
     }
   };
 
@@ -97,8 +97,9 @@ export const ComposerView: React.FC<Props> = ({ authToken, leads }) => {
             </div>
           ) : (
             <>
-              <label className="block type-caption font-bold uppercase tracking-widest opacity-60">Lead</label>
+              <label htmlFor="composer-lead" className="block type-caption font-bold uppercase tracking-widest opacity-60">Lead</label>
               <select
+                id="composer-lead"
                 value={leadId}
                 onChange={(e) => onLead(e.target.value)}
                 className="w-full bg-app-bg border border-app-border rounded-xl px-4 py-3 text-sm outline-none focus:border-app-accent"
@@ -111,17 +112,21 @@ export const ComposerView: React.FC<Props> = ({ authToken, leads }) => {
                 ))}
               </select>
 
-              <label className="block type-caption font-bold uppercase tracking-widest opacity-60">To</label>
+              <label htmlFor="composer-to" className="block type-caption font-bold uppercase tracking-widest opacity-60">To</label>
               <input
+                id="composer-to"
                 type="email"
                 value={to}
-                onChange={(e) => setTo(e.target.value)}
+                readOnly
+                aria-readonly="true"
+                title="Locked to the PDPL-checked lead. Change the lead to change the recipient." 
                 placeholder="name@company.com"
                 className="w-full bg-app-bg border border-app-border rounded-xl px-4 py-3 text-sm outline-none focus:border-app-accent"
               />
 
-              <label className="block type-caption font-bold uppercase tracking-widest opacity-60">Subject</label>
+              <label htmlFor="composer-subject" className="block type-caption font-bold uppercase tracking-widest opacity-60">Subject</label>
               <input
+                id="composer-subject"
                 type="text"
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
@@ -130,8 +135,9 @@ export const ComposerView: React.FC<Props> = ({ authToken, leads }) => {
                 className="w-full bg-app-bg border border-app-border rounded-xl px-4 py-3 text-sm outline-none focus:border-app-accent"
               />
 
-              <label className="block type-caption font-bold uppercase tracking-widest opacity-60">Body</label>
+              <label htmlFor="composer-body" className="block type-caption font-bold uppercase tracking-widest opacity-60">Body</label>
               <textarea
+                id="composer-body"
                 value={body}
                 onChange={(e) => setBody(e.target.value)}
                 rows={8}
@@ -148,7 +154,7 @@ export const ComposerView: React.FC<Props> = ({ authToken, leads }) => {
                 <Send size={16} />
                 {state === 'sending' ? 'Queueing…' : 'Queue email'}
               </button>
-              <p className="type-caption opacity-50">Queueing does not send by itself: the worker delivers queued mail. A refused send writes no row.</p>
+              <p className="type-caption opacity-50">Recipient is locked to the checked lead. Queueing is your approval for this exact message only. Jin never sends on its own.</p>
             </>
           )}
         </div>
@@ -158,7 +164,7 @@ export const ComposerView: React.FC<Props> = ({ authToken, leads }) => {
             <CheckCircle2 size={20} className="text-app-accent shrink-0 mt-0.5" />
             <div>
               <p className="text-sm font-bold">Queued</p>
-              <p className="text-xs opacity-70 mt-1">The email is queued for the worker. Status: queued.</p>
+              <p className="text-xs opacity-70 mt-1">The email is queued for the worker. Status: queued.{result?.id ? ` Message id: ${result.id}` : ''}</p>
             </div>
           </div>
         )}

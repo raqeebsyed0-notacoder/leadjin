@@ -224,7 +224,7 @@ describe('L1.4b (c) encryption: no plaintext fallback, legacy values re-encrypte
 
     const res = await request(app)
       .put('/api/settings/model')
-      .send({ mode: 'local', provider: 'ollama' });
+      .send({ mode: 'local', provider: 'ollama', baseUrl: 'http://127.0.0.1:11434', model: 'llama3.1', confirmedUserEndpoint: true });
 
     expect(res.status, `key-free save must not require the secret, got ${res.status} ${JSON.stringify(res.body)}`).toBe(200);
     expect((res.body as any)?.hasKey).toBe(false);

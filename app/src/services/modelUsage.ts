@@ -2,7 +2,7 @@
  * L4.2 — Per-user model usage ledger and per-plan budget enforcement.
  *
  * One `model_usage` row per model call, attributed to the calling user through
- * the genaiClient request context (AsyncLocalStorage, populated by server.ts
+ * the userBrainClient request context (AsyncLocalStorage, populated by server.ts
  * from the authenticated session). Budget caps are per plan, per day and per
  * month, in integer micro-USD (1 USD = 1,000,000), so every comparison and
  * every sum is exact — no float drift in the money path.
@@ -27,10 +27,10 @@
  * Cost model (documented float avoided by using integer micro-units):
  *   prompt $0.10 / 1M tokens, completion $0.40 / 1M tokens
  *   cost_micro_usd = round((prompt * 100000 + completion * 400000) / 1000000)
- * which is the same price as genaiClient's CLOUD_PROMPT_RATE / CLOUD_COMPLETION_RATE.
+ * which is the same price as userBrainClient's CLOUD_PROMPT_RATE / CLOUD_COMPLETION_RATE.
  *
  * This module is deliberately free of any provider knowledge: it records what
- * genaiClient measured and enforces caps before the call is dispatched.
+ * userBrainClient measured and enforces caps before the call is dispatched.
  */
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
@@ -39,9 +39,9 @@ import type Database from 'better-sqlite3';
 // Pricing and units
 // ---------------------------------------------------------------------------
 
-/** USD per 1M prompt tokens — mirrors genaiClient.CLOUD_PROMPT_RATE. */
+/** USD per 1M prompt tokens — mirrors userBrainClient.CLOUD_PROMPT_RATE. */
 export const PRICING_USD_PER_1M_PROMPT = 0.1;
-/** USD per 1M completion tokens — mirrors genaiClient.CLOUD_COMPLETION_RATE. */
+/** USD per 1M completion tokens — mirrors userBrainClient.CLOUD_COMPLETION_RATE. */
 export const PRICING_USD_PER_1M_COMPLETION = 0.4;
 
 /** 1 USD in micro-units. */

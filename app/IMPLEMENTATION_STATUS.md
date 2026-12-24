@@ -38,7 +38,7 @@
 
 Jin operates as a "Regional Intelligence Specialist" with:
 - First-person work log entries ("I discovered...", "I verified...")
-- Autonomous decision-making via Gemini 1.5 Pro
+- Autonomous decision-making via Jin on Hermes harness
 - Saudi Vision 2030 alignment scoring
 - Regional etiquette awareness (prayer times, Ramadan, business hours)
 
@@ -46,7 +46,7 @@ Jin operates as a "Regional Intelligence Specialist" with:
 **Files:** `jinStealthExtractor.ts`, `jinBackgroundQueue.ts`
 
 - **Puppeteer stealth browser** with anti-detection plugins
-- **Gemini 1.5 Pro** for stakeholder identification from scraped data
+- **Jin on Hermes harness** for stakeholder identification from scraped data
 - **Background task queue** for 24/7 autonomous operation
 - Extracts: Name, Title, Email, Phone, Vision 2030 Relevance Score
 
@@ -168,8 +168,8 @@ initJinTables(db); // Creates all Jin-related tables
 ## Environment Variables Required
 
 ```bash
-# Google Gemini API
-GOOGLE_API_KEY=your_gemini_api_key
+# Google Jin API
+GOOGLE_API_KEY=your_user_model_api_key
 
 # Gmail OAuth (for outreach)
 GOOGLE_CLIENT_ID=your_client_id

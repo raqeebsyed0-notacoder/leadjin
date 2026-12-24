@@ -63,18 +63,18 @@ describe('L7.5 credential isolation & missing-credential', () => {
   describe('crmSync', () => {
     beforeAll(() => {
       const enc = (s: string) => [ 'v1', 'iv', 'tag', Buffer.from(s, 'utf8').toString('base64') ].join(':');
-      dbA.exec(`INSERT INTO integration_credentials (tenant_id, integration, provider, secret_enc, meta, key_version) VALUES (1, 'crmSync', 'attio', '${enc('attio-secret-A')}', '{}', 1)`);
+      dbA.exec(`INSERT INTO integration_credentials (tenant_id, integration, provider, secret_enc, meta, key_version) VALUES (1, 'crmSync', 'webhook', '${enc('webhook-secret-A')}', '{}', 1)`);
     });
 
-    it('tenant A has attio, tenant B does not', () => {
-      expect(hasCredential(dbA, TEST_TENANT_A, 'crmSync', 'attio')).toBe(true);
-      expect(hasCredential(dbB, TEST_TENANT_B, 'crmSync', 'attio')).toBe(false);
+    it('tenant A has webhook, tenant B does not', () => {
+      expect(hasCredential(dbA, TEST_TENANT_A, 'crmSync', 'webhook')).toBe(true);
+      expect(hasCredential(dbB, TEST_TENANT_B, 'crmSync', 'webhook')).toBe(false);
     });
 
-    it('missing crmSync/attio throws typed error', () => {
+    it('missing crmSync/webhook throws typed error', () => {
       let caught: any = null;
       try {
-        resolveCredential(dbB, TEST_TENANT_B, 'crmSync', { provider: 'attio' });
+        resolveCredential(dbB, TEST_TENANT_B, 'crmSync', { provider: 'webhook' });
       } catch (e) {
         caught = e;
       }

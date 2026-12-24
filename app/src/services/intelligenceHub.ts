@@ -61,7 +61,7 @@ function cleanJsonResponse(text: string): string {
 }
 import type { Database } from 'better-sqlite3';
 
-import { getGenAI } from './genaiClient.js';
+import { getJinModel } from './userBrainClient.js';
 import type { HuntResult, ExecutiveProfile } from './linkedinHunter.js';
 import type { SovereignVerificationResult, LeadIdentity } from './sovereignVerifier.js';
 import type { CraftedOutreach, LeadProfile, OutreachContext } from './visionStrategist.js';
@@ -799,7 +799,7 @@ export async function getLeadScoreAI(
   const engagement = calculateEngagementMetrics(leadId);
   const history = getRelationshipHistory(leadId);
 
-  const ai = getGenAI(apiKey);
+  const ai = getJinModel(apiKey);
 
   const prompt = `You are a CRM intelligence expert. Analyze this lead and provide an AI-enhanced scoring assessment.
 
@@ -936,8 +936,8 @@ export async function getNextAction(
     return generateRuleBasedRecommendation(lead, score, engagement, history);
   }
   
-  // Use Gemini for intelligent recommendation
-  const ai = getGenAI(apiKey);
+  // Use Jin for intelligent recommendation
+  const ai = getJinModel(apiKey);
 
   const prompt = `You are a CRM intelligence expert. Analyze this lead and recommend the next best action.
 

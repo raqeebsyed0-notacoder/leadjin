@@ -23,7 +23,7 @@ from accept/reject.
 | Piece | What it is | Where |
 |---|---|---|
 | **Jin** | The Hermes agent runtime embedded in the product; same identity whether the owner types in the UI or talks to Jin | `.hermes/profiles/leadjin/` (`SOUL.md`, `AGENTS.md`), `src/services/jinRoutes.ts` |
-| **Generative brain** | Local `gemma4:e4b` over Ollama by default; a hosted model may be supplied by the owner | `src/services/genaiClient.ts`, `LEADJIN_PROVIDER` / `LEADJIN_MODEL` |
+| **Generative brain** | Local `gemma4:e4b` over Ollama by default; a hosted model may be supplied by the owner | `src/services/userBrainClient.ts`, `LEADJIN_PROVIDER` / `LEADJIN_MODEL` |
 | **Laya** | Open-source non-autoregressive decision model (Convai Innovations) for structured choices — not a chat model, not Gemma | `src/services/layaDecision.ts`, `laya-decide.service`, `docs/LAYA.md` |
 | **Company dataset** | 6,701 records; 6,568 CC0-cleared, 133 research-only with licence restrictions | `src/services/companyDataset.ts`, `docs/COMPANY-DATASET.md` |
 | **Two databases** | Original production history (867 leads, 8,333 signals, 922 work-log rows, 3 users) and the migrated generation (335 leads, 34 signals, mail accounts). Both retained, joined by the topology service, never merged | `src/services/dbTopology.ts`, `docs/DB-TOPOLOGY.md` |

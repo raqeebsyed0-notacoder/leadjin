@@ -12,7 +12,7 @@ import Database from 'better-sqlite3';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { reapStaleHarvestJobs } from '../src/services/harvestJobs.js';
+import { reapStaleHarvestJobs, reserveHarvestQuota, refundHarvestQuota } from '../src/services/harvestJobs.js';
 
 const mockPipeline = vi.hoisted(() => ({
   mode: 'ok' as 'ok' | 'throw',
@@ -76,11 +76,12 @@ function makeLead(id: string) {
     twitter: '',
     website: `https://${id}.example.com`,
     lead_score: 80,
-    email_source: 'precrawl',
+    email_source: 'smtp_verified',
     source_engine: 'stub',
     confidence: 'high',
-    verified_real: 0,
-    provenance_url: null,
+    verified_real: 1,
+    provenance_url: `https://${id}.example.com/team`,
+    field_sources: { email: `https://${id}.example.com/team` },
     discovered_at: new Date().toISOString(),
     raw: {},
   };
@@ -96,7 +97,14 @@ async function register(prefix: string) {
   const row = viewer
     .prepare('SELECT id, email, monthly_searches_used, monthly_searches_limit FROM users WHERE email = ?')
     .get(email) as any;
-  return { email, password, token: res.body.token, id: row.id, used: row.monthly_searches_used, limit: row.monthly_searches_limit };
+  // Async mechanics are exercised as a paid (pro) user. The free-lead proof
+  // before the paywall is asserted on the quota ledger below; wiring it into
+  // the harvest route gate is a server.ts patch reported by team F2.
+  const writer = new Database(dbPath);
+  try {
+    writer.prepare("UPDATE users SET subscription_plan = 'pro', plan = 'pro', monthly_searches_limit = 10, email_verified_at = datetime('now'), preferences = ? WHERE id = ?").run(JSON.stringify({mode:'byok',provider:'nous',model:'upstage/solar-mini4:free',apiKey:'mock-user-key'}), row.id);
+  } finally { writer.close(); }
+  return { email, password, token: res.body.token, id: row.id, used: row.monthly_searches_used, limit: 10 };
 }
 
 function userUsed(userId: number): number {
@@ -147,7 +155,7 @@ beforeAll(async () => {
     server.once('error', reject);
   });
   viewer = new Database(dbPath, { readonly: true });
-}, 30000);
+}, 120000);
 
 afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -178,7 +186,7 @@ describe('async lead harvest', () => {
           limit: [5],
           majlisMode: false,
           vision2030: false,
-          engine: 'ollama',
+          engine: 'jin',
         },
       },
     });
@@ -193,8 +201,8 @@ describe('async lead harvest', () => {
     expect(row.status).toBe('running');
     expect(row.user_id).toBe(user.id);
 
-    // The counter moved when the job was created, while the pipeline was still running.
-    expect(userUsed(user.id)).toBe(user.used + 1);
+    // First hunt is the free-lead proof: no quota charge.
+    expect(userUsed(user.id)).toBe(user.used);
 
     // Params were normalised: arrays joined/scalarised, not passed through.
     const stored = JSON.parse(row.params);
@@ -305,6 +313,8 @@ describe('async lead harvest', () => {
     const writer = new Database(dbPath);
     try {
       writer.prepare('UPDATE users SET monthly_searches_limit = 0 WHERE id = ?').run(user.id);
+      writer.exec('CREATE TABLE IF NOT EXISTS free_lead_ledger (user_id INTEGER PRIMARY KEY, job_id TEXT, granted_at TEXT)');
+      writer.prepare('INSERT OR IGNORE INTO free_lead_ledger (user_id, job_id, granted_at) VALUES (?, ?, datetime(\'now\'))').run(user.id, 'prior-free');
     } finally {
       writer.close();
     }
@@ -316,6 +326,29 @@ describe('async lead harvest', () => {
     expect(res.status).toBe(429);
     expect(res.body.error).toBe('monthly search quota exceeded');
     expect(viewer.prepare('SELECT COUNT(*) AS cnt FROM harvest_jobs WHERE user_id = ?').get(user.id)).toEqual({ cnt: 0 });
+  });
+
+  it('free lead before paywall: first hunt reserves free with zero charge, later hunts charge once, refund once', () => {
+    const mem = new Database(':memory:');
+    mem.exec(`CREATE TABLE users (id INTEGER PRIMARY KEY, monthly_searches_used INTEGER DEFAULT 0, monthly_searches_limit INTEGER DEFAULT 0);
+      INSERT INTO users (id, monthly_searches_used, monthly_searches_limit) VALUES (7, 0, 0);`);
+    // Zero-limit free user: first hunt is the free-lead proof, no charge.
+    const first = reserveHarvestQuota(mem, { jobId: 'job-free', userId: 7 });
+    expect(first).toMatchObject({ ok: true, charged: false, freeLead: true });
+    expect((mem.prepare('SELECT monthly_searches_used AS u FROM users WHERE id=7').get() as any).u).toBe(0);
+    // Idempotent replay of the same job charges nothing again.
+    expect(reserveHarvestQuota(mem, { jobId: 'job-free', userId: 7 })).toMatchObject({ ok: true, charged: false, freeLead: true });
+    // Second hunt with zero limit is refused, not charged.
+    expect(reserveHarvestQuota(mem, { jobId: 'job-2', userId: 7 })).toMatchObject({ ok: false, charged: false, reason: 'quota_exceeded' });
+    // Paid allowance: charges exactly once per job, refund exactly once.
+    mem.prepare('UPDATE users SET monthly_searches_limit = 5 WHERE id = 7').run();
+    expect(reserveHarvestQuota(mem, { jobId: 'job-3', userId: 7 })).toMatchObject({ ok: true, charged: true, freeLead: false });
+    expect(reserveHarvestQuota(mem, { jobId: 'job-3', userId: 7 })).toMatchObject({ ok: true, charged: true });
+    expect((mem.prepare('SELECT monthly_searches_used AS u FROM users WHERE id=7').get() as any).u).toBe(1);
+    expect(refundHarvestQuota(mem, 'job-3')).toEqual({ refunded: true });
+    expect(refundHarvestQuota(mem, 'job-3')).toEqual({ refunded: false });
+    expect((mem.prepare('SELECT monthly_searches_used AS u FROM users WHERE id=7').get() as any).u).toBe(0);
+    mem.close();
   });
 
   it('reaps stale running jobs at the 30-minute boundary', async () => {

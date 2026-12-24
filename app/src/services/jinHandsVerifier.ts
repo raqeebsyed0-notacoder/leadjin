@@ -97,12 +97,18 @@ function setCachedVerification(key: string, result: any): void {
  * SMTP Verification with detailed logging
  * Performs actual SMTP handshake to verify email deliverability
  */
+export interface SmtpVerifyOptions {
+  resolveMx?: (domain: string) => Promise<Array<{ exchange: string; priority: number }>>;
+  /** Returns the SMTP reply code for one RCPT probe. Mock in tests. */
+  smtpProbe?: (address: string, mxHost: string) => Promise<number>;
+}
 export async function verifyEmailSMTP(
   email: string,
-  db?: Database.Database
+  db?: Database.Database,
+  options: SmtpVerifyOptions = {}
 ): Promise<SMTPVerificationResult> {
   const cacheKey = `smtp:${email.toLowerCase()}`;
-  const cached = getCachedVerification<SMTPVerificationResult>(cacheKey);
+  const cached = options.smtpProbe ? null : getCachedVerification<SMTPVerificationResult>(cacheKey);
   if (cached) return cached;
 
   const dns = await import('dns/promises');
@@ -132,9 +138,9 @@ export async function verifyEmailSMTP(
     }
 
     // Get MX records (L4.7: bounded by the item deadline)
-    const mxRecords = await withStep('mx_lookup', async (ctx) =>
-      dns.resolveMx(domain),
-    );
+    const mxRecords = options.resolveMx
+      ? await options.resolveMx(domain)
+      : await withStep('mx_lookup', async (ctx) => dns.resolveMx(domain));
     if (!mxRecords || mxRecords.length === 0) {
       result.smtpResponse = 'No MX records found';
       result.status = 'unverified';
@@ -145,77 +151,45 @@ export async function verifyEmailSMTP(
     result.mxRecords = mxRecords.map(r => r.exchange);
     mxRecords.sort((a, b) => a.priority - b.priority);
 
-    // Attempt SMTP connection
+    // Attempt SMTP connection, then a catch-all probe: a random mailbox
+    // that cannot exist. If the server accepts it too, 250 proves nothing.
     const mxHost = mxRecords[0].exchange;
-    
-    const smtpResult = await withStep('smtp_connect', async (ctx) => {
-      return await new Promise<{
-        deliverable: boolean;
-        catchAll: boolean;
-        response: string;
-      }>((resolve, reject) => {
+    const realProbe = async (address: string): Promise<number> =>
+      withStep('smtp_connect', async (ctx) => new Promise<number>((resolve, reject) => {
         const socket = net.createConnection(25, mxHost);
         ctx.trackSocket(socket);
-        let stage = 0;
-        let resolved = false;
+        let stage = 0; let resolved = false;
         const timeout = setTimeout(() => {
-          if (!resolved) {
-            resolved = true;
-            socket.destroy();
-            reject(new DeadlineExceeded(ctx.step, ctx.deadline.budgetMs, ctx.deadline.elapsedMs));
-          }
+          if (!resolved) { resolved = true; socket.destroy();
+            reject(new DeadlineExceeded(ctx.step, ctx.deadline.budgetMs, ctx.deadline.elapsedMs)); }
         }, ctx.remainingMs);
-
-        const responses: string[] = [];
-
         socket.on('data', (data: Buffer) => {
           const line = data.toString();
-          responses.push(line.trim());
-
-          if (stage === 0 && line.startsWith('220')) {
-            socket.write(`EHLO verify.leadjin.ai\r\n`);
-            stage = 1;
-          } else if (stage === 1 && line.includes('250')) {
-            socket.write(`MAIL FROM:<verify@leadjin.ai>\r\n`);
-            stage = 2;
-          } else if (stage === 2 && line.startsWith('250')) {
-            socket.write(`RCPT TO:<${email}>\r\n`);
-            stage = 3;
-          } else if (stage === 3) {
-            clearTimeout(timeout);
-            const code = parseInt(line.slice(0, 3));
-
-            // 250 = success, 251 = will forward, 550/551/552 = user unknown
-
-            if (!resolved) {
-              resolved = true;
-              socket.destroy();
-              resolve({
-                deliverable: code === 250 || code === 251,
-                catchAll: false, // Would need additional testing to detect
-                response: line.trim()
-              });
-            }
+          if (stage === 0 && line.startsWith('220')) { socket.write(`EHLO verify.leadjin.ai\r\n`); stage = 1; }
+          else if (stage === 1 && line.includes('250')) { socket.write(`MAIL FROM:<verify@leadjin.ai>\r\n`); stage = 2; }
+          else if (stage === 2 && line.startsWith('250')) { socket.write(`RCPT TO:<${address}>\r\n`); stage = 3; }
+          else if (stage === 3 && !resolved) {
+            resolved = true; clearTimeout(timeout); socket.destroy();
+            resolve(parseInt(line.slice(0, 3), 10) || 0);
           }
         });
-
-        socket.on('error', (err: Error) => {
-          clearTimeout(timeout);
-          if (!resolved) {
-            resolved = true;
-            reject(err);
-          }
-        });
-
-        socket.on('timeout', () => {
-          clearTimeout(timeout);
-          if (!resolved) {
-            resolved = true;
-            reject(new DeadlineExceeded(ctx.step, ctx.deadline.budgetMs, ctx.deadline.elapsedMs));
-          }
-        });
-      });
-    });
+        socket.on('error', (err: Error) => { clearTimeout(timeout); if (!resolved) { resolved = true; reject(err); } });
+        socket.on('timeout', () => { clearTimeout(timeout); if (!resolved) { resolved = true;
+          reject(new DeadlineExceeded(ctx.step, ctx.deadline.budgetMs, ctx.deadline.elapsedMs)); } });
+      }));
+    const probe = options.smtpProbe ?? realProbe;
+    const targetCode = await probe(email, mxHost);
+    let catchAll = false;
+    if (targetCode === 250 || targetCode === 251) {
+      const random = `jin-probe-${randomUUID().replace(/-/g, '').slice(0, 16)}@${domain}`;
+      try { const rc = await probe(random, mxHost); catchAll = rc === 250 || rc === 251; }
+      catch { catchAll = true; } // inconclusive catch-all check never verifies
+    }
+    const smtpResult = {
+      deliverable: (targetCode === 250 || targetCode === 251) && !catchAll,
+      catchAll,
+      response: `${targetCode} rcpt${catchAll ? ' catch_all' : ''}`,
+    };
 
     result.deliverable = smtpResult.deliverable;
     result.catchAll = smtpResult.catchAll;
@@ -225,7 +199,9 @@ export async function verifyEmailSMTP(
     // Only a real SMTP response can produce a conclusive status.
     const smtpCode = Number(smtpResult.response.match(/^(\d{3})/)?.[1] ?? 0);
     const verdict: { status: VerificationStatus; reason: string } =
-      smtpResult.deliverable && smtpCode === 251
+      smtpResult.catchAll
+        ? { status: 'catch_all', reason: 'smtp_catch_all_random_mailbox_accepted' }
+        : smtpResult.deliverable && smtpCode === 251
         ? { status: 'catch_all', reason: 'smtp_rcpt_forwarded_251' }
         : smtpResult.deliverable && smtpCode === 250
           ? { status: 'verified', reason: 'smtp_rcpt_250_accepted' }
@@ -269,7 +245,7 @@ export async function verifyEmailSMTP(
       addVerificationProof(db, proof);
     }
 
-    setCachedVerification(cacheKey, result);
+    if (!options.smtpProbe) setCachedVerification(cacheKey, result);
     return result;
 
   } catch (error: any) {

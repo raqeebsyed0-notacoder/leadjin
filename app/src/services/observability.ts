@@ -10,6 +10,8 @@
  *   finishRunReport(handle) -> RunReport
  *   summarise(reports) -> totals by engine and by failure reason
  */
+import { evaluateAlerts, formatAlertLine, type AlertEvaluation, type AlertRule } from './alerts.js';
+import type { MetricsSnapshot } from './metrics.js';
 
 export interface StageInput {
   stage: string;
@@ -190,4 +192,52 @@ export function summarise(reports: RunReport[]): ObservabilitySummary {
     by_engine,
     by_failure_reason,
   };
+}
+
+/**
+ * P6-07: observability probe + alert drill (mock notifier).
+ * Pure over a metrics snapshot: no network, no owner paged. A real drill
+ * to a named owner, backup OnFailure and pen-test remain ops wiring,
+ * see docs/OBSERVABILITY.md. This proves the firing path, not delivery.
+ */
+export interface ObservabilityProbe {
+  ready: boolean;
+  requests_total: number;
+  errors_total: number;
+  error_rate: number;
+  firing: AlertEvaluation[];
+  evaluations: AlertEvaluation[];
+}
+
+export function runObservabilityProbe(
+  snapshot: MetricsSnapshot,
+  rules?: AlertRule[],
+): ObservabilityProbe {
+  const evaluations = evaluateAlerts(snapshot, rules);
+  return {
+    ready: snapshot.values.readiness === 1,
+    requests_total: snapshot.requests_total,
+    errors_total: snapshot.errors_total,
+    error_rate: snapshot.error_rate,
+    firing: evaluations.filter((e) => e.firing),
+    evaluations,
+  };
+}
+
+export interface AlertDrillResult {
+  /** Always true here: notify is injected/mock, no real owner is paged. */
+  mock: true;
+  owner: string;
+  firing: AlertEvaluation[];
+  lines: string[];
+}
+
+export async function runAlertDrill(
+  snapshot: MetricsSnapshot,
+  options: { owner?: string; notify: (line: string) => Promise<void> | void; rules?: AlertRule[] },
+): Promise<AlertDrillResult> {
+  const probe = runObservabilityProbe(snapshot, options.rules);
+  const lines = probe.firing.map(formatAlertLine);
+  for (const line of lines) await options.notify(line);
+  return { mock: true, owner: options.owner ?? 'unassigned', firing: probe.firing, lines };
 }

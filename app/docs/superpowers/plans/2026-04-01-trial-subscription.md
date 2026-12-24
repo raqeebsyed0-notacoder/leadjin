@@ -36,7 +36,7 @@ So lines 356-358 become:
 
 - [ ] **Step 2: Add safe migration for existing DBs**
 
-In the `safeMigrations` array (after line ~465, the gemini_api_key migration), add:
+In the `safeMigrations` array (after line ~465, the user_model_api_key migration), add:
 
 ```typescript
   "ALTER TABLE users ADD COLUMN trial_ends_at DATETIME",
@@ -680,7 +680,7 @@ curl -s -w "\nHTTP %{http_code}" -X POST http://localhost:3001/api/email/queue -
 Expected:
 - Step 1: `subscription_plan: trial`, `subscription_status: trial`, `subscription_days_left: 14`, `subscription_active: true`
 - Step 2: `{"status":"trial","daysLeft":14,"isActive":true}`
-- Step 3: Should proceed (may error on Gemini API but not 403)
+- Step 3: Should proceed (may error on Jin API but not 403)
 - Step 5: `{"status":"trial_expired","daysLeft":0,"isActive":false}`
 - Step 6: HTTP 403 with `error: "trial_expired"`
 - Step 7: HTTP 403 with `error: "trial_expired"`

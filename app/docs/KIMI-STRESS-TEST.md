@@ -128,7 +128,7 @@ curl -s -X POST http://localhost:3001/api/leads/harvest \
     "limit": 3
   }' | jq '.leads | length'
 ```
-- [ ] Returns leads (may be 0 if Gemini API key missing — that's ok)
+- [ ] Returns leads (may be 0 if Jin API key missing — that's ok)
 - [ ] No hallucinated emails (check `email_verified` field)
 - [ ] Leads have `lead_id` using UUID format
 - [ ] No `past_interactions` in response
@@ -270,7 +270,7 @@ Open http://localhost:5173 in a browser:
 
 - [ ] Register a new account
 - [ ] Login succeeds
-- [ ] Harvest view: ICP form submits (may need Gemini API key)
+- [ ] Harvest view: ICP form submits (may need Jin API key)
 - [ ] CRM view: leads display in Kanban columns
 - [ ] CRM: drag a card between columns — status updates
 - [ ] CRM: click a card — lead detail panel opens

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 /**
  * metrics.ts — in-process metric registry for LeadJin (LJ-14.2).
  *
@@ -105,3 +107,85 @@ export function createMetricRegistry(): MetricRegistry {
 
 /** Process-wide registry the server wires its error boundary into. */
 export const metrics = createMetricRegistry();
+
+/**
+ * P7-02: public rate-limit helper for unauthenticated surfaces (tracking
+ * open/click, public forms, voice). Fixed window, bounded key map, keys
+ * hashed so raw IP/UA is never stored. Retention: entries expire with the
+ * window and are pruned on access; nothing persists to disk.
+ * Wiring (server.ts): mount publicRateLimitMiddleware on public routes,
+ * key by hashed IP + route; guessed ids still need their own 404 check.
+ */
+export function hashRateLimitKey(raw: string): string {
+  return createHash('sha256').update(String(raw)).digest('hex').slice(0, 32);
+}
+
+export interface PublicRateLimitOptions {
+  windowMs: number;
+  max: number;
+  now?: () => number;
+  /** Cap distinct keys kept; oldest evicted. Default 10000. */
+  maxKeys?: number;
+}
+export interface PublicRateLimitResult {
+  allowed: boolean;
+  remaining: number;
+  retryAfterMs: number;
+  resetAt: number;
+}
+
+export function createPublicRateLimiter(options: PublicRateLimitOptions) {
+  const now = options.now ?? Date.now;
+  const maxKeys = options.maxKeys ?? 10_000;
+  const buckets = new Map<string, { count: number; resetAt: number }>();
+  return {
+    check(rawKey: string): PublicRateLimitResult {
+      const t = now();
+      const key = hashRateLimitKey(rawKey);
+      let bucket = buckets.get(key);
+      if (!bucket || t >= bucket.resetAt) {
+        bucket = { count: 0, resetAt: t + options.windowMs };
+        buckets.set(key, bucket);
+        if (buckets.size > maxKeys) {
+          for (const [k, v] of buckets) {
+            if (t >= v.resetAt || buckets.size > maxKeys) buckets.delete(k);
+            if (buckets.size <= maxKeys) break;
+          }
+        }
+      }
+      bucket.count += 1;
+      const allowed = bucket.count <= options.max;
+      return {
+        allowed,
+        remaining: Math.max(0, options.max - bucket.count),
+        retryAfterMs: allowed ? 0 : Math.max(0, bucket.resetAt - t),
+        resetAt: bucket.resetAt,
+      };
+    },
+    /** Test/ops visibility: hashed keys only, never raw identifiers. */
+    size(): number { return buckets.size; },
+  };
+}
+
+type RateLimitReq = { ip?: string; path?: string; headers?: Record<string, unknown> };
+type RateLimitRes = {
+  status(code: number): RateLimitRes;
+  setHeader?(name: string, value: string): void;
+  json(body: unknown): void;
+};
+
+/** Express-shaped middleware; 429 body matches publicErrorBody shape. */
+export function publicRateLimitMiddleware(
+  limiter: ReturnType<typeof createPublicRateLimiter>,
+  keyFn: (req: RateLimitReq) => string = (req) => `${req.ip ?? 'unknown'}:${req.path ?? ''}`,
+) {
+  return (req: RateLimitReq, res: RateLimitRes, next: () => void): void => {
+    const result = limiter.check(keyFn(req));
+    res.setHeader?.('X-RateLimit-Remaining', String(result.remaining));
+    if (result.allowed) { next(); return; }
+    res.setHeader?.('Retry-After', String(Math.ceil(result.retryAfterMs / 1000)));
+    res.status(429).json({
+      error: { code: 'rate_limited', message: 'Too many requests', correlation_id: hashRateLimitKey(`${keyFn(req)}:${result.resetAt}`) },
+    });
+  };
+}

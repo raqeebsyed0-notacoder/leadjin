@@ -7,7 +7,7 @@
  *                             (check/debit/grant/refundEnrichmentCredits)
  *   src/services/enrichmentEngine.ts   enrichLead / enrichBatch (provider spend
  *                             with no ledger write at all)
- *   src/services/genaiClient.ts        provider ledger (.leadjin/provider-ledger.json)
+ *   src/services/userBrainClient.ts        provider ledger (.leadjin/provider-ledger.json)
  *                             and the cloud monthly cap (canAffordCloud)
  *   src/services/waterfallEnrichment.ts  enrichContact / enrichBatch
  *
@@ -31,7 +31,7 @@ export const MONEY_FILES = [
   // INSERTs. Scanning only server.ts would miss every write.
   'src/enrichmentCredits.ts',
   'src/services/enrichmentEngine.ts',
-  'src/services/genaiClient.ts',
+  'src/services/userBrainClient.ts',
   'src/services/waterfallEnrichment.ts',
   // L4.4 (merged for L9.13 gate (g)): the bulk budget/credits gate lives in the
   // bulk service now — runBulkItems reads the caller's credit balance and
@@ -568,7 +568,7 @@ export interface Family {
 }
 
 export const FAMILIES: Family[] = [
-  { name: 'leads.enrich.single (waterfall → gemini)', patterns: ['/api/leads/enrich'] },
+  { name: 'leads.enrich.single (waterfall → jin)', patterns: ['/api/leads/enrich'] },
   { name: 'leads.enrich-waterfall.single (waterfall)', patterns: ['/api/leads/enrich-waterfall'] },
   { name: 'leads.enrich-bulk.waterfall (bulk)', patterns: ['/api/leads/enrich-bulk'] },
   { name: 'leads.enrich-v2.single (engine)', patterns: ['/api/leads/enrich-v2'] },

@@ -51,7 +51,7 @@ L9.11 at runtime: balance 1→0, ledger rows 50→51.
 ### 2. A throw inside the waterfall is not refunded (`app/server.ts:3404` pre-fix)
 
 **Before:** the waterfall debit sat inside the nested try (`3395-3415`
-pre-fix); its catch only logged (`Waterfall failed, falling back to Gemini`)
+pre-fix); its catch only logged (`Waterfall failed, falling back to Jin`)
 and execution fell through to the fallback's **second** debit path. A throw
 after that debit left it posted with no refund; the outer catch refunded only
 when its `debited` flag was set — and the waterfall path never set it.

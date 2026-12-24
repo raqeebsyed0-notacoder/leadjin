@@ -6,24 +6,24 @@
  * the service returns null.
  *
  * Providers (lowest priority number = tried first):
- *   1. Gemini Grounding  (GEMINI_API_KEY) — Google Search grounded email discovery
+ *   1. Jin Grounding  (USER_MODEL_API_KEY) — Google Search grounded email discovery
  *   2. Apollo.io          (APOLLO_API_KEY)    [testing-only, behind LEADJIN_TESTING_MODE]
  *   3. Snov.io            (SNOV_API_KEY + SNOV_API_SECRET)  [testing-only, behind LEADJIN_TESTING_MODE]
  *   4. SMTP MX verifier   (always available, used for verification only)
  *
- * Hunter.io has been replaced by Gemini Grounding (2026-06-02). Hunter is never
+ * Hunter.io has been replaced by Jin Grounding (2026-06-02). Hunter is never
  * used as a verification leg — SMTP built-in is the sole verifier.
  *
  * D3 (2026-10-20): Apollo and Snov are testing-only legs. They are instantiated
  * only when LEADJIN_TESTING_MODE is set. Each testing-provider API call is counted
  * against a per-day cap (LEADJIN_TESTING_CAP, default 20). Production runs on the
- * model key (GEMINI_API_KEY) + SMTP verify alone — no Apollo/Snov/Hunter required.
+ * model key (USER_MODEL_API_KEY) + SMTP verify alone — no Apollo/Snov/Hunter required.
  */
 
 import dns from 'dns/promises';
 import net from 'net';
 
-import { getGenAI } from './genaiClient.js';
+import { getJinModel, isCallerModelConfigured } from './userBrainClient.js';
 import { normalizeDomain } from './enrichmentCache.js';
 import {
   currentItemDeadline,
@@ -157,7 +157,7 @@ export async function mxCheck(domain: string): Promise<boolean> {
 // a per-day cap (LEADJIN_TESTING_CAP, default 20) to stay inside free-tier
 // limits. When LEADJIN_TESTING_MODE is unset or "0", Apollo/Snov are never
 // instantiated and never appear in the provider list — prod runs on the model
-// key (GEMINI) + SMTP verify alone.
+// user brain key + SMTP verify alone.
 // ---------------------------------------------------------------------------
 
 const TESTING_MODE = process.env.LEADJIN_TESTING_MODE === '1' || process.env.LEADJIN_TESTING_MODE === 'true';
@@ -334,27 +334,27 @@ class SmtpBuiltinProvider implements EnrichmentProvider {
 }
 
 // ---------------------------------------------------------------------------
-// Provider: Gemini Grounding
+// Provider: Jin Grounding
 // ---------------------------------------------------------------------------
 
-class GeminiProvider implements EnrichmentProvider {
+class UserBrainProvider implements EnrichmentProvider {
   name = 'ai';
   priority = 10;
 
   isConfigured(): boolean {
-    // Gemini Grounding is the primary provider; it dispatches to the
-    // provider-agnostic genaiClient which runs locally (Ollama). No key is
-    // required, so this is always configured in the deployed config.
-    return true;
+    // User brain only: configured exactly when THIS caller connected their
+    // own model (Nous / API key / confirmed local). No caller model means
+    // not configured — health and routing must say so, never dispatch.
+    return isCallerModelConfigured();
   }
 
   async findEmail(params: ContactInput, context?: Record<string, unknown>): Promise<EnrichmentResult | null> {
     const baseDomain = params.domain || extractDomain(params.company);
     const domain = baseDomain || (params.company ? extractDomain(params.company) : '');
     try {
-      console.log(`[Waterfall][Gemini] Searching email for ${params.name} at ${domain || params.company}`);
+      console.log(`[Waterfall][Jin] Searching email for ${params.name} at ${domain || params.company}`);
 
-      const ai = getGenAI();
+      const ai = getJinModel();
       const prompt =
         `Find the PERSONAL/DIRECT work email address for ${params.name} who works at ${params.company}${domain ? ` (${domain})` : ''}. ` +
         `I need their specific individual email (like firstname.lastname@company.com), NOT a generic address like info@, contact@, support@, sales@, or admin@.\n\n` +
@@ -368,16 +368,13 @@ class GeminiProvider implements EnrichmentProvider {
       const response = await ai.models.generateContent({
         model: 'flash',
         contents: prompt,
-        config: {
-          tools: [{ googleSearch: {} }],
-          temperature: 0,
-        },
+        config: { temperature: 0 },
       });
 
       const text = response.text || '';
       const jsonMatch = text.match(/\{[\s\S]*\}/);
       if (!jsonMatch) {
-        console.log(`[Waterfall][Gemini] No JSON in response for ${params.name}`);
+        console.log(`[Waterfall][Jin] No JSON in response for ${params.name}`);
         return null;
       }
 
@@ -385,12 +382,13 @@ class GeminiProvider implements EnrichmentProvider {
       const email = parsed.email?.trim();
       const confidence = Math.min(100, Math.max(0, parsed.confidence || 0));
 
-      if (!email || !email.includes('@') || confidence < 30) {
-        console.log(`[Waterfall][Gemini] No valid email found for ${params.name}`);
+      const sourceUrls = Array.isArray(parsed.source_urls) ? parsed.source_urls.filter((u: unknown) => typeof u === 'string' && u.startsWith('http')) : [];
+      if (!email || !email.includes('@') || confidence < 30 || sourceUrls.length === 0) {
+        console.log(`[Waterfall][Jin] No valid email found for ${params.name}`);
         return null;
       }
 
-      console.log(`[Waterfall][Gemini] found: ${email} (confidence ${confidence})`);
+      console.log(`[Waterfall][Jin] found: ${email} (confidence ${confidence})`);
       // verified must NOT be derived from self-reported confidence score — must come from
       // the email ladder (verifyEmailLadder) downstream, never from a confidence number.
       return {
@@ -400,46 +398,11 @@ class GeminiProvider implements EnrichmentProvider {
         verified: false,
       };
     } catch (e: any) {
-      console.warn(`[Waterfall][Gemini] Error: ${e.message}`);
-      // Fallback: try knowledge-only (no grounding) in case of rate limit
-      try {
-        return await this.findEmailFallbackKnowledge(params, domain);
-      } catch {
-        return null;
-      }
+      // No knowledge-only guess fallback: a model row without provenance
+      // never ships as a contact.
+      console.warn(`[Waterfall][Jin] Error: ${e.message}`);
+      return null;
     }
-  }
-
-  private async findEmailFallbackKnowledge(params: ContactInput, domain: string): Promise<EnrichmentResult | null> {
-    const ai = getGenAI();
-    const prompt =
-      `What is a likely professional email address for ${params.name} at ${params.company} (${domain || 'unknown domain'})?\n` +
-      `Based on common email patterns at this company (e.g., first.last@domain, flast@domain, first@domain), ` +
-      `return ONLY valid JSON:\n{"email": "generated email or empty string", "confidence": 0-100, "pattern": "pattern name"}\n\n` +
-      `Only respond if you know the company's real email pattern. Otherwise return {"email": "", "confidence": 0}.`;
-
-    const response = await ai.models.generateContent({
-      model: 'flash',
-      contents: prompt,
-      config: { temperature: 0 },
-    });
-
-    const text = response.text || '';
-    const jsonMatch = text.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) return null;
-
-    const parsed = JSON.parse(jsonMatch[0]);
-    const email = parsed.email?.trim();
-    const confidence = Math.min(100, Math.max(0, parsed.confidence || 0));
-
-    if (!email || !email.includes('@') || confidence < 40) return null;
-
-    return {
-      value: email,
-      confidence: Math.round(confidence * 0.8), // Penalize knowledge-only guesses
-      source: this.name,
-      verified: false,
-    };
   }
 
   async findPhone(_params: ContactInput): Promise<EnrichmentResult | null> {
@@ -460,7 +423,7 @@ class ApolloProvider implements EnrichmentProvider {
   priority = 20;
 
   isConfigured(): boolean {
-    return !!process.env.APOLLO_API_KEY;
+    return false; // founder env keys never run enrichment (user brain only)
   }
 
   private get apiKey(): string {
@@ -555,7 +518,7 @@ class SnovProvider implements EnrichmentProvider {
   priority = 30;
 
   isConfigured(): boolean {
-    return !!(process.env.SNOV_API_KEY && process.env.SNOV_API_SECRET);
+    return false; // founder env keys never run enrichment (user brain only)
   }
 
   private cachedToken: { token: string; expiresAt: number } | null = null;
@@ -674,9 +637,9 @@ export class WaterfallEnrichment {
   private providers: EnrichmentProvider[];
 
   constructor() {
-    // Gemini Grounding is the primary provider (requires GEMINI_API_KEY) —
+    // Jin Grounding is the primary provider (requires USER_MODEL_API_KEY) —
     // this is the "model key" path. Production runs on this alone.
-    const aiProvider = new GeminiProvider();
+    const aiProvider = new UserBrainProvider();
     const providers: EnrichmentProvider[] = [aiProvider];
 
     // Apollo and Snov are testing-only legs (D3). They are instantiated only
@@ -700,7 +663,7 @@ export class WaterfallEnrichment {
         console.log('[Waterfall] Snov key absent — skipping testing leg');
       }
     } else {
-      console.log('[Waterfall] Testing mode OFF — prod path: Gemini + SMTP only');
+      console.log('[Waterfall] Testing mode OFF — prod path: Jin + SMTP only');
     }
 
     providers.push(new SmtpBuiltinProvider());
@@ -799,8 +762,8 @@ export class WaterfallEnrichment {
    * Triple verification pipeline:
    *   1. Syntax check
    *   2. DNS MX check
-   *   3. SMTP built-in verifier (Hunter was replaced by Gemini on 2026-06-02;
-   *      Gemini does not perform email verification, so SMTP built-in is the
+   *   3. SMTP built-in verifier (Hunter was replaced by Jin on 2026-06-02;
+   *      Jin does not perform email verification, so SMTP built-in is the
    *      sole verifier in both prod and testing paths)
    */
   async verifyEmail(email: string): Promise<VerificationResult> {
@@ -824,7 +787,7 @@ export class WaterfallEnrichment {
       return { valid: true, deliverable: false, catchAll: false, source: 'mx_check' };
     }
 
-    // Step 3: SMTP built-in verification (sole verifier — Hunter replaced by Gemini)
+    // Step 3: SMTP built-in verification (sole verifier — Hunter replaced by Jin)
     const smtpProvider = this.providers.find(p => p.name === 'smtp_builtin')!;
     const result = await smtpProvider.verifyEmail(email);
     console.log(`[Waterfall] verifyEmail — ${smtpProvider.name}: deliverable=${result.deliverable}`);

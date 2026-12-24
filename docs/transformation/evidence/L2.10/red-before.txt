@@ -2,7 +2,7 @@
  RUN  v4.1.2 /home/euphoria/euphoria-v2/work/leadjin/lane-L2.10-base/app
 
 stdout | tests/outreach-webhook-idempotency.test.ts > L2.10 webhook idempotency and replay protection
-[Waterfall] Testing mode OFF — prod path: Gemini + SMTP only
+[Waterfall] Testing mode OFF — prod path: Jin + SMTP only
 
 stderr | tests/outreach-webhook-idempotency.test.ts > L2.10 webhook idempotency and replay protection
 [CONFIG] Missing MAIL_CRED_KEY — Email credential encryption will be disabled without MAIL_CRED_KEY
@@ -31,7 +31,7 @@ Database initialized successfully (WAL mode enabled).
      × (e) a wrong secret writes one audit-visible refusal and no event record, and the line carries no secret 2ms
      × e2) a missing secret is refused the same way, audited once, and writes nothing 1ms
 stdout | tests/webhook-limiter.test.ts > L2.10 webhook rate limiter
-[Waterfall] Testing mode OFF — prod path: Gemini + SMTP only
+[Waterfall] Testing mode OFF — prod path: Jin + SMTP only
 
 stderr | tests/webhook-limiter.test.ts > L2.10 webhook rate limiter
 [CONFIG] Missing MAIL_CRED_KEY — Email credential encryption will be disabled without MAIL_CRED_KEY

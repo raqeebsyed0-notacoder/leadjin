@@ -23,7 +23,7 @@
  *     step that ignores its own abort signal still cannot outlive the item.
  *     On expiry it destroys every socket the step opened and rejects with
  *     DeadlineExceeded carrying the step name.
- *   - genaiClient() honours the item's AbortSignal for its HTTP legs, so an
+ *   - userBrainClient() honours the item's AbortSignal for its HTTP legs, so an
  *     LLM call is aborted rather than left running for its 300 s default.
  *
  * The knob is read per call, so tests and operators can lower it without a

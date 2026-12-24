@@ -28,7 +28,7 @@ const COLUMNS: ColumnDef[] = [
   { id: 'title', label: 'Title', width: 170, editable: true, field: 'title' },
   { id: 'status', label: 'Stage', width: 130 },
   { id: 'industry', label: 'Industry', width: 160, editable: true, field: 'industry' },
-  { id: 'value', label: 'Value', width: 120, numeric: true },
+  { id: 'value', label: 'Value (SAR)', width: 120, numeric: true },
   { id: 'score', label: 'Score', width: 90, numeric: true },
   { id: 'days', label: 'Days in stage', width: 140, numeric: true },
   { id: 'email', label: 'Email', width: 210, editable: true, field: 'email' },
@@ -38,7 +38,7 @@ const COLUMNS: ColumnDef[] = [
 
 interface SavedView { name: string; query: string; statuses: string[]; industry: string; hidden: ColId[]; }
 
-const VIEWS_KEY = 'leadjin_crm_views_v1';
+const viewsKey = () => { try { const uid = localStorage.getItem('leadjin_user_id'); return uid ? `leadjin:u:${uid}:crm_views` : 'leadjin:anon:crm_views'; } catch { return 'leadjin:anon:crm_views'; } };
 
 interface Props {
   leads: Lead[];
@@ -60,7 +60,7 @@ export const TableView: React.FC<Props> = ({ leads, selectedIds, onSelect, onOpe
   const [showColumns, setShowColumns] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const [views, setViews] = useState<SavedView[]>(() => {
-    try { return JSON.parse(localStorage.getItem(VIEWS_KEY) || '[]'); } catch { return []; }
+    try { return JSON.parse(localStorage.getItem(viewsKey()) || '[]'); } catch { return []; }
   });
   const [editing, setEditing] = useState<{ id: string; field: keyof Lead } | null>(null);
   const resizeRef = useRef<{ col: ColId; startX: number; startW: number } | null>(null);
@@ -127,7 +127,7 @@ export const TableView: React.FC<Props> = ({ leads, selectedIds, onSelect, onOpe
     const view: SavedView = { name, query, statuses, industry, hidden };
     const next = [...views.filter((v) => v.name !== name), view];
     setViews(next);
-    localStorage.setItem(VIEWS_KEY, JSON.stringify(next));
+    localStorage.setItem(viewsKey(), JSON.stringify(next));
   };
 
   const applyView = (v: SavedView) => {

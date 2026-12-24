@@ -35,8 +35,8 @@ Request → tenant → ledger, all in-process:
 | Step | File:line | What happens |
 |---|---|---|
 | Caller resolution | `app/server.ts:2360-2390` | Auth middleware loads the user, selects the user's first `client_workspaces` row. If the row exists, publishes `{ userId: user.id, tenantId: "<workspace id>" }`. If the row is missing (or the tenant table is unavailable), publishes `{ userId: null, tenantId: null }` — anonymous, so a later call refuses instead of writing a null tenant. (`:2367` `tenantResolvable`, `:2387` `const context = ...`, `:2390` `runWithCallerContext(`) |
-| Context publish | `app/src/services/genaiClient.ts:811-825` | `callerContextStore` is an `AsyncLocalStorage<CallerContext | undefined>`; `runWithCallerContext` runs the request handler inside `store.run(context, fn)`; `getCallerContext()` reads it; `requireCallerIdentity()` throws `UnattributedCallError` when the store is absent or has no `userId`/`tenantId`. |
-| Accounting | `app/src/services/genaiClient.ts:987` and `:1025` | `withUsageAccounting` calls `requireCallerIdentity()`, reserves, dispatches to the provider, settles the row with the reserved `tenantId`/`userId`, and passes the tenant through to the ledger insert. |
+| Context publish | `app/src/services/userBrainClient.ts:811-825` | `callerContextStore` is an `AsyncLocalStorage<CallerContext | undefined>`; `runWithCallerContext` runs the request handler inside `store.run(context, fn)`; `getCallerContext()` reads it; `requireCallerIdentity()` throws `UnattributedCallError` when the store is absent or has no `userId`/`tenantId`. |
+| Accounting | `app/src/services/userBrainClient.ts:987` and `:1025` | `withUsageAccounting` calls `requireCallerIdentity()`, reserves, dispatches to the provider, settles the row with the reserved `tenantId`/`userId`, and passes the tenant through to the ledger insert. |
 | Ledger write | `app/src/services/modelUsage.ts` | `recordUsage` inserts into `model_usage` with `user_id`, `tenant_id`, `plan`, `status='recorded'`, and the usage budget row for the day/month. |
 
 The tenant in the ledger row therefore comes from the ALS store that the

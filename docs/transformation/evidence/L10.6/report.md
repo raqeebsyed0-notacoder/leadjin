@@ -23,7 +23,7 @@ Worktree: `/home/euphoria/euphoria-v2/work/leadjin/lane-L10.6`
 |---|---|---|
 | Readiness schema check = version only | `app/server.ts:876-889` (old) | DB with `user_version=1` but a dropped column → 200 ready |
 | Prod SPA catch-all unguarded | `app/server.ts:8961` (old) `app.get("*", …)` | any `/api/*` reaching it got `dist/index.html` 200 HTML (dev fallback at :8913 already guarded `/api`) |
-| Provider conflation | `app/server.ts:941-976` (old) `getLiveProviderInfo()` | one `configured` bool; silent fallback to ollama on missing key (contradicts `genaiClient.ts:1092-1112`, which throws when local is disabled); `keyPresent:true` for blocked ollama; no probe, no error class, no setting named for a missing key |
+| Provider conflation | `app/server.ts:941-976` (old) `getLiveProviderInfo()` | one `configured` bool; silent fallback to ollama on missing key (contradicts `userBrainClient.ts:1092-1112`, which throws when local is disabled); `keyPresent:true` for blocked ollama; no probe, no error class, no setting named for a missing key |
 
 Measured on the live product this morning (quoted in
 `docs/transformation/evidence/live-health/report.md:95-105`):
@@ -86,7 +86,7 @@ real database, which is how the version-only check survived).
 verdict carried by `state`/`configured`/`ready`. Logic:
 `app/src/services/providerHealth.ts:109` (`evaluateProviderHealth`), handler
 `:168`, wired in `app/server.ts:927` (resolution mirroring
-`genaiClient.createGenAIClient`, incl. its no-silent-fallback rule) and
+`userBrainClient.createJinModelClient`, incl. its no-silent-fallback rule) and
 `:981` (probe). Probe: one GET to the provider's model-list/tags URL,
 750 ms timeout, 5 s cache; only the error **class** can reach the body.
 
@@ -179,10 +179,10 @@ exit code 0.)
 **Deliberate config (policy default with nothing connected), not a
 misconfiguration.** Evidence, names/presence only — no secret values read:
 
-1. The switch is a documented Founder ruling: `app/src/services/genaiClient.ts:59-64`
+1. The switch is a documented Founder ruling: `app/src/services/userBrainClient.ts:59-64`
    — "Local models are opt-in (Founder ruling, 2026-12-09): the product runs
    on the customer's own key. Set `LEADJIN_LOCAL_MODEL=on` to allow Ollama
-   again." Enforced at `genaiClient.ts:1071-1077` (throws coded
+   again." Enforced at `userBrainClient.ts:1071-1077` (throws coded
    `model_not_configured`) — exactly the 80 tail log lines in the live-health
    snapshot.
 2. The live unit sets neither switch: `LEADJIN_LOCAL_MODEL` and
@@ -192,7 +192,7 @@ misconfiguration.** Evidence, names/presence only — no secret values read:
    process environment listed in the live-health report (§1) carries only
    `NODE_ENV=production`, `PORT`, `DATABASE_PATH`, `LEADJIN_HARNESS_CONFIG`.
 3. With `LEADJIN_PROVIDER` unset the code defaults to `ollama`
-   (`genaiClient` / `server.ts:928`), and with the flag unset the ruling
+   (`userBrainClient` / `server.ts:928`), and with the flag unset the ruling
    blocks it. So the deployment is running the policy exactly as written:
    no provider connected, local leg off. Nothing is set-but-wrong.
 

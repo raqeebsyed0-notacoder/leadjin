@@ -28,6 +28,12 @@
 import { Router, type Request } from 'express';
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'crypto';
 import { safeFetch, SafeFetchRefusal } from './safeFetch.js';
+import {
+  PROVIDER_DEFAULTS, SUPPORTED_PROVIDERS, isSupportedProvider, canonicalBaseUrlFor,
+  canonicalModelFor, validateModelBaseUrl, nousOnboarding,
+  type NousOnboardingState, type HuntCallerSettings,
+} from './userBrainClient.js';
+import { validateLocalUserEndpoint } from './localModelDetector.js';
 
 // ---------------------------------------------------------------------------
 // Encryption helpers (mirrors server.ts:871-890). The apiKey is never stored in
@@ -124,10 +130,52 @@ export function decryptApiKey(stored: string): string {
 // ---------------------------------------------------------------------------
 
 export interface ModelSettings {
-  mode: 'local' | 'byok';        // local → Ollama (gemma4:e4b); byok → user key + provider
-  provider?: string;             // e.g. ollama | gateway | openrouter | together | nvidia | nous
+  mode: 'local' | 'byok';        // local → user's own endpoint; byok → user key + provider
+  provider?: string;             // allowlist only: nous|openrouter|together|nvidia|openai|custom|ollama
+  baseUrl?: string;              // persisted + routed (P2-01)
+  model?: string;                // persisted + routed (P2-01)
   apiKey?: string;               // stored encrypted; never returned by GET
+  nousState?: NousOnboardingState;
+  confirmedUserEndpoint?: boolean;
   updatedAt?: string;
+}
+
+const NOUS_STATES: NousOnboardingState[] = ['not_started', 'guided_signup', 'free_solar', 'subscribed_20'];
+
+/** Safe public view: base/model/provider/Nous state, key presence only. */
+function publicView(prefs: ModelSettings) {
+  const provider = (prefs.provider || (prefs.mode === 'local' ? 'ollama' : 'nous')).toLowerCase();
+  return {
+    mode: prefs.mode || 'byok',
+    provider,
+    baseUrl: prefs.baseUrl || canonicalBaseUrlFor(provider) || null,
+    model: prefs.model || canonicalModelFor(provider) || null,
+    hasKey: Boolean(prefs.apiKey),
+    payer: 'user' as const,
+    supportedProviders: SUPPORTED_PROVIDERS,
+    ...(provider === 'nous'
+      ? { nous: nousOnboarding(prefs.nousState || (prefs.apiKey ? 'free_solar' : 'guided_signup')) }
+      : {}),
+    updatedAt: prefs.updatedAt,
+  };
+}
+
+/**
+ * Caller model settings with decrypted key for server/hunt wiring
+ * (HuntCallerSettings). Returns null when nothing usable is saved, so hunt
+ * fails model_not_configured instead of falling back to env/legacy keys.
+ */
+export function readCallerModelSettings(db: any, userId: number | string): HuntCallerSettings | null {
+  const row = db.prepare('SELECT preferences FROM users WHERE id = ?').get(userId) as any;
+  const prefs = parsePreferencesJson(row?.preferences);
+  if (!prefs || (prefs.mode !== 'byok' && prefs.mode !== 'local')) return null;
+  let apiKey: string | undefined;
+  try { apiKey = readStoredApiKey(db, String(userId)); } catch { return null; }
+  return {
+    userId, mode: prefs.mode, provider: prefs.provider, baseUrl: prefs.baseUrl,
+    model: prefs.model, apiKey, nousState: prefs.nousState,
+    confirmedUserEndpoint: prefs.confirmedUserEndpoint, updatedAt: prefs.updatedAt,
+  };
 }
 
 function parsePreferences(existing: any): ModelSettings {
@@ -235,8 +283,12 @@ export function readStoredApiKey(db: any, userId: string): string | undefined {
 
 export function createModelSettingsRouter(
   db: any,
-  getUserFromToken: (req: Request) => any | null
+  getUserFromToken: (req: Request) => any | null,
+  deps: { fetchImpl?: typeof fetch } = {},
 ): Router {
+  // Injected fetch is the mock-provider seam for tests; production BYOK test
+  // keeps safeFetch (DNS/SSRF guard), confirmed local endpoint uses scoped fetch.
+  const scopedFetch = deps.fetchImpl ?? fetch;
   const router = Router();
 
   // Resolve the host session and attach the user to req.user for the handlers
@@ -255,81 +307,74 @@ export function createModelSettingsRouter(
     const row = db.prepare('SELECT preferences FROM users WHERE id = ?').get(userId) as any;
     const prefs = parsePreferences(row?.preferences || '{}');
 
-    res.json({
-      mode: prefs.mode || 'local',
-      provider: prefs.provider || 'ollama',
-      hasKey: Boolean(prefs.apiKey),
-      updatedAt: prefs.updatedAt,
-    });
+    res.json(publicView(prefs));
   });
 
-  // PUT /model → upsert the caller's model settings.
+  // PUT /model → upsert caller settings: provider allowlist, baseUrl/model
+  // persisted + routed, Nous state, local user-endpoint confirmation.
   router.put('/model', (req, res) => {
     const userId = (req as any).user?.id;
     if (!userId) return res.status(401).json({ error: 'Unauthorized' });
-
-    const body = req.body as { mode?: string; provider?: string; apiKey?: string; apiKeyEncrypted?: never };
-    if (!body || typeof body !== 'object') {
-      return res.status(400).json({ error: 'Request body required' });
-    }
-    const { mode, provider, apiKey } = body;
-    // An omitted apiKey means "keep the stored key" (re-saving mode/provider
-    // must not force a re-paste); an explicit empty string clears the key.
+    const body = req.body as any;
+    if (!body || typeof body !== 'object') return res.status(400).json({ error: 'Request body required' });
+    const { mode, apiKey } = body;
     const hasApiKeyField = Object.prototype.hasOwnProperty.call(body, 'apiKey') && apiKey !== undefined;
-
-    if (mode !== 'local' && mode !== 'byok') {
-      return res.status(400).json({ error: 'mode must be "local" or "byok"' });
-    }
-    // When byok, provider is expected; the key is required only when none is stored.
-    if (mode === 'byok' && !provider) {
-      return res.status(400).json({ error: 'provider is required when mode=byok' });
-    }
+    if (mode !== 'local' && mode !== 'byok') return res.status(400).json({ error: 'mode must be "local" or "byok"' });
 
     const row = db.prepare('SELECT preferences FROM users WHERE id = ?').get(userId) as any;
-    const existing = row ? JSON.parse(row.preferences || '{}') : {};
+    const existing = parsePreferencesJson(row?.preferences) || {};
+    const provider = String(body.provider || existing.provider || (mode === 'local' ? 'ollama' : '')).toLowerCase();
+    if (!isSupportedProvider(provider) || (mode === 'byok' && provider === 'ollama') || (mode === 'local' && provider !== 'ollama')) {
+      return res.status(400).json({ error: `unsupported_provider: ${provider || '(none)'} — supported: ${SUPPORTED_PROVIDERS.join(', ')}` });
+    }
     if (mode === 'byok' && !hasApiKeyField && !existing.apiKey) {
       return res.status(400).json({ error: 'apiKey is required when mode=byok' });
     }
-
+    // baseUrl/model: explicit value wins, omitted keeps saved, else canonical.
+    let baseUrl = typeof body.baseUrl === 'string' && body.baseUrl.trim() ? body.baseUrl.trim()
+      : (existing.provider === provider ? existing.baseUrl : undefined) || canonicalBaseUrlFor(provider) || undefined;
+    let model = typeof body.model === 'string' && body.model.trim() ? body.model.trim()
+      : (existing.provider === provider ? existing.model : undefined) || canonicalModelFor(provider) || undefined;
+    const confirmedUserEndpoint = body.confirmedUserEndpoint === true || existing.confirmedUserEndpoint === true;
+    if (mode === 'local') {
+      if (!baseUrl) return res.status(400).json({ error: 'baseUrl is required for your local endpoint (host Ollama is never used)' });
+      const v = validateLocalUserEndpoint(baseUrl, { confirmedUserEndpoint });
+      if (!v.ok) return res.status(400).json({ error: v.error });
+      baseUrl = v.baseUrl;
+      if (!model) return res.status(400).json({ error: 'model is required for your local endpoint' });
+    } else {
+      if (!baseUrl) return res.status(400).json({ error: `baseUrl is required for provider ${provider}` });
+      const v = validateModelBaseUrl(baseUrl);
+      if (!v.ok) return res.status(400).json({ error: v.error });
+      baseUrl = v.baseUrl;
+      if (!model) return res.status(400).json({ error: `model is required for provider ${provider}` });
+    }
+    let nousState: NousOnboardingState | undefined;
+    if (provider === 'nous') {
+      nousState = NOUS_STATES.includes(body.nousState) ? body.nousState
+        : existing.nousState || 'free_solar';
+      // Free Solar first; subscribed state keeps the user's chosen model.
+      if (nousState === 'free_solar' && !body.model) model = canonicalModelFor('nous');
+    }
     const apiKeyValue = typeof apiKey === 'string' ? apiKey : '';
-        // Encrypt at the call site, inside the request: with no LEADJIN_ADMIN_SECRET
-        // this raises EncryptionKeyMissingError and the key is never stored in
-        // plaintext. A key-free save (local mode) does not need the secret.
-        let encryptedApiKey: string | undefined;
-        if (hasApiKeyField && apiKeyValue !== '') {
-          try {
-            encryptedApiKey = encryptApiKey(apiKeyValue);
-          } catch (err) {
-            if (err instanceof EncryptionKeyMissingError) {
-              return res.status(500).json({
-                error: 'encryption_key_missing',
-                message: 'LEADJIN_ADMIN_SECRET is required to store API keys.',
-              });
-            }
-            throw err;
-          }
+    let encryptedApiKey: string | undefined;
+    if (hasApiKeyField && apiKeyValue !== '') {
+      try { encryptedApiKey = encryptApiKey(apiKeyValue); }
+      catch (err) {
+        if (err instanceof EncryptionKeyMissingError) {
+          return res.status(500).json({ error: 'encryption_key_missing', message: 'LEADJIN_ADMIN_SECRET is required to store API keys.' });
         }
-        const keepStoredKey: boolean = hasApiKeyField === false;
-        const merged = {
-          ...existing,
-          mode,
-          provider: provider || existing.provider,
-          apiKey: keepStoredKey
-            ? existing.apiKey
-            : apiKeyValue === ''
-              ? undefined
-              : encryptedApiKey,
-          updatedAt: new Date().toISOString(),
-        };
+        throw err;
+      }
+    }
+    const merged: ModelSettings = {
+      ...existing, mode, provider, baseUrl, model, nousState,
+      confirmedUserEndpoint: mode === 'local' ? confirmedUserEndpoint : undefined,
+      apiKey: !hasApiKeyField ? existing.apiKey : apiKeyValue === '' ? undefined : encryptedApiKey,
+      updatedAt: new Date().toISOString(),
+    };
     db.prepare('UPDATE users SET preferences = ? WHERE id = ?').run(JSON.stringify(merged), userId);
-
-    // Return the reduced safe view (no key).
-    res.json({
-      mode: merged.mode,
-      provider: merged.provider,
-      hasKey: Boolean(merged.apiKey),
-      updatedAt: merged.updatedAt,
-    });
+    res.json(publicView(merged));
   });
 
   // POST /model/test → prove the caller's key or local model actually answers
@@ -348,23 +393,14 @@ export function createModelSettingsRouter(
       return res.status(400).json({ error: 'mode must be "local" or "byok"' });
     }
 
-    // http/https only; refuse file:, data:, ftp: and anything unparsable.
-    const rawBaseUrl = typeof body.baseUrl === 'string' ? body.baseUrl.trim() : '';
-    const baseUrl = rawBaseUrl || (mode === 'local' ? 'http://localhost:11434' : '');
-    if (!baseUrl) {
-      return res.status(400).json({ error: 'baseUrl is required when mode=byok' });
+    const provider = String(body.provider || (mode === 'local' ? 'ollama' : 'nous')).toLowerCase();
+    if (!isSupportedProvider(provider) || (mode === 'byok' && provider === 'ollama')) {
+      return res.status(400).json({ error: `unsupported_provider: ${provider}` });
     }
-    let parsedBaseUrl: URL;
-    try {
-      parsedBaseUrl = new URL(baseUrl);
-    } catch {
-      return res.status(400).json({ error: 'baseUrl must be a valid URL' });
-    }
-    if (parsedBaseUrl.protocol !== 'http:' && parsedBaseUrl.protocol !== 'https:') {
-      return res.status(400).json({ error: 'baseUrl must start with http:// or https://' });
-    }
-
-    const model = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : undefined;
+    // Stored-key resolution runs BEFORE the outbound baseUrl guard: a legacy
+    // plaintext key must be re-encrypted on read, a missing secret must raise
+    // the typed error, and unreadable ciphertext must read as absent — none
+    // of that may be masked by a blocked-target response.
     let apiKey: string | undefined;
     if (typeof body.apiKey === 'string' && body.apiKey) {
       apiKey = body.apiKey;
@@ -385,6 +421,34 @@ export function createModelSettingsRouter(
       return res.status(400).json({ error: 'apiKey is required when mode=byok (and none is stored)' });
     }
 
+    const rawBaseUrl = typeof body.baseUrl === 'string' ? body.baseUrl.trim() : '';
+    // Local never defaults to host localhost: user endpoint must be supplied
+    // and, for private/loopback, explicitly confirmed as theirs (P2-04/13).
+    const baseUrl = rawBaseUrl || canonicalBaseUrlFor(provider);
+    if (!baseUrl) {
+      if (mode !== 'local') return res.status(400).json({ error: 'baseUrl is required when mode=byok' });
+      return res.json({ ok: false, kind: mode, status: 0, model: body.model ?? null, latencyMs: 0,
+        reason: 'user_endpoint_not_confirmed',
+        error: 'Supply and confirm your own local endpoint baseUrl' });
+    }
+    try {
+      const proto = new URL(baseUrl).protocol;
+      if (proto !== 'http:' && proto !== 'https:') return res.status(400).json({ error: 'baseUrl must start with http:// or https://' });
+    } catch { return res.status(400).json({ error: 'baseUrl must be a valid URL' }); }
+    if (mode === 'local') {
+      const v = validateLocalUserEndpoint(baseUrl, { confirmedUserEndpoint: body.confirmedUserEndpoint === true });
+      if (!v.ok) {
+        return res.json({ ok: false, kind: 'local', status: 0, model: body.model ?? null, models: [], latencyMs: 0,
+          reason: v.error.includes('not_confirmed') ? 'user_endpoint_not_confirmed' : 'blocked_target',
+          error: v.error.includes('not_confirmed') ? v.error : `Target refused by the outbound guard: BLOCKED_ADDRESS (${v.error})` });
+      }
+    } else {
+      const v = validateModelBaseUrl(baseUrl);
+      if (!v.ok) return res.json({ ok: false, status: 0, model: body.model ?? null, latencyMs: 0, reason: 'blocked_target', error: `Target refused by the outbound guard: BLOCKED_ADDRESS (${v.error})` });
+    }
+
+    const model = (typeof body.model === 'string' && body.model.trim() ? body.model.trim() : undefined)
+      || canonicalModelFor(provider) || undefined;
     const startedAt = Date.now();
     const latencyMs = () => Date.now() - startedAt;
     const origin = baseUrl.replace(/\/+$/, '');
@@ -392,14 +456,9 @@ export function createModelSettingsRouter(
     if (mode === 'local') {
       try {
         const reply = await withTimeout(async (signal) => {
-          const response = await safeFetch(
-            `${origin}/api/tags`,
-            {
-              signal,
-              headers: { Accept: 'application/json' },
-            },
-            { timeoutMs: 5000 },
-          );
+          const response = await scopedFetch(`${origin}/api/tags`, {
+            signal, headers: { Accept: 'application/json' }, redirect: 'error',
+          });
           return {
             httpStatus: response.status,
             body: (await response.json().catch(() => null)) as any,
@@ -439,20 +498,11 @@ export function createModelSettingsRouter(
         }
         try {
           const completion = await withTimeout(async (signal) => {
-            const response = await safeFetch(
-              `${origin}/v1/chat/completions`,
-              {
-                method: 'POST',
-                signal,
-                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-                body: JSON.stringify({
-                  model: probeModel,
-                  messages: [{ role: 'user', content: 'ping' }],
-                  max_tokens: 1,
-                }),
-              },
-              { timeoutMs: 20000 },
-            );
+            const response = await scopedFetch(`${origin}/v1/chat/completions`, {
+              method: 'POST', signal, redirect: 'error',
+              headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+              body: JSON.stringify({ model: probeModel, messages: [{ role: 'user', content: 'ping' }], max_tokens: 1 }),
+            });
             return {
               httpStatus: response.status,
               body: (await response.json().catch(() => null)) as any,
@@ -519,7 +569,13 @@ export function createModelSettingsRouter(
     // byok: one-token chat completion, provider's own error text on failure.
     try {
       const reply = await withTimeout(async (signal) => {
-        const response = await safeFetch(
+        const response = await (deps.fetchImpl
+          ? scopedFetch(`${origin}/chat/completions`, {
+              method: 'POST', signal, redirect: 'error',
+              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+              body: JSON.stringify({ ...(model ? { model } : {}), max_tokens: 1, messages: [{ role: 'user', content: 'ping' }] }),
+            })
+          : safeFetch(
           `${origin}/chat/completions`,
           {
             method: 'POST',
@@ -535,7 +591,7 @@ export function createModelSettingsRouter(
             }),
           },
           { timeoutMs: 10000 },
-        );
+        ));
         const rawText = await response.text();
         let body: any = null;
         try {

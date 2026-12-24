@@ -15,7 +15,8 @@ import { AutopilotHome, type DecisionItem, type ReportSummary } from './componen
 import { AskJinDock, type AskJinMessage } from './components/autopilot/AskJinDock';
 // Locale singleton read by AutopilotHome / AskJinDock (task lj-ar/layout-fix2).
 import { i18n } from './services/i18n';
-import { api } from '@/src/api/client';
+import { api, clearUserStorage, userStorageKey } from '@/src/api/client';
+import { PRICING } from './landing/pricingConfig';
 import AiConnectionSettings from './components/AiConnectionSettings';
 import { EmptyState } from './components/EmptyState';
 // Layout fixes B/C/D for the docked working pane and floating launcher.
@@ -155,8 +156,22 @@ import {
   Pie,
   Cell
 } from 'recharts';
-import type { LeadjinLead } from './services/geminiService';
+import type { LeadjinLead } from './services/leadGeneration';
 import { formatSAR } from './utils/format';
+
+/** Per-user storage key; empty user id means do not read/write user data. */
+function ukey(key: string): string {
+  try {
+    const uid = localStorage.getItem('leadjin_user_id');
+    return uid ? userStorageKey(uid, key) : `leadjin:anon:${key}`;
+  } catch { return `leadjin:anon:${key}`; }
+}
+function readUser(key: string): string | null {
+  try {
+    if (!localStorage.getItem('leadjin_user_id')) return null;
+    return localStorage.getItem(ukey(key));
+  } catch { return null; }
+}
 
 const SortableLeadCard = ({ lead, language }: any) => {
   const {
@@ -312,7 +327,7 @@ const PipelineColumn = ({ id, title, leads, language, metrics, t }: any) => {
             </div>
           </div>
           <div className="text-right space-y-1">
-            <p className="type-caption font-mono text-app-accent font-bold">${metrics.value.toLocaleString()}</p>
+            <p className="type-caption font-mono text-app-accent font-bold">SAR {(metrics.value / 100).toLocaleString()}</p>
             <div className="flex items-center gap-1 justify-end opacity-30">
               <TrendingUp size={10} />
               <span className="type-caption font-bold">{metrics.probability}% prob.</span>
@@ -549,8 +564,6 @@ const translations = {
     gmailConnect: "Connect Gmail Account",
     workspaceTitle: "Google Workspace",
     workspaceSub: "Connect your professional workspace for automated outreach and calendar synchronization.",
-    autonomousMode: "Autonomous Outreach",
-    autonomousSub: "When enabled, the engine will automatically send follow-up sequences in the background.",
     testConnection: "Test Connection",
     disconnect: "Disconnect",
     authGuideTitle: "Simplified Setup",
@@ -561,7 +574,7 @@ const translations = {
     connectionValid: "Connection is valid!",
     connectionInvalid: "Connection invalid. Please reconnect.",
     shareTitle: "Share with Partner",
-    shareSub: "Generate a secure, time-limited link (48h) with your Gemini API integrated for your partner.",
+    shareSub: "Generate a secure, time-limited link (48h) for your partner.",
     shareStatus: "Link Status",
     shareActive: "Active (Expires in 48h)",
     shareCopy: "Copy Integrated Link",
@@ -672,8 +685,6 @@ const translations = {
     gmailConnect: "ربط حساب Gmail",
     workspaceTitle: "مساحة عمل جوجل",
     workspaceSub: "اربط مساحة عملك المهنية للتواصل الآلي ومزامنة التقويم.",
-    autonomousMode: "التواصل الذاتي",
-    autonomousSub: "عند التمكين، سيقوم المحرك بإرسال تسلسلات المتابعة تلقائياً في الخلفية.",
     testConnection: "اختبار الاتصال",
     disconnect: "قطع الاتصال",
     authGuideTitle: "إعداد مبسط",
@@ -684,7 +695,7 @@ const translations = {
     connectionValid: "الاتصال صالح!",
     connectionInvalid: "الاتصال غير صالح. يرجى إعادة الاتصال.",
     shareTitle: "مشاركة مع شريك",
-    shareSub: "أنشئ رابطاً آمناً ومحدود الوقت (48 ساعة) مع دمج Gemini API لشريكك.",
+    shareSub: "أنشئ رابطاً آمناً ومحدود الوقت (48 ساعة) لشريكك.",
     shareStatus: "حالة الرابط",
     shareActive: "نشط (ينتهي خلال 48 ساعة)",
     shareCopy: "نسخ الرابط المدمج",
@@ -964,7 +975,7 @@ function parseOutreach(entry: any): { subject: string; body: string } {
 type AuthMode = 'login' | 'register' | 'forgot' | 'reset';
 
 // Shared email/password signup-login modal. Google stays available as a secondary option.
-function AuthModal({ open, initialMode = 'login', resetToken = '', t, onClose, onAuthenticated, onGoogle }: {
+function AuthModal({ open, initialMode = 'login', resetToken = '', externalError = '', t, onClose, onAuthenticated, onGoogle }: {
   open: boolean;
   initialMode?: AuthMode;
   t: any;
@@ -972,6 +983,7 @@ function AuthModal({ open, initialMode = 'login', resetToken = '', t, onClose, o
   onAuthenticated: (data: any, mode: AuthMode) => void;
   onGoogle: () => void;
   resetToken?: string;
+  externalError?: string;
 }) {
   const [authMode, setAuthMode] = useState<AuthMode>(initialMode);
   const [authEmail, setAuthEmail] = useState('');
@@ -980,11 +992,13 @@ function AuthModal({ open, initialMode = 'login', resetToken = '', t, onClose, o
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState('');
   const [authSuccess, setAuthSuccess] = useState('');
+  const [authResetTokenValue, setAuthResetTokenValue] = useState('');
 
   useEffect(() => {
     if (open) {
       setAuthMode(initialMode);
-      setAuthEmail(resetToken);
+      setAuthEmail('');
+      setAuthResetTokenValue(resetToken);
       setAuthError('');
       setAuthSuccess('');
     }
@@ -1004,7 +1018,7 @@ function AuthModal({ open, initialMode = 'login', resetToken = '', t, onClose, o
         return;
       }
       if (authMode === 'reset') {
-        await api.post('/api/auth/reset', { token: authEmail, password: authPassword });
+        await api.post('/api/auth/reset', { token: authResetTokenValue, password: authPassword });
         setAuthSuccess('Password updated. Please sign in.');
         setAuthMode('login');
         setAuthEmail('');
@@ -1052,6 +1066,13 @@ function AuthModal({ open, initialMode = 'login', resetToken = '', t, onClose, o
               </p>
             </div>
             <form onSubmit={handleAuthSubmit} className="space-y-4">
+              {authMode === 'reset' && (
+                <input
+                  type="text" placeholder="Reset token from your email" required aria-label="Reset token"
+                  value={authResetTokenValue} onChange={e => setAuthResetTokenValue(e.target.value)}
+                  className="w-full glass rounded-2xl px-5 py-4 text-sm outline-none focus:border-app-accent transition-all"
+                />
+              )}
               {authMode !== 'reset' && (
                 <input
                   type="email" placeholder={(t as any).emailAddress || 'Email address'} required
@@ -1073,7 +1094,7 @@ function AuthModal({ open, initialMode = 'login', resetToken = '', t, onClose, o
                   className="w-full glass rounded-2xl px-5 py-4 text-sm outline-none focus:border-app-accent transition-all"
                 />
               )}
-              {authError && <p className="text-xs u-text-danger">{authError}</p>}
+              {(authError || externalError) && <p role="alert" className="text-xs u-text-danger">{authError || externalError}</p>}
               {authSuccess && <p className="text-xs u-text-success">{authSuccess}</p>}
               <button
                 type="submit" disabled={authLoading}
@@ -1132,7 +1153,6 @@ function AppContent() {
   const [userCompetitors, setUserCompetitors] = useState('Accenture, Deloitte');
   const [targetIndustry, setTargetIndustry] = useState('Any / Auto-Match (AI Driven)');
   const [limit, setLimit] = useState(20);
-  const [model, setModel] = useState<"gemini-2.5-flash" | "gemini-2.5-pro-preview" | "gemini-flash-lite-latest">("gemini-flash-lite-latest");
   const [darkMode, setDarkMode] = useState(() => {
     try {
       const saved = localStorage.getItem('leadjin_theme');
@@ -1151,7 +1171,7 @@ function AppContent() {
   });
   const [showOnboarding, setShowOnboarding] = useState(() => {
     try {
-      return !localStorage.getItem('leadjin_onboarded');
+      return !readUser('onboarded');
     } catch (e) {
       return true;
     }
@@ -1182,7 +1202,7 @@ function AppContent() {
   
   const [leads, setLeads] = useState<LeadjinLead[]>(() => {
     try {
-      const saved = localStorage.getItem('leadjin_leads');
+      const saved = readUser('leads');
       return saved ? JSON.parse(saved) : [];
     } catch (e) {
       console.error('Failed to parse leads from localStorage', e);
@@ -1190,6 +1210,8 @@ function AppContent() {
     }
   });
   const [hasSearched, setHasSearched] = useState(false);
+  const [huntJob, setHuntJob] = useState<{ job_id: string; status: string; stage?: string } | null>(null);
+  const [blockedLeads, setBlockedLeads] = useState<any[]>([]);
   const [showConfig, setShowConfig] = useState(true);
   const [majlisModeEnabled, setMajlisModeEnabled] = useState(true);
   const [vision2030Enabled, setVision2030Enabled] = useState(true);
@@ -1199,7 +1221,7 @@ function AppContent() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [contactedLeads, setContactedLeads] = useState<Set<string>>(() => {
     try {
-      const saved = localStorage.getItem('leadjin_contacted');
+      const saved = readUser('contacted');
       return saved ? new Set(JSON.parse(saved)) : new Set();
     } catch (e) {
       console.error('Failed to parse contactedLeads from localStorage', e);
@@ -1233,7 +1255,6 @@ function AppContent() {
   ]);
   const [quotationNotes, setQuotationNotes] = useState('Payment terms: 50% upfront, 50% on delivery. Valid for 30 days.');
   const [quotationValidDays, setQuotationValidDays] = useState('30');
-  const [isSimulating, setIsSimulating] = useState(false);
   const [searchDuration, setSearchDuration] = useState<number | null>(null);
   const [showIcpSheet, setShowIcpSheet] = useState(false);
   const [showSidebar, setShowSidebar] = useState(false);
@@ -1241,12 +1262,12 @@ function AppContent() {
   const [pipelineFilter, setPipelineFilter] = useState<'all' | 'hot' | 'warm' | 'cold'>('all');
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
   const [showWhitepaper, setShowWhitepaper] = useState(false);
-  const [gmailConnected, setGmailConnected] = useState(() => !!localStorage.getItem('leadjin_gmail_email'));
-  const [gmailEmail, setGmailEmail] = useState(() => localStorage.getItem('leadjin_gmail_email') || '');
-  const [gmailName, setGmailName] = useState(() => localStorage.getItem('leadjin_gmail_name') || '');
+  const [gmailConnected, setGmailConnected] = useState(() => !!readUser('gmail_email'));
+  const [gmailEmail, setGmailEmail] = useState(() => readUser('gmail_email') || '');
+  const [gmailName, setGmailName] = useState(() => readUser('gmail_name') || '');
   const [companyProfile, setCompanyProfile] = useState(() => {
     try {
-      const saved = localStorage.getItem('leadjin_company_profile');
+      const saved = readUser('company_profile');
       return saved ? JSON.parse(saved) : { name: '', tagline: '', email: '', phone: '', website: '', address: '', logo: '' };
     } catch (e) { return { name: '', tagline: '', email: '', phone: '', website: '', address: '', logo: '' }; }
   });
@@ -1268,18 +1289,11 @@ function AppContent() {
   // F07: a Pro-only drawer tab selected by a non-Pro user renders the gate
   // panel instead of the tab body (no toast, no silent blank tab).
   const proTabGate = !isProUser && (activeTab === 'sequence' || activeTab === 'proposal' || activeTab === 'quotation' || activeTab === 'calendar');
-  const [autonomousMode, setAutonomousMode] = useState(() => {
-    try {
-      return localStorage.getItem('leadjin_autonomous') === 'true';
-    } catch (e) {
-      return false;
-    }
-  });
   const [emailTemplates, setEmailTemplates] = useState<any[]>([]);
   const [editingTemplate, setEditingTemplate] = useState<any>(null);
   const [selectedTemplateId, setSelectedTemplateId] = useState<number | null>(() => {
     try {
-      const saved = localStorage.getItem('leadjin_selected_template');
+      const saved = readUser('selected_template');
       return saved ? parseInt(saved) : null;
     } catch (e) {
       return null;
@@ -1293,6 +1307,7 @@ function AppContent() {
   const [creditsBalance, setCreditsBalance] = useState<{ remaining: number; used: number; total: number; transactions: { id: string; description: string; amount: number; created_at: string }[] } | null>(null);
   const [whatsappStatus, setWhatsappStatus] = useState<{ connected: boolean; phone_number_id?: string } | null>(null);
   const [integrationsLoading, setIntegrationsLoading] = useState(false);
+  const [integrationsError, setIntegrationsError] = useState<string | null>(null);
 
   // CSV Upload state
   const [csvStep, setCsvStep] = useState<'idle' | 'uploading' | 'preview' | 'importing' | 'done'>('idle');
@@ -1307,20 +1322,29 @@ function AppContent() {
   const csvFileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    localStorage.setItem('leadjin_autonomous', autonomousMode.toString());
-  }, [autonomousMode]);
-
-  useEffect(() => {
     if (settingsTab !== 'integrations') return;
     setIntegrationsLoading(true);
-    Promise.all([
-      authFetch('/api/enrichment/providers').then(r => r.json()).catch(() => []),
-      authFetch('/api/credits/balance').then(r => r.json()).catch(() => null),
-      authFetch('/api/whatsapp/status').then(r => r.json()).catch(() => null),
-    ]).then(([providers, credits, whatsapp]) => {
-      setEnrichmentProviders(Array.isArray(providers) ? providers : []);
-      setCreditsBalance(credits && typeof credits.remaining === 'number' ? credits : null);
-      setWhatsappStatus(whatsapp && typeof whatsapp.connected === 'boolean' ? whatsapp : null);
+    setIntegrationsError(null);
+    Promise.allSettled([
+      api.get('/api/enrichment/providers'),
+      api.get('/api/credits/balance'),
+      api.get('/api/whatsapp/status'),
+    ]).then(([providersR, creditsR, whatsappR]) => {
+      const providers = providersR.status === 'fulfilled' ? providersR.value : null;
+      const credits = creditsR.status === 'fulfilled' ? creditsR.value : null;
+      const whatsapp = whatsappR.status === 'fulfilled' ? whatsappR.value : null;
+      const providerRows = Array.isArray(providers) ? providers : providers?.providers;
+      setEnrichmentProviders(Array.isArray(providerRows)
+        ? providerRows.map((x: any) => typeof x === 'string' ? { name: x, status: 'active' } : { name: String(x?.name ?? x?.provider ?? 'Provider'), status: String(x?.status ?? (x?.active ? 'active' : 'inactive')) })
+        : []);
+      setCreditsBalance(credits && typeof credits.balance === 'number'
+        ? { remaining: credits.balance, used: credits.used ?? 0, total: credits.total ?? credits.balance, transactions: credits.transactions ?? [] }
+        : null);
+      setWhatsappStatus(whatsapp && typeof whatsapp.configured === 'boolean'
+        ? { connected: whatsapp.configured, phone_number_id: whatsapp.bridge?.phone_number_id }
+        : null);
+      const failed = [providersR, creditsR, whatsappR].filter((r) => r.status === 'rejected').length;
+      if (failed) setIntegrationsError(`${failed} integration check(s) failed. Panels below show only what the server confirmed.`);
       setIntegrationsLoading(false);
     });
   }, [settingsTab]);
@@ -1333,9 +1357,9 @@ function AppContent() {
 
   useEffect(() => {
     if (selectedTemplateId) {
-      localStorage.setItem('leadjin_selected_template', selectedTemplateId.toString());
+      localStorage.setItem(ukey('selected_template'), selectedTemplateId.toString());
     } else {
-      localStorage.removeItem('leadjin_selected_template');
+      localStorage.removeItem(ukey('selected_template'));
     }
   }, [selectedTemplateId]);
 
@@ -1385,37 +1409,10 @@ function AppContent() {
   }, []);
 
   const handleOnboardingComplete = () => {
-    localStorage.setItem('leadjin_onboarded', 'true');
+    localStorage.setItem(ukey('onboarded'), 'true');
     setShowOnboarding(false);
   };
 
-  const runCaseStudySimulation = async () => {
-    setIsSimulating(true);
-    setLoading(true);
-    setLoadingStatus('Initializing Saudi Case Study Simulation...');
-    
-    try {
-      await new Promise(r => setTimeout(r, 1000));
-      setLoadingStatus('Harvesting 10 High-Value Saudi Leads...');
-      await new Promise(r => setTimeout(r, 1500));
-      
-      await api.post('/api/test/seed');
-      setLoadingStatus('Syncing CRM Pipeline & Financial Data...');
-        await new Promise(r => setTimeout(r, 1500));
-        
-        setLoadingStatus('Generating Intelligence Reports...');
-        await new Promise(r => setTimeout(r, 1000));
-        
-        setCurrentView('analytics');
-        await fetchAnalytics();
-        setNotification({ message: 'Case Study Simulation Complete!', type: 'success' });
-    } catch (err) {
-      console.error('Simulation failed:', err);
-    } finally {
-      setLoading(false);
-      setIsSimulating(false);
-    }
-  };
 
   useEffect(() => {
     if (darkMode) {
@@ -1437,11 +1434,11 @@ function AppContent() {
   }, [language]);
 
   useEffect(() => {
-    localStorage.setItem('leadjin_contacted', JSON.stringify(Array.from(contactedLeads)));
+    localStorage.setItem(ukey('contacted'), JSON.stringify(Array.from(contactedLeads)));
   }, [contactedLeads]);
 
   useEffect(() => {
-    localStorage.setItem('leadjin_leads', JSON.stringify(leads));
+    localStorage.setItem(ukey('leads'), JSON.stringify(leads));
   }, [leads]);
 
   useEffect(() => {
@@ -1449,7 +1446,7 @@ function AppContent() {
   }, [authToken]);
 
   useEffect(() => {
-    localStorage.setItem('leadjin_company_profile', JSON.stringify(companyProfile));
+    localStorage.setItem(ukey('company_profile'), JSON.stringify(companyProfile));
     // Auto-save to server (debounced) so profile persists across devices
     if (!authToken) return;
     const timer = setTimeout(() => {
@@ -1481,16 +1478,15 @@ function AppContent() {
   useEffect(() => {
     if (!authToken) return;
     api.get('/api/auth/me')
-      .then(data => { if (data.user) setCurrentUser(data.user); else setAuthToken(''); })
+      .then(data => { if (data.user) { setCurrentUser(data.user); try { localStorage.setItem('leadjin_user_id', String(data.user.id)); } catch {} } else setAuthToken(''); })
       .catch(() => {});
     // Always load company profile from server — localStorage is just a cache
     api.get('/api/user/profile')
-      .then(r => r.json())
       .then(profile => {
         if (profile && !profile.error) {
           const p = { name: profile.company_name || '', tagline: profile.company_tagline || '', email: profile.company_email || '', phone: profile.company_phone || '', website: profile.company_website || '', address: profile.company_address || '' };
           setCompanyProfile(p);
-          localStorage.setItem('leadjin_company_profile', JSON.stringify(p));
+          localStorage.setItem(ukey('company_profile'), JSON.stringify(p));
         }
       })
       .catch(() => {});
@@ -1498,11 +1494,11 @@ function AppContent() {
 
   useEffect(() => {
     if (gmailEmail) {
-      localStorage.setItem('leadjin_gmail_email', gmailEmail);
-      localStorage.setItem('leadjin_gmail_name', gmailName);
+      localStorage.setItem(ukey('gmail_email'), gmailEmail);
+      localStorage.setItem(ukey('gmail_name'), gmailName);
     } else {
-      localStorage.removeItem('leadjin_gmail_email');
-      localStorage.removeItem('leadjin_gmail_name');
+      localStorage.removeItem(ukey('gmail_email'));
+      localStorage.removeItem(ukey('gmail_name'));
     }
   }, [gmailEmail, gmailName]);
 
@@ -1514,12 +1510,11 @@ function AppContent() {
 
   // D-09: read the provider/model the runtime is actually serving from, instead of hardcoding ''. 
   useEffect(() => {
-    api.get('/api/health/provider')
-      .then(r => r.json())
+    api.get('/api/settings/model')
       .then(d => setJinStatusLive({
-        provider: String(d.provider || ''),
+        provider: String(d.provider || d.mode || ''),
         model: String(d.model || ''),
-        serving: d.credentialSatisfied !== false
+        serving: Boolean(d.hasKey || d.mode === 'local')
       }))
       .catch(() => setJinStatusLive(null));
   }, []);
@@ -1586,19 +1581,17 @@ function AppContent() {
     if (stages.includes(overId)) {
       const lead = crmLeads.find(l => l.lead_id === activeId);
       if (lead && lead.status !== overId) {
-        // Update locally
-        const updatedLeads = crmLeads.map(l => 
+        const previousLeads = crmLeads;
+        const updatedLeads = crmLeads.map(l =>
           l.lead_id === activeId ? { ...l, status: overId } : l
         );
         setCrmLeads(updatedLeads);
-
-        // Update backend
         try {
-          await authFetch('/api/leads/status', {
+          const res = await authFetch('/api/leads/status', {
             method: 'POST',
             body: JSON.stringify({ id: activeId, status: overId })
           });
-
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
           if (overId === 'CLOSED') {
             confetti({
               particleCount: 150,
@@ -1608,7 +1601,8 @@ function AppContent() {
             });
           }
         } catch (err) {
-          console.error('Failed to update status:', err);
+          setCrmLeads(previousLeads);
+          setNotification({ message: 'Move failed. Card returned to its previous stage.', type: 'error' });
         }
       }
       return;
@@ -1620,17 +1614,18 @@ function AppContent() {
 
     if (activeLead && overLead && activeLead.status !== overLead.status) {
       const newStatus = overLead.status;
-      const updatedLeads = crmLeads.map(l => 
+      const previousLeads = crmLeads;
+      const updatedLeads = crmLeads.map(l =>
         l.lead_id === activeId ? { ...l, status: newStatus } : l
       );
       setCrmLeads(updatedLeads);
-      
       try {
-        await authFetch('/api/leads/status', {
+        const res = await authFetch('/api/leads/status', {
           method: 'POST',
           body: JSON.stringify({ id: activeId, status: newStatus })
         });
-        
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
         if (newStatus === 'CLOSED') {
           confetti({
             particleCount: 150,
@@ -1640,7 +1635,8 @@ function AppContent() {
           });
         }
       } catch (err) {
-        console.error('Failed to update status:', err);
+        setCrmLeads(previousLeads);
+        setNotification({ message: 'Move failed. Card returned to its previous stage.', type: 'error' });
       }
     }
   };
@@ -1663,9 +1659,12 @@ function AppContent() {
     const r = range || analyticsDateRange;
     setAnalyticsError(null);
     try {
-      // D-01: the server owns the window. Send the range explicitly, including
-      // 'all' — sending no parameter now means the 30-day default, not all time.
-      const url = `/api/analytics/stats?range=${encodeURIComponent(r)}`;
+      // Server filters on from/to; send the exact window the label claims.
+      const to = new Date();
+      const from = r === 'all' ? null : new Date(to.getTime() - Number(r) * 86400000);
+      const url = from
+        ? `/api/analytics/stats?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`
+        : '/api/analytics/stats';
       const res = await authFetch(url);
       if (!res.ok) throw new Error(`Server error ${res.status}`);
       const data = await res.json();
@@ -1758,10 +1757,11 @@ function AppContent() {
           notes: quotationNotes,
           valid_days: parseInt(quotationValidDays) || 30,
           currency: 'SAR',
-          vat_rate: 15,
+          vat_rate: 0.15,
         })
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       if (data.status === 'created') {
         setNotification({ message: `Quotation #${data.invoice_id} created — Total: ${formatSAR(data.total, language)}`, type: 'success' });
         const qRes = await authFetch(`/api/quotations/${selectedLead.lead_id}`);
@@ -1775,180 +1775,127 @@ function AppContent() {
     }
   };
 
+  // Hunt is one async job. The browser polls job truth and never runs its
+  // own enrich/verify pipeline. Shipped means the full gate passes;
+  // everything else is blocked with its missing field, never counted.
+  const partitionHuntResults = (rows: any[]) => {
+    const generic = /^(info|sales|hello|contact|support|admin|office|enquiries|inquiries)@/i;
+    const shipped: any[] = [];
+    const blocked: any[] = [];
+    for (const row of rows) {
+      const reasons: string[] = [];
+      if (!row?.company) reasons.push('missing_field_sources:company');
+      if (!row?.name) reasons.push('missing_field_sources:person');
+      if (!row?.title) reasons.push('missing_field_sources:role');
+      if (!row?.email || generic.test(String(row.email))) reasons.push('missing_field_sources:direct_email');
+      const phone = String(row?.phone || row?.mobile || '').replace(/[\s-]/g, '');
+      if (!/^(\+?9665|05|\+?9715|\+?974[3567]|\+?965[569]|\+?973[36]|\+?968[79])\d{7,8}$/.test(phone)) reasons.push('missing_field_sources:mobile');
+      if (!row?.website) reasons.push('missing_field_sources:website');
+      const sources = row?.field_sources || row?.fieldSources;
+      if (!sources && !row?.provenance_url) reasons.push('missing_field_sources:provenance');
+      const verification = String(row?.verification_status || row?.email_verification_status || (row?.email_verified ? 'verified' : 'unverified'));
+      if (!['verified', 'partially_verified'].includes(verification)) reasons.push(`blocked:verification_${verification}`);
+      if (reasons.length) blocked.push({ ...row, blocked_reasons: reasons });
+      else shipped.push(row);
+    }
+    return { shipped, blocked };
+  };
+
+  const pollHuntJob = async (jobId: string) => {
+    let delay = 1500;
+    for (let attempt = 0; attempt < 120; attempt++) {
+      const job = await api.get(`/api/leads/harvest/${encodeURIComponent(jobId)}`);
+      setHuntJob({ job_id: jobId, status: String(job.status || 'running'), stage: job.stage });
+      setLoadingStatus(`Jin is hunting: ${job.status || 'running'}${job.stage ? `, ${job.stage}` : ''}`);
+      if (job.status === 'done' || job.status === 'completed') {
+        const rows = Array.isArray(job.leads) ? job.leads : [];
+        const { shipped, blocked } = partitionHuntResults(rows);
+        setLeads(shipped);
+        setBlockedLeads(blocked);
+        try { localStorage.removeItem(ukey('hunt_job')); } catch {}
+        return { shipped, blocked };
+      }
+      if (job.status === 'failed' || job.status === 'cancelled') {
+        try { localStorage.removeItem(ukey('hunt_job')); } catch {}
+        const reason = Array.isArray(job.errors) && job.errors.length ? job.errors.join('; ') : 'Hunt failed.';
+        throw new Error(`${reason} Your free lead was not consumed by a failed hunt.`);
+      }
+      await new Promise((r) => setTimeout(r, delay));
+      delay = Math.min(delay * 1.4, 8000);
+    }
+    throw new Error('Hunt is still running. Reload this page to resume watching the same job.');
+  };
+
+  // Reload resume: a stored job id for this user resumes polling.
+  useEffect(() => {
+    if (!authToken) return;
+    const jobId = readUser('hunt_job');
+    if (!jobId) return;
+    setCurrentView('harvest');
+    setShowConfig(false);
+    setHasSearched(true);
+    setLoading(true);
+    pollHuntJob(jobId)
+      .catch((err: any) => setErrorMessage(err?.message || 'Hunt failed.'))
+      .finally(() => { setLoading(false); setLoadingStatus(''); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authToken]);
+
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
-
-    if (!authToken) {
-      setShowAuthModal(true);
-      return;
-    }
-
-    // Trial gate — refresh subscription status before allowing harvest
-    try {
-      const meData = await api.get('/api/auth/me');
-      if (meData.user) {
-        setCurrentUser(meData.user);
-        if (!meData.user || meData.user.subscription_status === 'trial_expired') {
-          setShowUpgradeModal(true);
-          return;
-        }
-      } else {
-        // Token invalid or user not found — block harvest
-        setShowUpgradeModal(true);
-        return;
-      }
-    } catch {
-      // Network error — fall back to cached state; block if null or expired
-      if (!currentUser || currentUser.subscription_status === 'trial_expired') {
-        setShowUpgradeModal(true);
-        return;
-      }
-    }
-
+    if (!authToken) { setShowAuthModal(true); return; }
     setLoading(true);
     setHasSearched(true);
     setShowConfig(false);
-    setLoadingStatus('Initializing Intelligence Harvest...');
+    setLoadingStatus('Starting Jin hunt job...');
     setLeads([]);
+    setBlockedLeads([]);
     setSelectedLead(null);
     setSearchDuration(null);
-
     const startTime = Date.now();
     try {
-      if (model === "gemini-2.5-pro-preview") {
-        setLoadingStatus('LEADJIN Pro 2.5 — Deep Intelligence Harvest...');
-      } else if (model === "gemini-2.5-flash") {
-        setLoadingStatus('LEADJIN Flash — Scanning Target Market...');
-      } else {
-        setLoadingStatus('LEADJIN Rapid — Harvesting Leads...');
-      }
-
       const selectedTemplate = emailTemplates.find(t => t.id === selectedTemplateId);
-
-      let harvestData: any;
+      let created: any;
       try {
-        harvestData = await api.post('/api/leads/harvest', {
+        created = await api.post('/api/leads/harvest', {
           searchParams: {
-            userIndustry,
-            userServices,
-            userCaseStudy,
-            userCompetitors,
-            targetIndustry,
+            userIndustry, userServices, userCaseStudy, userCompetitors, targetIndustry,
             company_size: companySize,
-            geography: geography.split(',').map(s => s.trim()),
-            job_titles: jobTitles.split(',').map(s => s.trim()),
+            geography: geography.split(',').map((x: string) => x.trim()),
+            job_titles: jobTitles.split(',').map((x: string) => x.trim()),
             limit,
-            model,
             majlisMode: majlisModeEnabled,
             vision2030: vision2030Enabled,
-            emailTemplate: selectedTemplate ? { subject: selectedTemplate.subject, body: selectedTemplate.body } : undefined
-          }
+            emailTemplate: selectedTemplate ? { subject: selectedTemplate.subject, body: selectedTemplate.body } : undefined,
+          },
         });
       } catch (err: any) {
         if (err.status === 401) {
-          setAuthToken('');
-          setCurrentUser(null);
-          setShowAuthModal(true);
+          setAuthToken(''); setCurrentUser(null); setShowAuthModal(true);
           throw new Error('Session expired. Please sign in again.');
         }
-        if (err.status === 403) {
-          const b = (err.body as any) ?? {};
-          if (b.upgrade) {
-            setShowUpgradeModal(true);
-            setLoading(false);
-            return;
-          }
-          throw new Error(b.error || 'Harvest failed');
+        const b = (err.body as any) ?? {};
+        if (b.code === 'model_not_configured' || /model_not_configured/.test(String(err.message || ''))) {
+          setCurrentView('settings'); setSettingsTab('ai');
+          throw new Error('model_not_configured: connect Nous, your API key, or a local model first. No quota was charged.');
+        }
+        if (err.status === 403 && b.upgrade) {
+          throw new Error('Volume limit reached on this plan. Your free lead proof is never walled; talk to us about volume.');
         }
         if (err.status === 429) {
-          const b = (err.body as any) ?? {};
-          throw new Error(`Monthly search quota reached (${b.used ?? '?'}/${b.limit ?? '?'}). Upgrade to continue.`);
+          throw new Error(`Monthly hunt volume reached (${b.used ?? '?'}/${b.limit ?? '?'}). Your free lead proof is never walled.`);
         }
-        throw new Error(err?.message || 'Harvest failed');
+        throw new Error(err?.message || 'Hunt failed');
       }
-      const data = harvestData;
-      setLeads(data.leads);
-      const endTime = Date.now();
-      setSearchDuration((endTime - startTime) / 1000);
-
-      // Task 1G: Multi-Phase Background Enrichment Pipeline
-      (async () => {
-        const enrichedLeadIds = new Set();
-        
-        // Phase 1: Email enrichment (existing code, keep sequential)
-        for (let idx = 0; idx < data.leads.length; idx++) {
-          try {
-            const enrichResult = await api.post('/api/leads/enrich', { lead: data.leads[idx] });
-            if (enrichResult.email) {
-              setLeads(prev => prev.map((l: any, i: number) =>
-                i === idx ? { ...l, email: enrichResult.email, email_verified: enrichResult.email_verified, email_source: enrichResult.email_source } : l
-              ));
-            }
-          } catch {}
-        }
-        
-        // Phase 2: Website verification (parallel batches of 3)
-        const leadsWithWebsites = data.leads.filter((l: any) => l.website);
-        for (let i = 0; i < leadsWithWebsites.length; i += 3) {
-          const batch = leadsWithWebsites.slice(i, i + 3);
-          await Promise.all(batch.map(async (lead: any) => {
-            try {
-              const result = await api.post('/api/leads/verify-website', { lead_id: lead.lead_id, website: lead.website });
-              setLeads(prev => prev.map((l: any) =>
-                l.lead_id === lead.lead_id ? { ...l, website_verified: result.website_verified, website_status: result.website_status } : l
-              ));
-            } catch {}
-          }));
-        }
-        
-        // Phase 3: LinkedIn enrichment (sequential, uses Gemini API)
-        for (const lead of data.leads) {
-          if (!lead.linkedin) {
-            try {
-              const result = await api.post('/api/leads/enrich-linkedin', { lead_id: lead.lead_id, name: lead.name, company: lead.company });
-              if (result.linkedin) {
-                setLeads(prev => prev.map((l: any) =>
-                  l.lead_id === lead.lead_id ? { ...l, linkedin: result.linkedin } : l
-                ));
-              }
-            } catch {}
-          }
-        }
-        
-        // Phase 4: Score recalculation (single batch call)
-        try {
-          const currentLeads = data.leads.map((l: any) => ({
-            lead_id: l.lead_id,
-            score_breakdown: l.score_breakdown,
-            pain_signals: l.pain_signals,
-            website_verified: l.website_verified,
-            email_verified: l.email_verified,
-            email_source: l.email_source,
-            linkedin: l.linkedin
-          }));
-          
-          const result = await api.post('/api/leads/recalculate-scores', { leads: currentLeads });
-          
-          // Update scores
-          if (result.results) {
-            for (const recalc of result.results) {
-              setLeads(prev => prev.map((l: any) =>
-                l.lead_id === recalc.lead_id ? { ...l, lead_score: recalc.score, score_breakdown: recalc.breakdown } : l
-              ));
-            }
-          }
-        } catch {}
-      })();
-
-      // Refresh user quota display
-      if (authToken) {
-        api.get('/api/auth/me')
-          .then(d => { if (d.user) setCurrentUser(d.user); })
-          .catch(() => {});
-      }
+      const jobId = created?.job_id || created?.jobId;
+      if (!jobId) throw new Error('Server did not return a hunt job id. Nothing was charged as a completed hunt.');
+      try { localStorage.setItem(ukey('hunt_job'), String(jobId)); } catch {}
+      setHuntJob({ job_id: String(jobId), status: String(created.status || 'running') });
+      await pollHuntJob(String(jobId));
+      setSearchDuration((Date.now() - startTime) / 1000);
+      api.get('/api/auth/me').then(d => { if (d.user) setCurrentUser(d.user); }).catch(() => {});
     } catch (error: any) {
-      console.error("Generation failed:", error);
       setErrorMessage(error.message || 'Please check your ICP parameters.');
     } finally {
       setLoading(false);
@@ -1961,16 +1908,7 @@ function AppContent() {
     await api.post('/api/auth/logout').catch(() => {});
     setAuthToken('');
     setCurrentUser(null);
-    // Clear ALL user-specific localStorage to prevent data leaking to next login
-    localStorage.removeItem('leadjin_token');
-    localStorage.removeItem('leadjin_company_profile');
-    localStorage.removeItem('leadjin_leads');
-    localStorage.removeItem('leadjin_contacted');
-    localStorage.removeItem('leadjin_gmail_email');
-    localStorage.removeItem('leadjin_gmail_name');
-    localStorage.removeItem('leadjin_autonomous');
-    localStorage.removeItem('leadjin_selected_template');
-    localStorage.removeItem('leadjin_onboarded');
+    clearUserStorage();
     window.location.href = '/';
   };
 
@@ -2008,7 +1946,7 @@ function AppContent() {
         .filter((decision: DecisionItem) => decision.id.length > 0 && decision.label.length > 0));
     });
 
-    void readJson('/api/autopilot/runs?goal_id=default&limit=50').then((rows) => {
+    void readJson('/api/autopilot/runs?limit=50').then((rows) => {
       if (cancelled || !Array.isArray(rows)) return;
       const today = new Date().toISOString().slice(0, 10);
       const runs = rows.filter((row: any) => String(row?.started_at ?? '').startsWith(today));
@@ -2047,15 +1985,20 @@ function AppContent() {
     setAskJinBusy(true);
     try {
       const data = await api.post('/api/jin/chat', { message: text });
-      const reply = typeof data?.reply === 'string' && data.reply.trim().length > 0
+      const jobNote = data?.job_id ? ` Hunt job: ${data.job_id}. Watch it in Lead generation.` : '';
+      const reply = (typeof data?.reply === 'string' && data.reply.trim().length > 0
         ? data.reply
-        : (language === 'ar' ? 'لم يُصدر جين رداً.' : 'Jin returned no reply.');
+        : (language === 'ar' ? 'لم يصدر Jin رداً.' : 'Jin returned no reply.')) + jobNote;
       setAskJinMessages((prev) => [...prev, { id: `${stamp}-j`, role: 'jin', text: reply, at: new Date().toISOString() }]);
-    } catch {
+    } catch (err: any) {
+      const code = err?.body?.code || err?.code;
+      const notConfigured = code === 'model_not_configured' || /model_not_configured/.test(String(err?.message || ''));
       setAskJinMessages((prev) => [...prev, {
         id: `${stamp}-e`,
         role: 'jin',
-        text: language === 'ar' ? 'جين غير متاح حالياً.' : 'Jin is unavailable right now.',
+        text: notConfigured
+          ? 'model_not_configured: connect Nous, your API key, or a local model first. No quota was charged.'
+          : (err?.message || (language === 'ar' ? 'Jin غير متاح حالياً.' : 'Jin is unavailable right now.')),
         at: new Date().toISOString(),
       }]);
     } finally {
@@ -2134,8 +2077,8 @@ function AppContent() {
     if (window.confirm("Are you sure you want to clear all local data? This includes all leads and contacted status.")) {
       setLeads([]);
       setContactedLeads(new Set());
-      localStorage.removeItem('leadjin_leads');
-      localStorage.removeItem('leadjin_contacted');
+      localStorage.removeItem(ukey('leads'));
+      localStorage.removeItem(ukey('contacted'));
       setSelectedLead(null);
     }
   };
@@ -2155,7 +2098,7 @@ function AppContent() {
     if (!selectedLead || !selectedLead.outreach_sequence) return;
     
     try {
-      if (!autonomousMode) throw new Error('Autonomous mode disabled');
+      if (!window.confirm(`Approve sending this exact message to ${selectedLead.email}? Follow-ups will not be queued automatically.`)) return;
       
       const day0 = parseOutreach(selectedLead.outreach_sequence.day0);
       const day3 = parseOutreach(selectedLead.outreach_sequence.day3);
@@ -2170,10 +2113,6 @@ function AppContent() {
           to_email: selectedLead.email,
           subject: day0.subject,
           body: day0.body,
-          with_followups: [
-            { subject: day3.subject, body: day3.body, scheduled_at: day3At },
-            { subject: day7.subject, body: day7.body, scheduled_at: day7At },
-          ]
         })
       });
 
@@ -2189,12 +2128,8 @@ function AppContent() {
         const data = await res.json();
         throw new Error(data.error || 'Server queue failed');
       }
-    } catch (err) {
-      console.warn('Server queue failed, falling back to local mail client:', err);
-      const fallback = parseOutreach(selectedLead.outreach_sequence.day0);
-      const subject = encodeURIComponent(fallback.subject);
-      const body = encodeURIComponent(fallback.body);
-      window.location.href = `mailto:${selectedLead.email}?subject=${subject}&body=${body}`;
+    } catch (err: any) {
+      setNotification({ message: err?.message || 'Queue failed. Nothing was sent.', type: 'error' });
     }
   };
 
@@ -2537,7 +2472,7 @@ const canvas = await html2canvas(element, {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[100] flex items-center justify-center p-6"
-          onClick={() => currentUser?.subscription_status !== 'trial_expired' && setShowUpgradeModal(false)}
+          onClick={() => setShowUpgradeModal(false)}
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 20 }}
@@ -2549,14 +2484,14 @@ const canvas = await html2canvas(element, {
             <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl u-bg-danger-soft border u-border-danger-soft mb-2">
               <CreditCard className="u-text-danger" size={28} />
             </div>
-            <h2 className="text-2xl font-light tracking-tight">Your Pro Trial Has Ended</h2>
+            <h2 className="text-2xl font-light tracking-tight">Volume limit reached</h2>
             <p className="text-sm opacity-60">
-              You've used all 14 days of your free Pro trial. Upgrade to keep harvesting leads and sending outreach.
+              Your free lead proof is never walled. Paid plans add hunt volume, workflow, team and meetings.
             </p>
             <div className="glass rounded-xl p-4 space-y-1">
               <p className="text-lg font-bold">LEADJIN Pro</p>
-              <p className="text-2xl font-light text-app-accent">SAR 4,999<span className="text-xs opacity-40">/month</span></p>
-              <p className="type-caption uppercase tracking-widest opacity-40">Unlimited harvests · Full CRM · AI outreach</p>
+              <p className="text-2xl font-light text-app-accent">SAR {PRICING.plans.business}<span className="text-xs opacity-40">/month Business, excl. VAT</span></p>
+              <p className="type-caption uppercase tracking-widest opacity-40">CRM · ERP · Email · Lead generation · Jin</p>
             </div>
             <a
               href="https://wa.me/966583081453?text=I'd%20like%20to%20upgrade%20to%20LEADJIN%20Pro"
@@ -2566,7 +2501,7 @@ const canvas = await html2canvas(element, {
             >
               Upgrade via WhatsApp
             </a>
-            {currentUser?.subscription_status !== 'trial_expired' && (
+            {(
               <button
                 onClick={() => setShowUpgradeModal(false)}
                 className="text-xs opacity-40 hover:opacity-60 transition-opacity"
@@ -2581,7 +2516,7 @@ const canvas = await html2canvas(element, {
   );
 
   return (
-    <div className={`flex ${language === 'ar' ? 'font-arabic' : 'font-sans'} ${askJinOpen ? 'askjin-open' : ''} relative bg-app-bg text-app-text overflow-hidden ${currentUser?.subscription_status === 'trial' || currentUser?.subscription_status === 'trial_expired' ? 'h-[calc(100vh-2rem)] mt-8' : 'h-screen'}`}>
+    <div className={`flex ${language === 'ar' ? 'font-arabic' : 'font-sans'} ${askJinOpen ? 'askjin-open' : ''} relative bg-app-bg text-app-text overflow-hidden ${currentUser?.subscription_status === 'trial' || currentUser?.subscription_status === 'trial_expired' ? 'h-[calc(100dvh-2rem)] mt-8' : 'h-dvh'}`}>
       {/* Background Elements */}
       <div className="topographic-waves" />
 
@@ -2620,13 +2555,13 @@ const canvas = await html2canvas(element, {
             : 'bg-app-accent/90 text-app-bg'
         }`}>
           {language === 'ar'
-            ? `تجربة Pro — ${currentUser.subscription_days_left} ${currentUser.subscription_days_left !== 1 ? 'أيام' : 'يوم'} متبقية`
-            : `Pro Trial — ${currentUser.subscription_days_left} day${currentUser.subscription_days_left !== 1 ? 's' : ''} remaining`}
+            ? `عميل مجاني للتجربة أولاً — ${currentUser.subscription_days_left} ${currentUser.subscription_days_left !== 1 ? 'أيام' : 'يوم'} متبقية في الفترة الحالية`
+            : `Free lead proof first — ${currentUser.subscription_days_left} day${currentUser.subscription_days_left !== 1 ? 's' : ''} left in this period`}
         </div>
       )}
       {currentUser && currentUser.subscription_status === 'trial_expired' && (
         <div className="fixed top-0 left-0 right-0 z-[80] text-center py-2 text-xs font-bold uppercase tracking-widest u-bg-danger-soft text-white">
-          {language === 'ar' ? 'انتهت التجربة — قم بالترقية إلى Pro للاستمرار' : 'Trial expired — Upgrade to Pro to continue harvesting'}
+          {language === 'ar' ? 'انتهت الفترة — عميلك المجاني للتجربة لا يُحجب أبداً' : 'Period ended — your free lead proof is never walled'}
         </div>
       )}
       <UpgradeModal />
@@ -2858,7 +2793,7 @@ const canvas = await html2canvas(element, {
               aria-label={language === 'ar' ? 'العودة إلى الوحدة الذكية' : 'Back to Autopilot'}
               className="rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent"
             >
-              <h1 className="leadjin-logo text-sm md:text-2xl tracking-[0.2em] md:tracking-[0.4em]">LEADJIN</h1>
+              <img src={darkMode ? '/leadjin-logo-white.png' : '/leadjin-logo-black.png'} alt="LeadJin" className="h-7 md:h-9 w-auto max-w-[150px] md:max-w-[210px] object-contain" />
             </button>
           </div>
           
@@ -2902,7 +2837,7 @@ const canvas = await html2canvas(element, {
             {currentView === 'autopilot' && (
               <>
               <AutopilotHome
-                goal={{ id: 'default', name: 'Lead generation', target_industry: targetIndustry, geography, cadence: 'daily', daily_cap: limit, status: 'active' }}
+                goal={null}
                 todayReport={autopilotReport}
                 decisions={autopilotDecisions}
                 jinStatus={{
@@ -2913,11 +2848,12 @@ const canvas = await html2canvas(element, {
                 }}
                 onResolveDecision={(id, choice) => {
                   api.post('/api/autopilot/decisions/resolve', { id, choice })
-                    .then(() => {
+                    .then((result: any) => {
+                      if (result && result.ok === false) throw new Error(result.error || 'Decision was not applied');
                       setAutopilotDecisions((prev) => prev.filter((decision) => decision.id !== id));
                       setNotification({ message: `Decision ${choice}d`, type: 'success' });
                     })
-                    .catch(() => setNotification({ message: 'Decision update failed', type: 'error' }));
+                    .catch((err: any) => setNotification({ message: err?.message || 'Decision update failed. Nothing changed.', type: 'error' }));
                 }}
                 onOpenAdvanced={() => { setCurrentView('advanced'); setShowConfig(true); }}
               />
@@ -3117,29 +3053,15 @@ const canvas = await html2canvas(element, {
                         </select>
                       </div>
 
-                      <div className="md:col-span-2 flex flex-col gap-4 mt-4">
-                        <label className="type-caption font-bold uppercase tracking-widest opacity-40">{t.model}</label>
-                        <div className="grid grid-cols-3 gap-3">
-                          {[
-                            { id: 'gemini-flash-lite-latest', label: 'Rapid', desc: '~5s Harvest' },
-                            { id: 'gemini-2.5-flash', label: 'Flash', desc: '~25s Deep Scan' },
-                            { id: 'gemini-2.5-pro-preview', label: 'Pro 2.5', desc: 'Max Intelligence' }
-                          ].map((m) => (
-                            <button
-                              key={m.id}
-                              type="button"
-                              onClick={() => setModel(m.id as any)}
-                              aria-pressed={model === m.id}
-                              aria-label={`${m.label} — ${m.desc}`}
-                              className={`p-4 text-left border rounded-2xl transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)] ${model === m.id
-                                ? 'bg-[var(--accent-default)] text-[var(--text-on-accent)] border-[var(--accent-default)] shadow-lg'
-                                : 'glass text-[var(--text-primary)] border-[var(--border-default)] hover:border-[var(--accent-default)]'}`}
-                            >
-                              <p className="text-xs font-bold uppercase tracking-widest">{m.label}</p>
-                              <p className="type-caption opacity-60 mt-1">{m.desc}</p>
-                            </button>
-                          ))}
-                        </div>
+                      <div className="md:col-span-2 glass rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
+                        <p className="text-sm opacity-70">
+                          {jinStatusLive?.model
+                            ? `Jin runs on your connected model: ${jinStatusLive.provider} · ${jinStatusLive.model}`
+                            : 'Jin runs on your own AI. Connect Nous, your API key, or a local model before hunting.'}
+                        </p>
+                        <button type="button" onClick={() => { setCurrentView('settings'); setSettingsTab('ai'); }} className="px-4 py-2 rounded-xl border border-app-border text-xs font-bold uppercase tracking-widest">
+                          AI connection
+                        </button>
                       </div>
 
                       <div className="md:col-span-2 pt-6">
@@ -3409,6 +3331,24 @@ const canvas = await html2canvas(element, {
                   </div>
 
                   <div className="flex-1 pb-24 md:pb-0 px-4 md:px-10">
+                    {(huntJob || blockedLeads.length > 0) && (
+                      <div className="p-4 md:p-6 border-b border-app-border space-y-3" aria-label="Hunt job result">
+                        <p className="text-xs font-bold uppercase tracking-widest">
+                          {language === 'ar' ? 'نتيجة البحث' : 'Hunt result'}: {leads.length} {language === 'ar' ? 'جاهز' : 'shipped'} · {blockedLeads.length} {language === 'ar' ? 'محجوب' : 'blocked'}
+                          {huntJob ? ` · job ${huntJob.job_id.slice(0, 8)} ${huntJob.status}` : ''}
+                        </p>
+                        {blockedLeads.length > 0 && (
+                          <ul className="space-y-2 max-h-56 overflow-y-auto">
+                            {blockedLeads.map((b: any, i: number) => (
+                              <li key={b.lead_id || i} className="glass rounded-xl p-3 text-xs flex flex-wrap gap-2 items-center justify-between">
+                                <span className="font-bold truncate">{b.company || b.name || 'Unknown company'}</span>
+                                <span className="font-mono opacity-70 break-all">{(b.blocked_reasons || []).join(', ')}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    )}
                     {loading ? (
                       <div className="flex flex-col">
                         {[...Array(limit)].map((_, i) => (
@@ -3562,7 +3502,7 @@ const canvas = await html2canvas(element, {
 
                 <div tabIndex={0} role="region" aria-label="Pipeline summary" className="flex items-center gap-8 overflow-x-auto no-scrollbar pb-2">
                   {[
-                    { label: 'Total Value', value: formatSAR(crmLeads.reduce((acc, l) => acc + (l.value || 0), 0), language), icon: Banknote },
+                    { label: 'Total Value', value: formatSAR(crmLeads.reduce((acc, l) => acc + (l.value || 0), 0) / 100, language), icon: Banknote },
                     { label: `Avg. Score${crmLeads.length ? ` (n=${crmLeads.length})` : ''}`, value: crmLeads.length ? `${Math.round(crmLeads.reduce((acc, l) => acc + (l.lead_score || 0), 0) / crmLeads.length)}%` : '—', icon: TrendingUp },
                     { label: 'Active Leads', value: crmLeads.length, icon: Users }
                   ].map((stat, i) => (
@@ -4010,6 +3950,7 @@ const canvas = await html2canvas(element, {
                     {settingsTab === 'integrations' && (
                       <div className="space-y-10 animate-in fade-in slide-in-from-bottom-4 duration-500">
                         <JinTelegramPanel authToken={authToken} isAr={language === 'ar'} />
+                        {integrationsError && <div role="alert" className="glass p-4 rounded-2xl text-sm u-text-danger">{integrationsError}</div>}
                         <section className="space-y-6">
                           <div className="flex items-center gap-3">
                             <ShieldCheck className="text-app-accent" size={20} />
@@ -4022,7 +3963,7 @@ const canvas = await html2canvas(element, {
                                   <p className="text-sm font-medium">{currentUser.email}</p>
                                   <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full type-caption font-bold uppercase tracking-widest ${currentUser.subscription_plan === 'pro' || currentUser.subscription_plan === 'trial' ? 'bg-app-accent/10 text-app-accent border border-app-accent/20' : 'bg-white/5 text-white/40 border border-white/10'}`}>
                                     <span className={`w-1.5 h-1.5 rounded-full ${currentUser.subscription_plan === 'pro' || currentUser.subscription_plan === 'trial' ? 'bg-app-accent' : 'bg-white/30'}`} />
-                                    {currentUser.subscription_plan === 'pro' ? 'Pro' : currentUser.subscription_plan === 'trial' ? 'Pro Trial' : currentUser.subscription_plan === 'basic' ? 'Basic' : 'Free'}
+                                    {currentUser.subscription_plan === 'pro' ? 'Pro' : currentUser.subscription_plan === 'trial' ? 'Free' : currentUser.subscription_plan === 'basic' ? 'Basic' : 'Free'}
                                   </div>
                                 </div>
                                 <button onClick={handleLogout} className="type-caption font-bold uppercase tracking-widest u-text-danger hover:u-text-danger-soft transition-colors">
@@ -4110,21 +4051,6 @@ const canvas = await html2canvas(element, {
                                   </div>
                                 </div>
 
-                                <div className="p-6 glass rounded-2xl border border-app-border flex items-center justify-between">
-                                  <div className="space-y-1">
-                                    <p className="text-xs font-bold uppercase tracking-widest">{t.autonomousMode}</p>
-                                    <p className="type-caption opacity-50 leading-tight max-w-[200px]">{t.autonomousSub}</p>
-                                  </div>
-                                  <button 
-                                    onClick={() => setAutonomousMode(!autonomousMode)}
-                                    className={`w-12 h-6 rounded-full transition-all relative ${autonomousMode ? 'bg-app-accent' : 'bg-app-text/10'}`}
-                                  >
-                                    <motion.div 
-                                      animate={{ x: autonomousMode ? 24 : 4 }}
-                                      className="absolute top-1 w-4 h-4 bg-white rounded-full shadow-sm"
-                                    />
-                                  </button>
-                                </div>
 
                                 <div className="space-y-4 pt-6 border-t border-app-border/10">
                                   <div className="flex items-center gap-2 opacity-60">
@@ -4170,61 +4096,6 @@ const canvas = await html2canvas(element, {
                           </div>
                         </section>
 
-                        {/* Gemini API Key */}
-                        {!(currentUser as any)?.is_founder && (
-                          <section className="space-y-4">
-                            <div className="flex items-center gap-2 opacity-60">
-                              <Key size={14} className="text-app-accent" />
-                              <h3 className="type-caption font-bold uppercase tracking-widest">Gemini API Key</h3>
-                            </div>
-                            <p className="type-caption opacity-40">Your personal Gemini API key for lead harvesting. Stored encrypted.</p>
-                            <div className="flex gap-3">
-                              <input
-                                type="password"
-                                id="gemini-key-input"
-                                placeholder="Enter your Gemini API key..."
-                                className="flex-1 glass rounded-2xl p-4 text-sm focus:border-app-accent outline-none transition-all font-mono"
-                              />
-                              <button
-                                onClick={async () => {
-                                  const input = document.getElementById('gemini-key-input') as HTMLInputElement;
-                                  const key = input?.value?.trim();
-                                  if (!key) { setNotification({ message: 'Enter an API key first', type: 'error' }); return; }
-                                  try {
-                                    const res = await authFetch('/api/user/gemini-key', {
-                                      method: 'POST',
-                                      headers: { 'Content-Type': 'application/json' },
-                                      body: JSON.stringify({ gemini_api_key: key })
-                                    });
-                                    if (res.ok) {
-                                      setNotification({ message: 'API key saved and encrypted', type: 'success' });
-                                      input.value = '';
-                                    } else {
-                                      const data = await res.json();
-                                      setNotification({ message: data.error || 'Failed to save key', type: 'error' });
-                                    }
-                                  } catch { setNotification({ message: 'Failed to save', type: 'error' }); }
-                                }}
-                                className="px-6 py-4 bg-app-accent text-app-bg rounded-2xl type-caption font-bold uppercase tracking-widest"
-                              >
-                                Save Key
-                              </button>
-                            </div>
-                            <button
-                              onClick={async () => {
-                                try {
-                                  const res = await authFetch('/api/user/gemini-key');
-                                  const data = await res.json();
-                                  setNotification({ message: data.hasKey ? 'API key is set and active' : 'No API key saved', type: data.hasKey ? 'success' : 'info' });
-                                } catch { setNotification({ message: 'Could not check status', type: 'error' }); }
-                              }}
-                              className="type-caption text-app-accent underline opacity-60 hover:opacity-100"
-                            >
-                              Check key status
-                            </button>
-                          </section>
-                        )}
-
                         {/* Enrichment Providers */}
                         <section className="space-y-6">
                           <div className="flex items-center gap-3">
@@ -4252,18 +4123,18 @@ const canvas = await html2canvas(element, {
                           )}
                         </section>
 
-                        {/* Enrichment Credits */}
+                        {/* Usage ledger */}
                         <section className="space-y-6">
                           <div className="flex items-center gap-3">
                             <Key className="text-app-accent" size={20} />
-                            <h3 className="text-xl font-light">Enrichment Credits</h3>
+                            <h3 className="text-xl font-light">Usage</h3>
                           </div>
                           {integrationsLoading ? (
                             <div className="glass p-6 rounded-[24px] opacity-50 text-sm">Loading...</div>
                           ) : creditsBalance ? (
                             <div className="glass p-6 rounded-[24px] space-y-5">
                               <div>
-                                <p className="text-3xl font-light">{creditsBalance.remaining.toLocaleString()} <span className="text-sm opacity-50 font-normal">credits remaining</span></p>
+                                <p className="text-3xl font-light">{creditsBalance.remaining.toLocaleString()} <span className="text-sm opacity-50 font-normal">units remaining</span></p>
                                 <p className="text-xs opacity-40 mt-1">{creditsBalance.used.toLocaleString()} used of {creditsBalance.total.toLocaleString()} total</p>
                               </div>
                               {creditsBalance.transactions && creditsBalance.transactions.length > 0 ? (
@@ -4282,14 +4153,14 @@ const canvas = await html2canvas(element, {
                                 <EmptyState
                                   compact
                                   title="No Recent Transactions"
-                                  description="Transactions will appear here after you use credits or add a top-up."
+                                  description="Usage will appear here after a hunt. Your first lead is free."
                                   className="pt-4 border-t border-app-border/10"
                                 />
                               )}
                             </div>
                           ) : (
                             <div className="glass p-6 rounded-[24px]">
-                              <p className="text-sm opacity-50">No credits data available.</p>
+                              <p className="text-sm opacity-50">No usage data available.</p>
                             </div>
                           )}
                         </section>
@@ -4482,33 +4353,11 @@ const canvas = await html2canvas(element, {
 
                     {settingsTab === 'system' && (
                       <div className="space-y-10 animate-in fade-in slide-in-from-bottom-4 duration-500">
-                        <section className="space-y-6">
-                          <div className="flex items-center gap-3">
-                            <Zap className="text-app-accent" size={20} />
-                            <h3 className="text-xl font-light">{t.caseStudy}</h3>
-                          </div>
-                          <div className="glass p-8 rounded-[32px] space-y-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-                            <p className="text-sm opacity-60 leading-relaxed max-w-2xl">
-                              Populate the engine with a pre-configured simulation of 10 high-value leads in the Saudi market to test the full pipeline.
-                            </p>
-                            <button
-                              onClick={() => {
-                                if (!window.confirm('Run Case Study Simulation? This will overwrite all existing leads and email queue data with demo data.')) return;
-                                runCaseStudySimulation();
-                              }}
-                              disabled={isSimulating}
-                              className="w-full md:w-auto px-8 py-5 bg-app-accent text-app-bg rounded-2xl text-xs font-bold uppercase tracking-widest hover:scale-[1.02] transition-all flex items-center justify-center gap-3 shadow-xl shrink-0"
-                            >
-                              {isSimulating ? <Loader2 size={18} className="animate-spin" /> : <Play size={18} fill="currentColor" />}
-                              {t.runSimulation}
-                            </button>
-                          </div>
-                        </section>
 
                         <section className="space-y-4">
                           <div className="flex items-center gap-3">
                             <Database size={20} className="text-app-accent" />
-                            <h3 className="text-xl font-light">Lead Intelligence Database</h3>
+                            <h3 className="text-xl font-light">Workspace records</h3>
                           </div>
                           <div className="glass p-6 rounded-[24px] grid grid-cols-2 md:grid-cols-4 gap-4">
                             <div className="space-y-1">
@@ -4554,7 +4403,7 @@ const canvas = await html2canvas(element, {
                                 <div className="p-4 bg-app-accent/5 rounded-2xl border border-app-accent/10 flex items-center gap-4">
                                   <ShieldCheck className="text-app-accent shrink-0" size={24} />
                                   <p className="type-caption font-medium leading-relaxed italic opacity-80">
-                                    Every lead generated is cryptographically signed with a unique logic hash to prove the synthesis origin.
+                                    Every shipped lead carries its fetched source and verification record.
                                   </p>
                                 </div>
                               </div>
@@ -5524,7 +5373,7 @@ const canvas = await html2canvas(element, {
                     1. Executive Summary
                   </h3>
                   <p className="text-sm opacity-70 leading-relaxed">
-                    The Geo-Semantic Synthesis Engine (GSSE) represents a paradigm shift in lead generation. By moving beyond simple web scraping to a multi-layered synthesis of physical, digital, and cultural data, GSSE creates a "High-Fidelity Lead Profile" that is cryptographically signed and verified.
+                    The Geo-Semantic Synthesis Engine (GSSE) represents a paradigm shift in lead generation. By moving beyond simple web scraping to a multi-layered synthesis of physical, digital, and cultural data, GSSE creates a "High-Fidelity Lead Profile" that is source checked and verification recorded.
                   </p>
                 </section>
 
@@ -5567,7 +5416,7 @@ const canvas = await html2canvas(element, {
                     3. Cryptographic Proof of Origin
                   </h3>
                   <p className="text-sm opacity-70 leading-relaxed">
-                    Each lead generated by GSSE is assigned a unique Logic Hash and a Digital Signature. This signature is generated using a proprietary algorithm that factors in the harvest timestamp, the specific AI model parameters, and the source data entropy. This ensures that the lead data is unique to the LEADJIN platform and provides an immutable audit trail for IP protection.
+                    Each shipped lead keeps the page it was found on and its verification result, so the owner can open the source before approving outreach.
                   </p>
                   <div className="p-4 bg-app-accent/5 rounded-2xl border border-app-accent/10 font-mono type-caption text-app-accent/60">
                     SIGNATURE_ALGO: SHA-256(TIMESTAMP + MODEL_ID + DATA_ENTROPY)
@@ -5610,23 +5459,23 @@ const canvas = await html2canvas(element, {
         onAuthenticated={(data, mode) => {
           setAuthToken(data.token);
           setCurrentUser(data.user);
+          if (data.user?.id) { try { localStorage.setItem('leadjin_user_id', String(data.user.id)); } catch {} }
           api.get('/api/user/profile')
-            .then(r => r.json())
             .then(profile => {
               if (profile && !profile.error) {
                 const p = { name: profile.company_name || '', tagline: profile.company_tagline || '', email: profile.company_email || '', phone: profile.company_phone || '', website: profile.company_website || '', address: profile.company_address || '' };
                 setCompanyProfile(p);
-                localStorage.setItem('leadjin_company_profile', JSON.stringify(p));
+                localStorage.setItem(ukey('company_profile'), JSON.stringify(p));
               } else {
                 setCompanyProfile({ name: '', tagline: '', email: '', phone: '', website: '', address: '' });
-                localStorage.removeItem('leadjin_company_profile');
+                localStorage.removeItem(ukey('company_profile'));
               }
             })
             .catch(() => {});
           setLeads([]);
           setContactedLeads(new Set());
-          localStorage.removeItem('leadjin_leads');
-          localStorage.removeItem('leadjin_contacted');
+          localStorage.removeItem(ukey('leads'));
+          localStorage.removeItem(ukey('contacted'));
           setNotification({ message: mode === 'register' ? 'Account created!' : 'Signed in successfully.', type: 'success' });
         }}
       />
@@ -5638,6 +5487,7 @@ const canvas = await html2canvas(element, {
         busy={askJinBusy}
         onToggle={() => setAskJinOpen(!askJinOpen)}
         onSend={handleAskJinSend}
+        onConnectModel={() => { setAskJinOpen(false); setCurrentView('settings'); setSettingsTab('ai'); }}
       />
 
       {/* Notification Toast */}
@@ -5647,14 +5497,14 @@ const canvas = await html2canvas(element, {
             initial={{ opacity: 0, y: 50, scale: 0.9 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.9 }}
-            className="fixed bottom-8 left-1/2 -translate-x-1/2 z-[100] px-6 py-3 glass rounded-2xl border border-app-border shadow-2xl flex items-center gap-3 min-w-[300px]"
+            className="fixed bottom-24 md:bottom-8 left-1/2 -translate-x-1/2 z-[100] px-4 py-3 glass rounded-2xl border border-app-border shadow-2xl flex items-center gap-3 w-[min(92vw,28rem)]"
           >
             <div className={`w-2 h-2 rounded-full ${
               notification.type === 'success' ? 'u-bg-success shadow-[0_0_10px_rgba(16,185,129,0.5)]' : 
               notification.type === 'error' ? 'u-bg-danger shadow-[0_0_10px_rgba(244,63,94,0.5)]' : 
               'bg-app-accent shadow-[0_0_10px_rgba(242,125,38,0.5)]'
             }`} />
-            <p className="text-xs font-bold uppercase tracking-widest">{notification.message}</p>
+            <p className="text-xs font-bold uppercase tracking-widest break-words min-w-0">{notification.message}</p>
           </motion.div>
         )}
       </AnimatePresence>
@@ -5684,6 +5534,9 @@ function AppWithLanding() {
   const [companyForm, setCompanyForm] = useState({ company_name: '', company_tagline: '', company_email: '', company_phone: '', company_website: '' });
   const [companySaving, setCompanySaving] = useState(false);
   const [companyError, setCompanyError] = useState('');
+  const [googleError, setGoogleError] = useState('');
+  const [landingAuthMode, setLandingAuthMode] = useState<AuthMode>('login');
+  const [landingResetToken, setLandingResetToken] = useState('');
 
   // L15.5: public open-source licences page at #/licences, linked from the site
   // footer. A hash route (no router in this SPA) so it deep-links and works for
@@ -5706,6 +5559,7 @@ function AppWithLanding() {
         api.get('/api/user/profile').catch(() => null)
       ]).then(([authData, profileData]) => {
         if (authData.user) {
+          try { localStorage.setItem('leadjin_user_id', String(authData.user.id)); } catch {}
           setHasAuth(true);
           // Check if company profile is filled
           if (profileData && profileData.company_name) {
@@ -5714,7 +5568,7 @@ function AppWithLanding() {
             setNeedsCompanyProfile(true);
           }
         } else {
-          localStorage.removeItem('leadjin_token');
+          clearUserStorage();
         }
         setAuthChecked(true);
       }).catch(() => {
@@ -5746,12 +5600,28 @@ function AppWithLanding() {
   };
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const reset = params.get('reset');
+    if (reset) {
+      setLandingAuthMode('reset');
+      setLandingResetToken(reset);
+      setShowAuthModal(true);
+      window.history.replaceState({}, '', '/');
+    }
+  }, []);
+
+  useEffect(() => {
     const handleGoogleLogin = (event: MessageEvent) => {
       if (event.origin !== window.location.origin) return;
       if (event.data?.type === 'GOOGLE_AUTH_SUCCESS' && event.data.token) {
         try { localStorage.setItem('leadjin_token', event.data.token); } catch(e) {}
+        setGoogleError('');
         setHasAuth(true);
         setShowDashboard(true);
+      }
+      if (event.data?.type === 'GOOGLE_AUTH_FAILURE' || event.data?.type === 'GOOGLE_AUTH_ERROR') {
+        setGoogleError(event.data.message || 'Google sign-in failed. You are still on the sign-in screen. Try email sign-in.');
+        setShowAuthModal(true);
       }
     };
     window.addEventListener('message', handleGoogleLogin);
@@ -5759,14 +5629,20 @@ function AppWithLanding() {
   }, []);
 
   const handleEnterApp = () => {
-    // Start Google OAuth flow
+    setGoogleError('');
     api.get('/api/auth/google')
       .then(data => {
         if (data.url) {
           window.open(data.url, 'google_auth', 'width=500,height=620,left=400,top=100');
+        } else {
+          setGoogleError(data.error || 'Google sign-in is not available right now. Use email sign-in.');
+          setShowAuthModal(true);
         }
       })
-      .catch(() => setShowDashboard(true));
+      .catch((err: any) => {
+        setGoogleError(err?.message || 'Google sign-in failed. You are still on the sign-in screen. Try email sign-in.');
+        setShowAuthModal(true);
+      });
   };
 
   // L15.5: the licences page renders before any auth gate — it is public.
@@ -5803,12 +5679,17 @@ function AppWithLanding() {
           <LandingPage onEnterApp={() => setShowAuthModal(true)} />
           <AuthModal
             open={showAuthModal}
-            initialMode="login"
+            initialMode={landingAuthMode}
+            resetToken={landingResetToken}
+            externalError={googleError}
             t={translations.en}
             onClose={() => setShowAuthModal(false)}
             onGoogle={handleEnterApp}
             onAuthenticated={(data) => {
-              try { localStorage.setItem('leadjin_token', data.token); } catch (e) {}
+              try {
+                localStorage.setItem('leadjin_token', data.token);
+                if (data.user?.id) localStorage.setItem('leadjin_user_id', String(data.user.id));
+              } catch (e) {}
               setHasAuth(true);
               setShowDashboard(true);
             }}
