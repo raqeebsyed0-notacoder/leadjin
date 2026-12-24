@@ -2800,13 +2800,13 @@ const canvas = await html2canvas(element, {
           </div>
           
           <div className="flex gap-2 md:gap-3 items-center">
-            {majlisModeEnabled && (
+            {majlisModeEnabled && jinStatusLive?.serving && (
               <div className="hidden md:flex items-center gap-2 px-3 py-1.5 glass rounded-full border u-border-success-soft">
                 <div className="w-1.5 h-1.5 rounded-full u-bg-success animate-pulse" />
                 <span className="type-caption font-bold uppercase tracking-widest u-text-success">{language === 'ar' ? 'وضع المجلس نشط' : 'Majlis Mode Active'}</span>
               </div>
             )}
-            {vision2030Enabled && (
+            {vision2030Enabled && jinStatusLive?.serving && (
               <div className="hidden md:flex items-center gap-2 px-3 py-1.5 glass rounded-full border u-border-info-soft">
                 <div className="w-1.5 h-1.5 rounded-full u-bg-info" />
                 <span className="type-caption font-bold uppercase tracking-widest u-text-info">{language === 'ar' ? 'محرك رؤية 2030 نشط' : 'V2030 Engine Live'}</span>

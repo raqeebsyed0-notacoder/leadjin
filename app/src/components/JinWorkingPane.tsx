@@ -62,6 +62,9 @@ const COPY = {
     close: 'Close live progress',
     connecting: 'Connecting',
     live: 'Live',
+    idleBadge: 'Idle',
+    doneBadge: 'Done',
+    failedBadge: 'Failed',
     offline: 'Offline',
     idle: 'Waiting for the next hunt…',
     working: 'Jin is working…',
@@ -80,6 +83,9 @@ const COPY = {
     close: 'إغلاق التقدم المباشر',
     connecting: 'جاري الاتصال',
     live: 'مباشر',
+    idleBadge: 'خامل',
+    doneBadge: 'تم',
+    failedBadge: 'فشل',
     offline: 'غير متصل',
     idle: 'في انتظار البحث التالي…',
     working: 'جين يعمل الآن…',
@@ -222,11 +228,17 @@ const JinWorkingPane: React.FC<JinWorkingPaneProps> = ({ authToken, language = '
 
   const working = view.status === 'working';
   const statusLabel =
-    connection === 'live'
-      ? copy.live
-      : connection === 'connecting'
+    connection !== 'live'
+      ? connection === 'connecting'
         ? copy.connecting
-        : copy.offline;
+        : copy.offline
+      : working
+        ? copy.live
+        : view.status === 'done'
+          ? copy.doneBadge
+          : view.status === 'failed' || view.status === 'error'
+            ? copy.failedBadge
+            : copy.idleBadge;
 
   // Reuse the existing Jin panel/launcher styling, flipped to the opposite
   // inline side so the pane sits beside (not on top of) the chat box.

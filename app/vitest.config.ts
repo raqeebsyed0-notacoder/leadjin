@@ -128,6 +128,7 @@ export default defineConfig({
       'tests/production-p3p4.test.ts',
       'tests/production-frontend.test.tsx',
       'tests/production-platform.test.ts',
+      'tests/truth-badges.test.ts',
     ],
   },
 });
@@ -240,6 +241,7 @@ export const isolatedTestConfig = defineConfig({
       'tests/production-p3p4.test.ts',
       'tests/production-frontend.test.tsx',
       'tests/production-platform.test.ts',
+      'tests/truth-badges.test.ts',
     ],
   },
 });

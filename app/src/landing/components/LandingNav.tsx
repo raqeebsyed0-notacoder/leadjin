@@ -82,6 +82,12 @@ export const LandingNav: React.FC<LandingNavProps> = ({
         </div>
 
         <button
+          onClick={onEnterApp}
+          className="md:hidden px-3 h-11 rounded-lg border border-app-border text-app-text text-xs font-medium"
+        >
+          {t.nav.signIn}
+        </button>
+        <button
           onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
           className="md:hidden w-9 h-9 rounded-lg border border-app-border bg-app-surface text-app-text flex items-center justify-center"
           aria-label="Menu"
