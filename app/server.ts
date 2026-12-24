@@ -5,7 +5,9 @@ process.on('unhandledRejection', (reason: any) => {
 });
 
 import express from "express";
-import { createServer as createViteServer } from "vite";
+// Vite is a devDependency and is imported dynamically in the dev branch of
+// startServer() only. A static import crash-loops the production image,
+// which installs --omit=dev and serves the built dist/ statically.
 import path from "path";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync } from "fs";
 import { fileURLToPath, pathToFileURL } from "url";
@@ -9835,6 +9837,7 @@ async function startServer() {
   console.log(`[PATH] Project root: ${PROJECT_ROOT}`);
 
   if (isDev) {
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       root: PROJECT_ROOT,
       // HMR off in test mode: tests never need hot reload, and a pinned HMR

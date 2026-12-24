@@ -54,10 +54,12 @@ ENV LEADJIN_PROJECT_ROOT=/app
 ENV DATABASE_PATH=/app/data/leadjin.db
 
 COPY package*.json ./
-# tsx is a devDependency in package.json, so install it explicitly as a runtime
-# dependency of the image. No tsc step: tsconfig.server.json is not the build of
-# record, and a compiled dist/ would mix server JS with the frontend assets.
-RUN npm ci --omit=dev && npm install --no-save --no-package-lock tsx@^4.21.0
+# tsx is a runtime dependency in package.json (the start script and the CMD
+# below execute server.ts through it), so --omit=dev keeps it. Vite stays a
+# devDependency: server.ts imports it dynamically in the dev branch only.
+# No tsc step: tsconfig.server.json is not the build of record, and a
+# compiled dist/ would mix server JS with the frontend assets.
+RUN npm ci --omit=dev
 
 # Copy built frontend and the server source that tsx executes
 COPY --from=builder /app/dist ./dist
