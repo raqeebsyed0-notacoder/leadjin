@@ -23,7 +23,7 @@ import { currentItemSignal } from './itemDeadline.js';
 export type ModelTier = 'fast' | 'pro' | 'preview';
 
 /** Free Solar lane on the user's own Nous account (Solar Mini 4.5). */
-export const NOUS_FREE_MODEL = 'upstage/solar-mini4:free';
+export const NOUS_FREE_MODEL = 'upstage/solar-mini-4-5:free';
 export const NOUS_FREE_MODEL_LABEL = 'Solar Mini 4.5 (free lane)';
 export const NOUS_SUBSCRIPTION_MONTHLY_USD = 20;
 

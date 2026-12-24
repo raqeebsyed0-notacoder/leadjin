@@ -533,11 +533,11 @@ const translations = {
       CLOSED: "Closed"
     },
     legalTitle: "Legal & IP Protection",
-    patentTitle: "Patent Blueprint: GSSE Engine",
+    patentTitle: "LeadJin Engine Architecture",
     patentSub: "Geo-Semantic Synthesis Engine (GSSE) - Proprietary Architecture",
     ipStatus: "IP Status",
     registered: "Registered",
-    patentPending: "Patent Pending",
+    patentPending: "Proprietary",
     tos: "Terms of Service",
     privacyPolicy: "Privacy Policy",
     gsseProof: "GSSE Intelligence Proof",
@@ -654,11 +654,11 @@ const translations = {
       CLOSED: "مغلق"
     },
     legalTitle: "الحماية القانونية والملكية الفكرية",
-    patentTitle: "مخطط براءة الاختراع: محرك GSSE",
+    patentTitle: "بنية محرك LeadJin",
     patentSub: "محرك التوليف الجغرافي الدلالي (GSSE) - بنية مملوكة",
     ipStatus: "حالة الملكية الفكرية",
     registered: "مسجل",
-    patentPending: "براءة اختراع معلقة",
+    patentPending: "ملكية خاصة",
     tos: "شروط الخدمة",
     privacyPolicy: "سياسة الخصوصية",
     gsseProof: "إثبات ذكاء GSSE",
@@ -2554,9 +2554,11 @@ const canvas = await html2canvas(element, {
             ? 'u-bg-warning-soft text-black'
             : 'bg-app-accent/90 text-app-bg'
         }`}>
-          {language === 'ar'
-            ? `عميل مجاني للتجربة أولاً — ${currentUser.subscription_days_left} ${currentUser.subscription_days_left !== 1 ? 'أيام' : 'يوم'} متبقية في الفترة الحالية`
-            : `Free lead proof first — ${currentUser.subscription_days_left} day${currentUser.subscription_days_left !== 1 ? 's' : ''} left in this period`}
+          {(currentUser.subscription_days_left ?? -1) < 0
+            ? (language === 'ar' ? 'عميل مجاني للتجربة أولاً — بدون بطاقة' : 'Free lead proof first — no card needed')
+            : language === 'ar'
+              ? `عميل مجاني للتجربة أولاً — ${currentUser.subscription_days_left} ${currentUser.subscription_days_left !== 1 ? 'أيام' : 'يوم'} متبقية في الفترة الحالية`
+              : `Free lead proof first — ${currentUser.subscription_days_left} day${currentUser.subscription_days_left !== 1 ? 's' : ''} left in this period`}
         </div>
       )}
       {currentUser && currentUser.subscription_status === 'trial_expired' && (

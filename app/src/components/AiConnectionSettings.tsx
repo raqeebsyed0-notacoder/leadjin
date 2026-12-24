@@ -60,7 +60,7 @@ export interface AiConnectionSettingsProps {
 const LOCAL_BASE_URL = ''; // user supplies + confirms their own endpoint; no host default
 const LOCAL_MODEL = '';
 const NOUS_BASE_URL = 'https://inference-api.nousresearch.com/v1';
-const NOUS_FREE_MODEL = 'Solar Mini 4.5';
+const NOUS_FREE_MODEL = 'upstage/solar-mini-4-5:free';
 
 interface ProviderOption {
   value: Provider;

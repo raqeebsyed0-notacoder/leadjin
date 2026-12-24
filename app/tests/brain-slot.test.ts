@@ -49,7 +49,7 @@ describe('resolveBrainSlot (user brain only)', () => {
     expect(resolution.provider).toBe('nous');
     expect(resolution.reason).toBeUndefined();
     expect(describeBrainSlot(resolution)).toEqual({
-      provider: 'nous', model: 'upstage/solar-mini4:free',
+      provider: 'nous', model: 'upstage/solar-mini-4-5:free',
       base_url: 'https://inference-api.nousresearch.com/v1', payer: 'user',
     });
     expect(JSON.stringify(describeBrainSlot(resolution))).not.toContain(MOCK_KEY);

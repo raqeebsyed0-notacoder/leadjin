@@ -163,7 +163,7 @@ describe('provider health three states (L10.6)', () => {
     const nous = evaluateCallerProviderHealth(
       { mode: 'byok', provider: 'nous', apiKey: 'mock-user-key' }, { ok: true });
     expect(nous.state).toBe('configured_answering');
-    expect(nous.model).toBe('upstage/solar-mini4:free');
+    expect(nous.model).toBe('upstage/solar-mini-4-5:free');
     expect(JSON.stringify(nous)).not.toContain('mock-user-key');
   });
 });

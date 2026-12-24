@@ -102,7 +102,7 @@ async function register(prefix: string) {
   // the harvest route gate is a server.ts patch reported by team F2.
   const writer = new Database(dbPath);
   try {
-    writer.prepare("UPDATE users SET subscription_plan = 'pro', plan = 'pro', monthly_searches_limit = 10, email_verified_at = datetime('now'), preferences = ? WHERE id = ?").run(JSON.stringify({mode:'byok',provider:'nous',model:'upstage/solar-mini4:free',apiKey:'mock-user-key'}), row.id);
+    writer.prepare("UPDATE users SET subscription_plan = 'pro', plan = 'pro', monthly_searches_limit = 10, email_verified_at = datetime('now'), preferences = ? WHERE id = ?").run(JSON.stringify({mode:'byok',provider:'nous',model:'upstage/solar-mini-4-5:free',apiKey:'mock-user-key'}), row.id);
   } finally { writer.close(); }
   return { email, password, token: res.body.token, id: row.id, used: row.monthly_searches_used, limit: 10 };
 }

@@ -334,7 +334,7 @@ describe('saved model credential wiring', () => {
       expect(body.map((p) => String(p.provider).toLowerCase())).not.toContain(banned);
     }
     const nous = body.find((p) => p.provider === 'nous') as any;
-    expect(nous.model).toBe('upstage/solar-mini4:free');
+    expect(nous.model).toBe('upstage/solar-mini-4-5:free');
     expect(nous.payer).toBe('user');
     for (const entry of body) {
       expect(typeof entry.provider).toBe('string');
