@@ -29,6 +29,9 @@ export interface JinCtx {
   tenantId?: string | number | null;
   /** Injected by server wiring: enqueue async hunt, return receipt fast. */
   enqueueHuntJob?: (intent: HuntJobIntent) => Promise<HuntJobReceipt>;
+  /** True when the runtime injected a model client (tests); otherwise the
+   * caller-settings check decides. Never a founder/env key. */
+  modelConfigured?: boolean;
   toolCall?: { name: string; args?: Record<string, unknown> };
 }
 
@@ -39,7 +42,7 @@ function fail(tool: string, error: string, summary?: string): JinToolResult {
 }
 
 async function discoverLeads(args: Record<string, any>, ctx: JinCtx): Promise<JinToolResult> {
-  if (!isCallerModelConfigured()) {
+  if (!(ctx.modelConfigured ?? isCallerModelConfigured())) {
     return fail('discover_leads', 'model_not_configured: connect your own model before Jin hunts');
   }
   if (!ctx.enqueueHuntJob) {

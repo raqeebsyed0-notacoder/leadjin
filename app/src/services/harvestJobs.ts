@@ -251,6 +251,14 @@ function parseLeads(value: string | null): unknown[] {
 }
 
 
+export function ensureHarvestJobsTable(db: Database.Database): void {
+  db.exec(`CREATE TABLE IF NOT EXISTS harvest_jobs (
+    id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'running',
+    params TEXT, leads_json TEXT, leads_count INTEGER NOT NULL DEFAULT 0,
+    engines_used TEXT, errors TEXT, started_at TEXT NOT NULL, finished_at TEXT,
+    updated_at TEXT NOT NULL)`);
+  ensureHarvestColumns(db);
+}
 function ensureHarvestColumns(db: Database.Database): void {
   const cols = (db.prepare("PRAGMA table_info(harvest_jobs)").all() as Array<{name:string}>).map(r=>r.name);
   if (!cols.length) return;

@@ -57,24 +57,24 @@ describe('P3 provenance + shipping', () => {
   it('value-on-page: fetched page without values proves nothing', () => {
     const url = 'https://example.com/team';
     const v = evaluateLeadProvenance(
-      { company: 'Acme', name: 'Jane Example', email: 'jane@example.com', website: 'https://example.com',
-        field_sources: { company: url, name: url, email: url, website: url } },
+      { company: 'Acme', name: 'Jane Example', title: 'Head of Sales', email: 'jane@example.com', phone: '+966551234567', website: 'https://example.com',
+        field_sources: { company: url, name: url, title: url, email: url, phone: url, website: url } },
       { fetched: () => true, pageText: () => 'unrelated page about weather',
         verification: () => ({ found: true, reason: 'verified', row: {} as any }) },
     );
     expect(v.verified_real).toBe(0);
     expect(v.reasons.join(' ')).toContain('value_not_on_page');
     const ok = evaluateLeadProvenance(
-      { company: 'Acme', name: 'Jane Example', email: 'jane@example.com', website: 'https://example.com',
-        field_sources: { company: url, name: url, email: url, website: url } },
-      { fetched: () => true, pageText: () => 'Acme — Jane Example — jane@example.com — example.com',
+      { company: 'Acme', name: 'Jane Example', title: 'Head of Sales', email: 'jane@example.com', phone: '+966551234567', website: 'https://example.com',
+        field_sources: { company: url, name: url, title: url, email: url, phone: url, website: url } },
+      { fetched: () => true, pageText: () => 'Acme — Jane Example — Head of Sales — jane@example.com — +966 55 123 4567 — example.com',
         verification: () => ({ found: true, reason: 'verified', row: {} as any }) },
     );
     expect(ok.verified_real).toBe(1);
   });
 
   it('shipping gate: unverified never ships; Arabic person passes, Arabic role blocked', () => {
-    const row: any = { email: 'jane@example.com', name: 'Jane Example', verified_real: 0, missing_provenance: [] };
+    const row: any = { email: 'jane@example.com', name: 'Jane Example', title: 'Head of Sales', phone: '+966551234567', verified_real: 0, missing_provenance: [] };
     expect(shippingBlockReasons(row)).toContain('email_not_verified');
     expect(shippingBlockReasons({ ...row, verified_real: 1 })).toEqual([]);
     expect(personLikeName('محمد العتيبي')).toBe(true);
@@ -184,9 +184,9 @@ describe('P3 harvest limits, stages, persistence, quota', () => {
   it('persist keeps provenance, tenant-scoped, unverified and seed excluded', () => {
     const d = harvestDb();
     const lead: any = { lead_id: 'l1', name: 'Jane Example', title: 'CEO', company: 'Acme', industry: 'Tech',
-      email: 'jane@example.com', phone: '', linkedin: '', twitter: '', website: 'https://example.com',
+      email: 'jane@example.com', phone: '+966551234567', linkedin: '', twitter: '', website: 'https://example.com',
       lead_score: 9, email_source: 'smtp_verified', verified_real: 1, provenance_url: 'https://example.com/team',
-      field_sources: { company: 'https://example.com/team', name: 'https://example.com/team', email: 'https://example.com/team', website: 'https://example.com' },
+      field_sources: { company: 'https://example.com/team', name: 'https://example.com/team', title: 'https://example.com/team', email: 'https://example.com/team', phone: 'https://example.com/team', website: 'https://example.com' },
       source_engine: 'contact-harvest', discovered_at: new Date().toISOString() };
     persistHarvestLeads(d, 1, [lead, { ...lead, lead_id: 'l2', verified_real: 0 }, { ...lead, lead_id: 'l3', is_demo: 1 }]);
     const rows = d.prepare('SELECT * FROM leads').all() as any[];

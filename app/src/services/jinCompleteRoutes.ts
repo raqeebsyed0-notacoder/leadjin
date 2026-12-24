@@ -28,8 +28,19 @@ import {
   saveStakeholder,
   getStakeholdersByDomain
 } from './jinLedger.js';
-import { getJinModel, LEADJIN_PROVIDER, resolveCallerProvider, isCallerModelConfigured } from './userBrainClient.js';
-import { dispatchJinCommand } from './jinTools.js';
+import {
+  resolveCallerProvider, isCallerModelConfigured, getUserAiPreferences, LEADJIN_PROVIDER,
+  runWithHuntCallerSettings, runWithCallerContext,
+  type HuntCallerSettings, type JinModelClient,
+} from './userBrainClient.js';
+import { createJinRuntime, createSqliteUserSpaceMemory } from './jinRuntime.js';
+import type { HuntJobIntent, HuntJobReceipt } from './jinTools.js';
+import {
+  createHarvestJob, reserveHarvestQuota, runHarvestJob, failHarvestJob,
+  ensureHarvestJobsTable, type NormalizedHarvestParams,
+} from './harvestJobs.js';
+import { readCallerModelSettings } from './modelSettingsRoutes.js';
+import { tenantIdForUser } from './tenantContext.js';
 import {
   verifyEmailSMTP,
   verifyPhoneHLR,
@@ -67,9 +78,84 @@ function cleanModelText(text: string): string {
   return t;
 }
 
+export interface CompleteJinRouterDeps {
+  /** Injectable model client for tests; default is the caller-route client. */
+  modelClient?: JinModelClient;
+  /** Injectable hunt dispatcher; default creates a real harvest job. */
+  enqueueHuntJob?: (intent: HuntJobIntent) => Promise<HuntJobReceipt>;
+  /** Injectable job runner for tests; default runs the discovery pipeline
+   * with caller settings re-read by user id. */
+  runHuntJob?: (db: Database.Database, jobId: string, settings: HuntCallerSettings | null) => Promise<void>;
+}
+
+/**
+ * Default discover_leads dispatcher: creates the harvest job and reserves
+ * quota (first hunt = free lead, charged 0) in one transaction, then runs
+ * the job async with caller settings RE-READ by user id from stored
+ * settings, never inherited request context and never a founder/env key.
+ * Idempotent by intent key: a repeat returns the existing job receipt.
+ */
+export function createJinHuntEnqueue(
+  db: Database.Database,
+  deps: Pick<CompleteJinRouterDeps, 'runHuntJob'> = {},
+): (intent: HuntJobIntent) => Promise<HuntJobReceipt> {
+  return async (intent) => {
+    const userId = Number(intent.userId);
+    if (!Number.isInteger(userId) || userId <= 0) throw new Error('hunt_job_user_required');
+    ensureHarvestJobsTable(db);
+    const jobId = `jin-${intent.idempotencyKey}`.slice(0, 64);
+    const existing = db.prepare('SELECT id, status FROM harvest_jobs WHERE id=? AND user_id=?')
+      .get(jobId, userId) as any;
+    if (existing) return { jobId: existing.id, status: existing.status };
+    const params: NormalizedHarvestParams = {
+      targetIndustry: intent.targetIndustry,
+      userServices: '',
+      userCaseStudy: '',
+      userCompetitors: '',
+      geography: intent.geography.length ? intent.geography : ['Saudi Arabia'],
+      job_titles: ['CEO', 'CTO', 'Director'],
+      company_size: '10-200',
+      limit: intent.limit,
+      majlisMode: false,
+      vision2030: false,
+      engine: 'jin',
+    };
+    const startedAt = new Date().toISOString();
+    db.transaction(() => {
+      createHarvestJob(db, jobId, userId, params, startedAt);
+      const reserved = reserveHarvestQuota(db, { jobId, userId });
+      if (!reserved.ok) throw new Error(reserved.reason || 'quota_exceeded');
+    })();
+    // Re-read caller settings by user id at run time. The request ALS prefs
+    // are only a fallback when stored settings are unreadable (unit
+    // fixtures without a users table); production always re-reads.
+    let settings: HuntCallerSettings | null = null;
+    try { settings = readCallerModelSettings(db, userId); } catch { settings = null; }
+    if (!settings) {
+      const prefs = getUserAiPreferences();
+      if (prefs) settings = { ...prefs, userId };
+    }
+    const tenantId = (() => { try { return tenantIdForUser(db, userId); } catch { return userId; } })();
+    setImmediate(() => {
+      const run = deps.runHuntJob
+        ? deps.runHuntJob(db, jobId, settings)
+        : runWithCallerContext({ userId, tenantId: String(tenantId) }, () =>
+            settings
+              ? runWithHuntCallerSettings(settings, () => runHarvestJob(db, jobId))
+              : runHarvestJob(db, jobId));
+      void Promise.resolve(run).catch((err: any) => {
+        console.error('[jin/hunt] job runner crashed:', err?.stack || err?.message);
+        try { failHarvestJob(db, jobId, err?.message ?? String(err)); } catch { /* job gone */ }
+      });
+    });
+    return { jobId, status: 'running' };
+  };
+}
+
 export function createCompleteJinRouter(
   db: Database.Database,
-  getUserFromToken: (req: Request) => any | null
+  getUserFromToken: (req: Request) => any | null,
+  deps: CompleteJinRouterDeps = {}
 ): Router {
   const router = Router();
 
@@ -786,7 +872,7 @@ function modelUnavailable(res: Response, error: unknown) {
   // ============================================================================
   // Jin Chat Endpoint
   //
-  // The caller's resolved provider answers: a BYOK caller's credential is
+  // JinRuntime answers over the caller's resolved provider: a BYOK credential is
   // published per request by the host middleware (AsyncLocalStorage) and
   // userBrainClient dispatches to that provider with that key; otherwise the
   // process default applies. When no model is configured the endpoint returns
@@ -808,46 +894,35 @@ function modelUnavailable(res: Response, error: unknown) {
       // Resolve the provider per request (LJ-001): the BYOK caller's provider
       // wins; the process default applies otherwise. Refuse BEFORE any side
       // effect when the caller has no usable model.
-      const provider = resolveCallerProvider();
-      if (!isCallerModelConfigured()) {
+      const provider = deps.modelClient ? 'injected' : resolveCallerProvider();
+      if (!deps.modelClient && !isCallerModelConfigured()) {
         return res.status(409).json({
           error: 'Model not configured',
           code: 'model_not_configured',
           provider,
-          detail: 'No AI model is configured for this account. Connect your own model in Settings → AI connection.',
+          detail: 'No AI model is configured for this account. Connect your own model in Settings, AI connection.',
           action: 'open_ai_connection_settings'
         });
       }
 
-      const ai = getJinModel();
-
-      // --- Run the deterministic tool router FIRST ---
-      // When a tool runs we report tool_calls: [result] and let the model
-      // summarise the real result (the tool result is fed into the prompt).
-      const toolResult = await dispatchJinCommand(message, { db, userId: user.id });
-
-      let reply: string;
-      let source: string;
-      let toolCalls: unknown[] | undefined;
-
-      if (toolResult) {
-        // Feed the real tool result into the prompt so the model summarises
-        // the real result rather than answering from memory.
-        const aiResponse = await ai.models.generateContent({
-          contents: `${message}\n\n--- TOOL RESULT (${toolResult.tool}) ---\n${JSON.stringify(toolResult, null, 2)}`,
-          config: { temperature: 0.2, maxTokens: 1024 },
-        });
-        reply = cleanModelText(aiResponse.text || '');
-        source = 'tool_calls';
-        toolCalls = [toolResult];
-      } else {
-        const aiResponse = await ai.models.generateContent({
-          contents: message,
-          config: { temperature: 0.2, maxTokens: 1024 },
-        });
-        reply = cleanModelText(aiResponse.text || '');
-        source = provider;
-      }
+      // Jin runs as the versioned Hermes-profile runtime over the caller's
+      // own model: profile soul/contract in the prompt, structured tool
+      // loop, discover_leads enqueues a real harvest job. No bare model
+      // answer is sold as Jin, no keyword router, no founder key.
+      const tenantId = (() => { try { return tenantIdForUser(db, user.id); } catch { return user.id; } })();
+      const runtime = createJinRuntime({
+        tenantId,
+        userId: user.id,
+        db,
+        memory: createSqliteUserSpaceMemory(db),
+        modelClient: deps.modelClient,
+        enqueueHuntJob: deps.enqueueHuntJob ?? createJinHuntEnqueue(db, deps),
+      });
+      const result = await runtime.chat({ message });
+      const toolCalls = result.toolCalls;
+      let reply = cleanModelText(result.text || '');
+      if (!reply && toolCalls.length) reply = toolCalls.map((t) => t.summary).join(' ');
+      const source = toolCalls.length ? 'tool_calls' : provider;
 
       if (!reply) {
         return res.status(502).json({
@@ -858,29 +933,35 @@ function modelUnavailable(res: Response, error: unknown) {
         });
       }
 
-      // Persist a lightweight chat log entry into the existing work log.
+      const huntCall = toolCalls.find((t) => t.tool === 'discover_leads' && t.ok) as any;
+      const huntJob = huntCall?.data?.jobId
+        ? { jobId: huntCall.data.jobId, status: huntCall.data.status, poll: `/api/leads/harvest/${huntCall.data.jobId}` }
+        : undefined;
+
       addWorkLogEntry(db, {
         job_id: `chat-${Date.now()}`,
         action_type: 'chat' as any,
         entity_domain: user.email || 'unknown',
         entity_name: user.email || 'unknown',
-        description: toolResult ? `Jin tool: ${toolResult.tool}` : `Jin chat: "${message.slice(0, 200)}"`,
+        description: toolCalls.length
+          ? `Jin tools: ${toolCalls.map((t) => t.tool).join(', ')}`
+          : `Jin chat: "${message.slice(0, 200)}"`,
         status: 'completed',
-        metadata: toolResult
-          ? { user_id: user.id, source, tool: toolResult.tool, tool_result: toolResult }
-          : { user_id: user.id, source, provider }
+        metadata: { user_id: user.id, source, provider, profileVersion: result.profileVersion, tool_calls: toolCalls }
       });
 
       res.json({
         reply,
         source,
         provider,
+        profileVersion: result.profileVersion,
+        tool_calls: toolCalls,
+        ...(huntJob ? { hunt_job: huntJob } : {}),
         localModel: provider === 'ollama'
           ? (process.env.LOCAL_MODEL_PATH || process.env.OLLAMA_MODEL || null)
           : null,
         isStubbed: false,
         timestamp: new Date().toISOString(),
-        ...(toolCalls ? { tool_calls: toolCalls } : {})
       });
     } catch (error) {
       // LJ-002: an async throw must become a JSON error response, never an

@@ -164,12 +164,14 @@ export function purgeProviderVerifications(db: Db): void {
 // single writer used when this pipeline itself performs a live SMTP check.
 // ---------------------------------------------------------------------------
 
-export type ProvenanceField = 'company' | 'name' | 'email' | 'website';
+export type ProvenanceField = 'company' | 'name' | 'title' | 'email' | 'phone' | 'website';
 
 export interface LeadProvenanceInput {
   company?: string | null;
   name?: string | null;
+  title?: string | null;
   email?: string | null;
+  phone?: string | null;
   website?: string | null;
   /** Per-field evidence URL. Every value must be a URL this run fetched. */
   field_sources?: Partial<Record<ProvenanceField, string | null | undefined>> | null;
@@ -216,6 +218,18 @@ const normForPage = (v: string): string =>
   v.toLowerCase().replace(/&amp;/g, '&').replace(/<[^>]+>/g, ' ')
     .replace(/[^a-z0-9\u0600-\u06ff@.]+/g, ' ').replace(/\s+/g, ' ').trim();
 function valueOnPage(field: ProvenanceField, value: string, page: string): boolean {
+  if (field === 'phone') {
+    // Digit-normalised: +966 55 123 4567, 0551234567 and 966551234567 are
+    // the same mobile. Compare digit variants against the page's digits.
+    const digits = (v: string) => v.replace(/\D/g, '').replace(/^00/, '');
+    const needle = digits(value);
+    if (!needle) return false;
+    const variants = new Set([needle]);
+    if (needle.startsWith('966')) { variants.add(`0${needle.slice(3)}`); variants.add(needle.slice(3)); }
+    if (needle.startsWith('0')) variants.add(`966${needle.slice(1)}`);
+    const hayDigits = digits(page);
+    return [...variants].some((v) => v.length >= 9 && hayDigits.includes(v));
+  }
   const hay = normForPage(page);
   if (field === 'website') {
     let host = value; try { host = new URL(value).hostname.replace(/^www\./, ''); } catch { /* raw */ }
@@ -233,7 +247,7 @@ export interface LeadProvenanceVerdict {
   primary_url: string | null;
 }
 
-const PROVENANCE_FIELDS: ProvenanceField[] = ['company', 'name', 'email', 'website'];
+const PROVENANCE_FIELDS: ProvenanceField[] = ['company', 'name', 'title', 'email', 'phone', 'website'];
 
 const HTTPS_URL = /^https?:\/\/[^\s]+\..+$/i;
 

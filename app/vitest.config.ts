@@ -100,6 +100,7 @@ export default defineConfig({
       'tests/health-honesty.test.ts',
       'tests/alerts-drill.test.ts',
       'tests/jin-chat-provider.test.ts',
+      'tests/jin-spine-gates.test.ts',
       'tests/safe-fetch-canary.test.ts',
       'tests/error-middleware.test.ts',
       'tests/leadjin-route-authorisation.test.ts',

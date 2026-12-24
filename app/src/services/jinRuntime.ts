@@ -111,6 +111,7 @@ export function createJinRuntime(deps: JinRuntimeDeps): JinRuntime {
     }
     return executeJinTool(name, args, {
       db: deps.db, userId: deps.userId, tenantId: deps.tenantId, enqueueHuntJob: deps.enqueueHuntJob,
+      modelConfigured: deps.modelClient ? true : undefined,
     });
   }
 

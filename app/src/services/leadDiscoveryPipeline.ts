@@ -730,7 +730,9 @@ async function runLeadDiscoveryInner(
         field_sources: {
           company: evidence,
           name: contact.name ? evidence : null,
+          title: contact.title ? evidence : null,
           email: contact.email ? evidence : null,
+          phone: contact.phone ? evidence : null,
           website: websiteEvidence,
         },
       };
@@ -770,7 +772,9 @@ async function runLeadDiscoveryInner(
       {
         company: row.company,
         name: row.name,
+        title: row.title,
         email: row.email,
+        phone: row.phone,
         website: row.website,
         field_sources: row.field_sources ?? {},
       },
@@ -787,8 +791,8 @@ async function runLeadDiscoveryInner(
   }
 
   // ------------------------------------------------------------------------
-  // Shipping: a row ships only when the field evidence defends it — all four
-  // URLs were fetched this run — it has an email, and the name is person-shaped.
+  // Shipping: a row ships only when the field evidence defends it — all six
+  // URLs were fetched this run — named person, role, direct email, mobile.
   // A department, a role, a page heading or a company name is not a person and
   // never becomes the `name` of a lead. Everything blocked is counted and named.
   // ------------------------------------------------------------------------
@@ -827,7 +831,7 @@ async function runLeadDiscoveryInner(
     const summary = [...counts.entries()].map(([r, n]) => `${r}:${n}`).join(", ");
     errors.push(
       `provenance: ${blockedRows.length} of ${leadRows.length} row(s) not shipped — ${summary}` +
-        (shippedRows.length === 0 ? "; no lead in this hunt clears the four-field bar" : ""),
+        (shippedRows.length === 0 ? "; no lead in this hunt clears the six-field bar" : ""),
     );
   }
 
@@ -1170,12 +1174,44 @@ export function personLikeName(name: string): boolean {
   if (cleaned.some((w) => NON_PERSON_WORDS.has(w))) return false;
   return true;
 }
-/** A row ships only verified_real=1 (fetched value-on-page sources + fresh
- * tenant verification record), with email and a person-shaped name. */
-export function shippingBlockReasons(row: Pick<NormalizedLead, 'email' | 'name' | 'verified_real' | 'missing_provenance'>): string[] {
+const GENERIC_EMAIL_LOCALS = new Set([
+  "info","sales","contact","hello","support","admin","office","mail","enquiries",
+  "inquiries","careers","jobs","hr","marketing","press","media","help","service",
+  "services","team","general","reception","booking","bookings","orders","accounts",
+  "finance","legal","privacy","webmaster","postmaster","noreply","no-reply",
+  "donotreply","do-not-reply","newsletter","feedback","enquiry","inquiry",
+]);
+/** Generic inbox (info@, sales@, ...) is never the named person's direct email. */
+export function isGenericEmail(email: string): boolean {
+  const local = (email || "").trim().toLowerCase().split("@")[0] || "";
+  if (!local) return false;
+  if (GENERIC_EMAIL_LOCALS.has(local)) return true;
+  const head = local.split(/[._\-]/)[0];
+  return GENERIC_EMAIL_LOCALS.has(head) && head !== local;
+}
+/** Mobile only: Saudi 05/+9665 and GCC mobile prefixes. Landlines, 9200 and
+ * 800 numbers never count as the person's mobile. */
+export function isMobilePhone(phone: string): boolean {
+  const digits = (phone || "").replace(/\D/g, "").replace(/^00/, "");
+  if (/^9665\d{8}$/.test(digits) || /^05\d{8}$/.test(digits) || /^5\d{8}$/.test(digits)) return true;
+  // GCC mobiles: UAE 9715, Qatar 974[3567], Kuwait 965[569], Bahrain 9733, Oman 968[79]
+  return /^(9715\d{8}|974[3567]\d{7}|965[569]\d{7}|9733\d{7}|968[79]\d{7})$/.test(digits);
+}
+/** A row ships only verified_real=1 (fetched value-on-page sources for
+ * company, name, title, email, phone, website + fresh tenant verification
+ * record), with a person-shaped name, a role title, a mobile number and the
+ * person's direct email. Generic inbox, landline or missing role/mobile
+ * blocks with a named reason, never pads the count. */
+export function shippingBlockReasons(row: Pick<NormalizedLead, 'email' | 'name' | 'title' | 'phone' | 'verified_real' | 'missing_provenance'>): string[] {
   const reasons: string[] = [];
-  if (!(row.email || "").trim()) reasons.push("no_email");
+  const email = (row.email || "").trim();
+  if (!email) reasons.push("no_email");
+  else if (isGenericEmail(email)) reasons.push("generic_email_not_direct");
   if (!personLikeName(row.name)) reasons.push("name_not_a_person");
+  if (!(row.title || "").trim()) reasons.push("missing_title");
+  const phone = (row.phone || "").trim();
+  if (!phone) reasons.push("missing_mobile");
+  else if (!isMobilePhone(phone)) reasons.push("phone_not_mobile");
   const missing = row.missing_provenance ?? [];
   if (missing.length > 0) reasons.push(`missing_field_sources:${missing.join("+")}`);
   if (row.verified_real !== 1) reasons.push("email_not_verified");

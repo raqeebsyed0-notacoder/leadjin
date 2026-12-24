@@ -2,8 +2,8 @@
  * Provenance rule — verified_real is set by evidence, never by a model's word.
  *
  * The rule under test (evaluateLeadProvenance, verificationProviders.ts):
- *   a lead is verified_real = 1 only when company, name, email and website
- *   each carry an absolute http(s) URL that THIS RUN fetched, and the email
+ *   a lead is verified_real = 1 only when company, name, title, email, phone
+ *   and website each carry an absolute http(s) URL that THIS RUN fetched, and the email
  *   has a `verified` row in verification_records.
  *
  * Every assertion here is about a gap staying at 0 and being named.
@@ -21,7 +21,9 @@ import {
 const URLS = {
   company: "https://example.com/",
   name: "https://example.com/team",
+  title: "https://example.com/team",
   email: "https://example.com/team/contact",
+  phone: "https://example.com/team",
   website: "https://example.com/",
 };
 
@@ -29,14 +31,11 @@ function input(overrides: Partial<LeadProvenanceInput> = {}): LeadProvenanceInpu
   return {
     company: "Example Company",
     name: "Jane Example",
+    title: "Head of Sales",
     email: "jane@example.com",
+    phone: "+966551234567",
     website: "https://example.com/",
-    field_sources: {
-      company: URLS.company,
-      name: URLS.name,
-      email: URLS.email,
-      website: URLS.website,
-    },
+    field_sources: { ...URLS },
     ...overrides,
   };
 }
@@ -63,7 +62,7 @@ function fullContext(extraFetched: Set<string> = new Set()) {
 }
 
 describe("evaluateLeadProvenance — the verified_real rule", () => {
-  it("passes only when all four fields have a fetched URL and the email has a verified row", () => {
+  it("passes only when all six fields have a fetched URL and the email has a verified row", () => {
     const v = evaluateLeadProvenance(input(), fullContext());
     expect(v.verified_real).toBe(1);
     expect(v.missing_fields).toEqual([]);
@@ -71,15 +70,10 @@ describe("evaluateLeadProvenance — the verified_real rule", () => {
     expect(v.reasons).toEqual([]);
   });
 
-  it.each(["company", "name", "email", "website"] as const)(
+  it.each(["company", "name", "title", "email", "phone", "website"] as const)(
     "stays 0 and names the field when %s has no source URL",
     (field) => {
-      const sources = {
-        company: URLS.company,
-        name: URLS.name,
-        email: URLS.email,
-        website: URLS.website,
-      };
+      const sources: Record<string, string> = { ...URLS };
       delete sources[field];
       const v = evaluateLeadProvenance(input({ field_sources: sources }), fullContext());
       expect(v.verified_real).toBe(0);
@@ -111,7 +105,7 @@ describe("evaluateLeadProvenance — the verified_real rule", () => {
     expect(v.verified_real).toBe(0);
     expect(v.email_verified).toBe(false);
     expect(v.reasons).toContain("email:no_row");
-    expect(v.missing_fields).toEqual([]); // the four fields are fine; the email row is the gap
+    expect(v.missing_fields).toEqual([]); // the six fields are fine; the email row is the gap
   });
 
   it("stays 0 when a verification row exists but is not conclusive", () => {
@@ -132,7 +126,7 @@ describe("evaluateLeadProvenance — the verified_real rule", () => {
   it("is total: a null/empty input never throws and stays 0", () => {
     const v = evaluateLeadProvenance({}, ctx(new Set(), () => ({ found: false, reason: "no_row", row: null })));
     expect(v.verified_real).toBe(0);
-    expect(v.missing_fields.sort()).toEqual(["company", "email", "name", "website"]);
+    expect(v.missing_fields.sort()).toEqual(["company", "email", "name", "phone", "title", "website"]);
   });
 });
 
