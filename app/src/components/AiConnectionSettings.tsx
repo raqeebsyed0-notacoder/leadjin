@@ -164,7 +164,7 @@ export default function AiConnectionSettings({ authToken }: AiConnectionSettings
           setMode('nous');
           if (data.model) setNousModel(data.model);
           setKeySaved(data.hasKey === true);
-        } else if (data.mode === 'local') {
+        } else if (data.mode === 'local' && (data.model || data.baseUrl)) {
           setMode('local');
           setKeySaved(false);
           if (data.baseUrl) setLocalBaseUrl(data.baseUrl);

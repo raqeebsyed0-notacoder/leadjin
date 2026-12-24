@@ -179,7 +179,7 @@ export function readCallerModelSettings(db: any, userId: number | string): HuntC
 }
 
 function parsePreferences(existing: any): ModelSettings {
-  const defaults: ModelSettings = { mode: 'local', provider: undefined };
+  const defaults: ModelSettings = { mode: 'byok', provider: 'nous' };
   const parsed = (typeof existing === 'string') ? JSON.parse(existing) : existing;
   if (parsed && typeof parsed === 'object') {
     return { ...defaults, ...parsed };
